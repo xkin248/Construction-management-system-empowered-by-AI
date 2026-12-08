@@ -102,5 +102,9 @@ construction_management_system_Backend/.env
 *.bak-*
 
 # Local AI tooling state
-.claude/
+# Keep personal Claude settings local, but version project workflows so both
+# Claude Code and Codex can use the same repository skills.
+.claude/*
+!.claude/skills/
+!.claude/skills/**
 
