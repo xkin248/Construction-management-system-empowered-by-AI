@@ -194,15 +194,9 @@ class ApiService {
   Future<Map> me() async => Map.from((await dio.get('/auth/me')).data);
 
   // ───────── FCM device token registration ─────────
-  Future<bool> registerFcmToken({
-    required int userId,
-    required String userType,
-    required String token,
-  }) async {
+  Future<bool> registerFcmToken({required String token}) async {
     try {
       final r = await dio.post('/notifications/register-token', data: {
-        'user_id': userId,
-        'user_type': userType,
         'token': token,
       });
       final m = Map.from(r.data);

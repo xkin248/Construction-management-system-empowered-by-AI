@@ -2,9 +2,9 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import 'api_service.dart';
+import 'token_storage.dart';
 import 'package:flutter/foundation.dart';
 
 /// FCM push notification service (frontend).
@@ -53,31 +53,21 @@ class FcmService {
     }
   }
 
-  /// Read the login identity from SharedPreferences and POST the token to
-  /// `/api/notifications/register-token`. No-op when logged out or when FCM
-  /// is unavailable.
+  /// Read the JWT from the secure token store and register this device with
+  /// `/api/notifications/register-token`. The backend derives the account
+  /// identity from that JWT, so a client cannot register a device for another
+  /// worker or supervisor.
   static Future<void> registerTokenToBackend() async {
     try {
       final fcm = FirebaseMessaging.instance;
       final token = await fcm.getToken();
       if (token == null || token.isEmpty) return;
 
-      final sp = await SharedPreferences.getInstance();
-      final authToken = sp.getString('token');
+      final authToken = await TokenStorage.getToken();
       if (authToken == null || authToken.isEmpty) return; // logged out
 
-      final userType = (sp.getString('user_type') ?? '').toLowerCase();
-      final int? userId = userType == 'worker'
-          ? sp.getInt('worker_id')
-          : sp.getInt('supervisor_id');
-      if (userId == null) return;
-
       ApiService().ut(authToken);
-      await ApiService().registerFcmToken(
-        userId: userId,
-        userType: userType == 'worker' ? 'worker' : 'supervisor',
-        token: token,
-      );
+      await ApiService().registerFcmToken(token: token);
     } catch (e) {
       if (kDebugMode) debugPrint('[FCM] registerToken skipped: $e');
     }

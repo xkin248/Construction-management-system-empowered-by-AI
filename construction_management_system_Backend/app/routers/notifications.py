@@ -5,12 +5,12 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 from app.database import get_db
-from app.models import Supervisor, Worker, Notification, WorkerNotification
+from app.models import Project, Supervisor, Worker, Notification, WorkerNotification
 from app.schemas import (
-    NotificationOut, NotificationSettingOut,
+    CurrentUser, NotificationOut, NotificationSettingOut,
     NotificationSettingUpdate, UnreadCountResponse
 )
-from app.routers.auth import cu, require_any_authorized
+from app.routers.auth import cu, require_any_authorized, require_site_supervisor
 from app.notification_service import get_or_create_settings, get_or_create_worker_settings
 
 router = APIRouter(tags=["🔔 Notifications"])
@@ -33,34 +33,54 @@ def get_event_loop_ref():
 def register_fcm_token(
     payload: Dict[str, Any],
     db: Session = Depends(get_db),
-    _: Any = Depends(require_any_authorized),
+    current_user: CurrentUser = Depends(require_any_authorized),
 ):
     """Store (or replace) the caller's FCM device token for push delivery.
 
-    Payload: {"user_id": int, "user_type": "worker"|"supervisor", "token": str}
-    Token is persisted on the users/workers row (nullable column, added by
-    db_migrate.ensure_fcm_columns on old databases).
+    The payload contains only the device ``token``.  Account identity comes
+    exclusively from the authenticated JWT, preventing any logged-in caller
+    from overwriting another account's push token.  Legacy ``user_id`` and
+    ``user_type`` payload fields are ignored for compatibility with older app
+    builds.
     """
     token = str(payload.get("token") or "").strip()
     if not token:
         raise HTTPException(400, "token is required")
 
-    user_type = str(payload.get("user_type") or "worker").strip().lower()
-    user_id = payload.get("user_id")
-    if user_id is None:
-        raise HTTPException(400, "user_id is required")
-
-    if user_type == "worker":
-        user = db.query(Worker).filter(Worker.worker_id == int(user_id)).first()
+    if current_user.user_type == "worker":
+        user = db.get(Worker, current_user.id)
     else:
-        user = db.query(Supervisor).filter(Supervisor.supervisor_id == int(user_id)).first()
+        user = db.get(Supervisor, current_user.id)
 
     if not user:
-        raise HTTPException(404, "User does not exist")
+        raise HTTPException(401, "User does not exist")
 
     user.fcm_token = token
     db.commit()
-    return {"ok": True, "user_type": user_type, "user_id": int(user_id)}
+    return {
+        "ok": True,
+        "user_type": current_user.user_type,
+        "user_id": current_user.id,
+    }
+
+
+def _worker_visible_to(
+    db: Session, current_user: CurrentUser, worker_id: int
+) -> Worker:
+    """Return a worker only when the caller is allowed to access their feed."""
+    worker = db.get(Worker, worker_id)
+    if not worker:
+        raise HTTPException(404, "Worker does not exist")
+
+    if current_user.user_type == "worker":
+        if current_user.id != worker.worker_id:
+            raise HTTPException(403, "You do not have access to this worker's notifications")
+        return worker
+
+    project = db.get(Project, worker.project_id) if worker.project_id else None
+    if not project or project.supervisor_id != current_user.id:
+        raise HTTPException(403, "You do not have access to this worker's notifications")
+    return worker
 
 
 # ───────────── Worker notifications (task assignment etc.) ─────────────
@@ -70,9 +90,10 @@ def list_worker_notifications(
     unread_only: bool = False,
     limit: int = 50,
     db: Session = Depends(get_db),
-    _: Any = Depends(require_any_authorized),
+    current_user: CurrentUser = Depends(require_any_authorized),
 ):
     """List in-app notifications for a worker (mirror of FCM pushes)."""
+    _worker_visible_to(db, current_user, worker_id)
     query = db.query(WorkerNotification).filter(
         WorkerNotification.worker_id == worker_id
     )
@@ -98,8 +119,9 @@ def list_worker_notifications(
 def worker_unread_count(
     worker_id: int,
     db: Session = Depends(get_db),
-    _: Any = Depends(require_any_authorized),
+    current_user: CurrentUser = Depends(require_any_authorized),
 ):
+    _worker_visible_to(db, current_user, worker_id)
     count = db.query(WorkerNotification).filter(
         WorkerNotification.worker_id == worker_id,
         WorkerNotification.is_read == False,  # noqa: E712
@@ -111,8 +133,9 @@ def worker_unread_count(
 def worker_mark_all_read(
     worker_id: int,
     db: Session = Depends(get_db),
-    _: Any = Depends(require_any_authorized),
+    current_user: CurrentUser = Depends(require_any_authorized),
 ):
+    _worker_visible_to(db, current_user, worker_id)
     db.query(WorkerNotification).filter(
         WorkerNotification.worker_id == worker_id,
         WorkerNotification.is_read == False,  # noqa: E712
@@ -126,7 +149,7 @@ def list_notifications(
     unread_only: bool = False,
     limit: int = 50,
     db: Session = Depends(get_db),
-    current_user: Supervisor = Depends(cu)
+    current_user: CurrentUser = Depends(require_site_supervisor)
 ):
     query = db.query(Notification).filter(
         Notification.supervisor_id == current_user.supervisor_id
@@ -141,7 +164,7 @@ def list_notifications(
 @router.get("/notifications/unread-count", response_model=UnreadCountResponse)
 def get_unread_count(
     db: Session = Depends(get_db),
-    current_user: Supervisor = Depends(cu)
+    current_user: CurrentUser = Depends(require_site_supervisor)
 ):
     count = db.query(Notification).filter(
         Notification.supervisor_id == current_user.supervisor_id,
@@ -158,7 +181,7 @@ def get_unread_count(
 @router.get("/notifications/settings")
 def get_notification_settings(
     db: Session = Depends(get_db),
-    current_user=Depends(cu)
+    current_user: CurrentUser = Depends(cu)
 ):
     """Notification preferences of the logged-in account.
 
@@ -173,7 +196,7 @@ def get_notification_settings(
 def update_notification_settings(
     settings_update: NotificationSettingUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(cu)
+    current_user: CurrentUser = Depends(cu)
 ):
     settings = (
         get_or_create_worker_settings(db, current_user.worker_id)
@@ -213,7 +236,7 @@ def _settings_payload(db: Session, current_user, settings=None) -> Dict[str, Any
 def get_notification(
     notification_id: int,
     db: Session = Depends(get_db),
-    current_user: Supervisor = Depends(cu)
+    current_user: CurrentUser = Depends(require_site_supervisor)
 ):
     notification = db.query(Notification).filter(
         Notification.notification_id == notification_id,
@@ -229,7 +252,7 @@ def get_notification(
 def mark_read(
     notification_id: int,
     db: Session = Depends(get_db),
-    current_user: Supervisor = Depends(cu)
+    current_user: CurrentUser = Depends(require_site_supervisor)
 ):
     notification = db.query(Notification).filter(
         Notification.notification_id == notification_id,
@@ -249,7 +272,7 @@ def mark_read(
 @router.put("/notifications/read-all")
 def mark_all_read(
     db: Session = Depends(get_db),
-    current_user: Supervisor = Depends(cu)
+    current_user: CurrentUser = Depends(require_site_supervisor)
 ):
     db.query(Notification).filter(
         Notification.supervisor_id == current_user.supervisor_id,

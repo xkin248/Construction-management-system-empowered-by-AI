@@ -118,7 +118,10 @@ class _LoginPageState extends State<LoginPage> {
         projectId: user['project_id'] as int?,
       );
       ApiService().ut(r['access_token']);
-      unawaited(FcmService.registerTokenToBackend());
+      // FCM must be initialised before its token can be read.  Do this only
+      // after a successful authenticated login so the OS notification prompt
+      // is connected to a clear user action.
+      unawaited(FcmService.setup());
 
       if (!mounted) return;
 
