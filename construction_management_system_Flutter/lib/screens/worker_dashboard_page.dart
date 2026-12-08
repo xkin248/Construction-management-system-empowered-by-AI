@@ -10,7 +10,6 @@ import '../theme/responsive.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/project_cache.dart';
-import '../services/gps_notification_service.dart';
 import '../services/photo_capture.dart';
 import '../widgets/app_scrollbar.dart';
 import '../widgets/worker_common_task_card.dart';
@@ -338,20 +337,12 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       _statusMsg = 'Getting your location...';
     });
     try {
-      if (!await GeoHelper.isServiceEnabled()) {
-        setState(() {
-          _statusMsg = 'GPS is off. A notification has been sent to enable it.';
-          _checkInLoading = false;
-        });
-        await GpsNotificationService.requestEnable();
-        return;
-      }
       final pos = await GeoHelper.getCurrentPosition();
       if (pos == null) {
         setState(() {
           _statusMsg = kIsWeb
               ? 'Location is unavailable in this browser. Use the BuildSmart app on your phone to check in.'
-              : 'Location permission denied or GPS unavailable';
+              : 'Allow location and turn on GPS to check in.';
           _checkInLoading = false;
         });
         return;

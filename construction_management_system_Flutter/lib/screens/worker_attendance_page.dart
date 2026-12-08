@@ -10,6 +10,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
+import '../services/device_permission_service.dart';
 import '../services/photo_capture.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
@@ -41,7 +42,16 @@ class WorkerAttendancePage extends StatefulWidget {
   State<WorkerAttendancePage> createState() => _WorkerAttendancePageState();
 }
 
-enum _Fault { none, gpsOff, permDenied, permForever, cameraDenied, network, outside, unknown }
+enum _Fault {
+  none,
+  gpsOff,
+  permDenied,
+  permForever,
+  cameraDenied,
+  network,
+  outside,
+  unknown
+}
 
 class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   bool _booting = true;
@@ -63,6 +73,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
 
   CapturedPhoto? _photo;
   _Fault _fault = _Fault.none;
+  bool _cameraSettingsRequired = false;
 
   DateTime? _alreadyInAt;
   DateTime? _successAt;
@@ -98,13 +109,31 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   String _clock(DateTime d) => '${_two(d.hour)}:${_two(d.minute)}';
 
   static const List<String> _weekEn = [
-    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday'
   ];
   static const List<String> _weekMs = [
-    'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'
+    'Isnin',
+    'Selasa',
+    'Rabu',
+    'Khamis',
+    'Jumaat',
+    'Sabtu',
+    'Ahad'
   ];
   static const List<String> _weekZh = [
-    '星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'
+    '星期一',
+    '星期二',
+    '星期三',
+    '星期四',
+    '星期五',
+    '星期六',
+    '星期日'
   ];
 
   String get _todayLine {
@@ -114,9 +143,48 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   }
 
   String _monthName(int m) {
-    const en = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const ms = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogos', 'Sep', 'Okt', 'Nov', 'Dis'];
-    const zh = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+    const en = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+    const ms = [
+      'Jan',
+      'Feb',
+      'Mac',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Ogos',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Dis'
+    ];
+    const zh = [
+      '1月',
+      '2月',
+      '3月',
+      '4月',
+      '5月',
+      '6月',
+      '7月',
+      '8月',
+      '9月',
+      '10月',
+      '11月',
+      '12月'
+    ];
     return wT(en: en[m - 1], ms: ms[m - 1], zh: zh[m - 1]);
   }
 
@@ -130,13 +198,17 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     try {
       final me = await ApiService().me();
       final wid = me['worker_id'];
-      final id = wid is num ? wid.toInt() : (me['id'] is num ? (me['id'] as num).toInt() : null);
+      final id = wid is num
+          ? wid.toInt()
+          : (me['id'] is num ? (me['id'] as num).toInt() : null);
       if (id != null) {
         try {
           final w = await ApiService().getWorker(id);
           final p = w['project'];
           if (p is Map) {
-            _projectId = (p['project_id'] is num) ? (p['project_id'] as num).toInt() : null;
+            _projectId = (p['project_id'] is num)
+                ? (p['project_id'] as num).toInt()
+                : null;
             _projectName = (p['project_name'] ?? '').toString();
             _siteAddress = (p['location_address'] ?? '').toString();
             final lat = p['center_lat'];
@@ -154,7 +226,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         final today = await ApiService().workerTodayAttendance();
         if (today['checked_in'] == true) {
           final att = today['attendance'];
-          final raw = att is Map ? (att['check_in_time'] ?? att['check_in']) : null;
+          final raw =
+              att is Map ? (att['check_in_time'] ?? att['check_in']) : null;
           final parsed = raw == null ? null : DateTime.tryParse(raw.toString());
           _alreadyInAt = parsed?.toLocal() ?? DateTime.now();
         }
@@ -174,25 +247,24 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     setState(() {
       _locating = true;
       if (_fault != _Fault.outside) _fault = _Fault.none;
+      _cameraSettingsRequired = false;
     });
     try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) {
-        if (mounted) setState(() => _fault = _Fault.gpsOff);
-        return;
-      }
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-      if (perm == LocationPermission.denied) {
-        if (mounted) setState(() => _fault = _Fault.permDenied);
-        return;
-      }
-      if (perm == LocationPermission.deniedForever) {
-        if (mounted) setState(() => _fault = _Fault.permForever);
+      final permission = await DevicePermissionService.requestLocation();
+      if (permission != DevicePermissionState.granted) {
+        if (!mounted) return;
+        setState(() {
+          _fault = switch (permission) {
+            DevicePermissionState.serviceDisabled => _Fault.gpsOff,
+            DevicePermissionState.permanentlyDenied => _Fault.permForever,
+            _ => _Fault.permDenied,
+          };
+        });
         return;
       }
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high),
       );
       if (!mounted) return;
       setState(() {
@@ -216,16 +288,19 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   /// Camera only — the gallery is never offered (spec §5: no upload of an old
   /// picture), and the shot must be confirmed before it counts.
   Future<void> _takeSelfie() async {
-    setState(() => _fault = _Fault.none);
+    setState(() {
+      _fault = _Fault.none;
+      _cameraSettingsRequired = false;
+    });
     CapturedPhoto shot;
     try {
       shot = await PhotoCapture.takeSelfie();
     } on PhotoCaptureException catch (e) {
       if (!mounted) return;
-      final lower = e.message.toLowerCase();
-      setState(() => _fault = (lower.contains('permission') || lower.contains('camera'))
-          ? _Fault.cameraDenied
-          : _Fault.unknown);
+      setState(() {
+        _fault = e.permissionDenied ? _Fault.cameraDenied : _Fault.unknown;
+        _cameraSettingsRequired = e.settingsRequired;
+      });
       return;
     } catch (_) {
       if (mounted) setState(() => _fault = _Fault.cameraDenied);
@@ -241,7 +316,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   }
 
   Future<void> _clockIn() async {
-    if (_projectId == null || _lat == null || _lng == null || _photo == null) return;
+    if (_projectId == null || _lat == null || _lng == null || _photo == null)
+      return;
     if (_submitting) return;
     setState(() {
       _submitting = true;
@@ -300,7 +376,10 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
       case _Fault.network:
         return wT(en: 'No internet', ms: 'Tiada internet', zh: '网络中断');
       case _Fault.outside:
-        return wT(en: 'Outside project area', ms: 'Di luar kawasan projek', zh: '不在项目范围内');
+        return wT(
+            en: 'Outside project area',
+            ms: 'Di luar kawasan projek',
+            zh: '不在项目范围内');
       case _Fault.unknown:
         return wT(en: 'Something went wrong', ms: 'Ada masalah', zh: '出错了');
       case _Fault.none:
@@ -368,7 +447,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             worker: true,
           ),
           const SizedBox(height: 14),
-                    WorkerLiveBadge(
+          WorkerLiveBadge(
             failed: _fault == _Fault.unknown || _fault == _Fault.network,
             loading: _booting || _submitting,
             lastUpdated: _lastUpdated,
@@ -411,7 +490,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         title: Text(
           wT(en: 'ATTENDANCE', ms: 'KEDATANGAN', zh: '考勤'),
           style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
       ),
       body: body,
@@ -452,7 +533,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(Icons.event_available_rounded, size: 16, color: AppColors.onAccentSoft),
+          Icon(Icons.event_available_rounded,
+              size: 16, color: AppColors.onAccentSoft),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -460,7 +542,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.onAccentSoft),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.onAccentSoft),
             ),
           ),
           Container(
@@ -493,13 +577,18 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         const SizedBox(height: 4),
         Text(
           _alreadyInAt == null
-              ? wT(en: 'Not clocked in yet', ms: 'Belum daftar masuk', zh: '尚未打卡')
+              ? wT(
+                  en: 'Not clocked in yet',
+                  ms: 'Belum daftar masuk',
+                  zh: '尚未打卡')
               : wT(
                   en: 'Clocked in at ${_clock(_alreadyInAt!)}',
                   ms: 'Daftar masuk ${_clock(_alreadyInAt!)}',
                   zh: '已于 ${_clock(_alreadyInAt!)} 打卡'),
           style: GoogleFonts.inter(
-              fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.onAccentMuted),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.onAccentMuted),
         ),
       ]),
     );
@@ -519,7 +608,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _sectionLabel(wT(en: 'Site', ms: 'Tapak', zh: '工地')),
             const SizedBox(height: 3),
             Text(
@@ -529,7 +619,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary),
             ),
             if (_siteAddress.isNotEmpty) ...[
               const SizedBox(height: 2),
@@ -545,7 +637,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             Text(
               '${wT(en: 'Allowed area', ms: 'Kawasan dibenar', zh: '允许范围')} · ${_radius.round()} m',
               style: GoogleFonts.inter(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary),
             ),
           ]),
         ),
@@ -560,7 +654,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   /// not the street names.
   Widget _locationCard() {
     final hasFix = _lat != null;
-    final tint = hasFix ? (_inside ? AppColors.success : AppColors.danger) : AppColors.textMuted;
+    final tint = hasFix
+        ? (_inside ? AppColors.success : AppColors.danger)
+        : AppColors.textMuted;
     final accuracyLabel = _accuracy == null
         ? wT(en: 'Not measured', ms: 'Belum diukur', zh: '未获取')
         : '±${_accuracy!.toStringAsFixed(0)} m';
@@ -580,7 +676,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
               border: Border.all(color: tint.withValues(alpha: 0.35)),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(hasFix ? Icons.gps_fixed_rounded : Icons.gps_off_rounded, size: 13, color: tint),
+              Icon(hasFix ? Icons.gps_fixed_rounded : Icons.gps_off_rounded,
+                  size: 13, color: tint),
               const SizedBox(width: 4),
               Text(
                 hasFix
@@ -607,7 +704,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
                     : null,
                 background: AppColors.bgMain,
                 grid: AppColors.border,
-                fence: _centerLat == null ? AppColors.textMuted : AppColors.navy,
+                fence:
+                    _centerLat == null ? AppColors.textMuted : AppColors.navy,
                 marker: tint,
               ),
               child: const SizedBox.expand(),
@@ -635,7 +733,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
           Expanded(
             child: _miniStat(
               wT(en: 'COORDS', ms: 'KOORDINAT', zh: '坐标'),
-              hasFix ? '${_lat!.toStringAsFixed(4)}, ${_lng!.toStringAsFixed(4)}' : '—',
+              hasFix
+                  ? '${_lat!.toStringAsFixed(4)}, ${_lng!.toStringAsFixed(4)}'
+                  : '—',
               AppColors.textPrimary,
             ),
           ),
@@ -662,7 +762,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         label,
         textAlign: TextAlign.center,
         style: GoogleFonts.inter(
-            fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.5,
+            fontSize: 9,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.5,
             color: AppColors.textMuted),
       ),
       const SizedBox(height: 3),
@@ -671,7 +773,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         textAlign: TextAlign.center,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w900, color: tint),
+        style: GoogleFonts.inter(
+            fontSize: 12.5, fontWeight: FontWeight.w900, color: tint),
       ),
     ]);
   }
@@ -698,10 +801,17 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
 
     final tint = _inside ? AppColors.success : AppColors.danger;
     final title = _inside
-        ? wT(en: 'Inside project area', ms: 'Dalam kawasan projek', zh: '在项目范围内')
-        : wT(en: 'Outside project area', ms: 'Luar kawasan projek', zh: '在项目范围外');
+        ? wT(
+            en: 'Inside project area', ms: 'Dalam kawasan projek', zh: '在项目范围内')
+        : wT(
+            en: 'Outside project area',
+            ms: 'Luar kawasan projek',
+            zh: '在项目范围外');
     final sub = _inside
-        ? wT(en: 'You can clock in now.', ms: 'Anda boleh daftar masuk.', zh: '现在可以打卡。')
+        ? wT(
+            en: 'You can clock in now.',
+            ms: 'Anda boleh daftar masuk.',
+            zh: '现在可以打卡。')
         : wT(
             en: 'About ${(_distance! - _radius).clamp(0, 99999).round()} m from the fence. Move closer to clock in.',
             ms: 'Kira-kira ${(_distance! - _radius).clamp(0, 99999).round()} m dari pagar. Dekatkan diri.',
@@ -723,7 +833,10 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             child: Text(
               title,
               style: GoogleFonts.inter(
-                  fontSize: 15, fontWeight: FontWeight.w900, color: tint, height: 1.25),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: tint,
+                  height: 1.25),
             ),
           ),
         ]),
@@ -735,11 +848,41 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     );
   }
 
+  Future<void> _openRequiredSettings() async {
+    if (_fault == _Fault.gpsOff) {
+      await DevicePermissionService.openLocationSettings();
+    } else {
+      await DevicePermissionService.openAppSettings();
+    }
+  }
+
   Widget _faultCard() {
-    return AppErrorBanner(
-      message: '${_faultTitle(_fault)} — ${_faultHint(_fault)}',
-      onRetry: _boot,
-    );
+    final needsSettings = _fault == _Fault.gpsOff ||
+        _fault == _Fault.permForever ||
+        (_fault == _Fault.cameraDenied && _cameraSettingsRequired);
+    return Column(children: [
+      AppErrorBanner(
+        message: '${_faultTitle(_fault)} — ${_faultHint(_fault)}',
+        onRetry: _fault == _Fault.cameraDenied ? _takeSelfie : _locate,
+      ),
+      if (needsSettings) ...[
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AppButton(
+            label: wT(
+                en: 'Open system settings',
+                ms: 'Buka tetapan sistem',
+                zh: '打开系统设置'),
+            tone: AppButtonTone.secondary,
+            height: 42,
+            expand: false,
+            icon: Icons.settings_outlined,
+            onPressed: _openRequiredSettings,
+          ),
+        ),
+      ],
+    ]);
   }
 
   Widget _selfieCard() {
@@ -763,12 +906,15 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
               borderRadius: AppRadius.rPill,
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.no_photography_rounded, size: 12, color: AppColors.textMuted),
+              Icon(Icons.no_photography_rounded,
+                  size: 12, color: AppColors.textMuted),
               const SizedBox(width: 4),
               Text(
                 wT(en: 'CAMERA ONLY', ms: 'KAMERA SAHAJA', zh: '仅相机'),
                 style: GoogleFonts.inter(
-                    fontSize: 9.5, fontWeight: FontWeight.w900, color: AppColors.textMuted),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.textMuted),
               ),
             ]),
           ),
@@ -778,38 +924,49 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ClipRRect(
               borderRadius: AppRadius.rMd,
-              child: Image.memory(bytes, width: 86, height: 86, fit: BoxFit.cover),
+              child:
+                  Image.memory(bytes, width: 86, height: 86, fit: BoxFit.cover),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(Icons.check_circle_rounded, size: 16, color: AppColors.success),
-                  const SizedBox(width: 5),
-                  Text(
-                    wT(en: 'Selfie confirmed', ms: 'Selfie disahkan', zh: '自拍已确认'),
-                    style: GoogleFonts.inter(
-                        fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.success),
-                  ),
-                ]),
-                const SizedBox(height: 4),
-                Text(
-                  wT(
-                      en: 'Taken just now with the live camera.',
-                      ms: 'Diambil sebentar tadi dengan kamera live.',
-                      zh: '刚刚使用相机现场拍摄。'),
-                  style: GoogleFonts.inter(
-                      fontSize: 11.5, height: 1.3, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 8),
-                AppButton(
-                  label: wT(en: 'Retake', ms: 'Ambil Semula', zh: '重拍'),
-                  tone: AppButtonTone.secondary,
-                  height: 38,
-                  expand: false,
-                  onPressed: _takeSelfie,
-                ),
-              ]),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Icon(Icons.check_circle_rounded,
+                          size: 16, color: AppColors.success),
+                      const SizedBox(width: 5),
+                      Text(
+                        wT(
+                            en: 'Selfie confirmed',
+                            ms: 'Selfie disahkan',
+                            zh: '自拍已确认'),
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.success),
+                      ),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text(
+                      wT(
+                          en: 'Taken just now with the live camera.',
+                          ms: 'Diambil sebentar tadi dengan kamera live.',
+                          zh: '刚刚使用相机现场拍摄。'),
+                      style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          height: 1.3,
+                          color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 8),
+                    AppButton(
+                      label: wT(en: 'Retake', ms: 'Ambil Semula', zh: '重拍'),
+                      tone: AppButtonTone.secondary,
+                      height: 38,
+                      expand: false,
+                      onPressed: _takeSelfie,
+                    ),
+                  ]),
             ),
           ])
         else
@@ -840,22 +997,34 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     final hasFence = _lat != null && _distance != null;
     final hasPhoto = _photo != null;
     final already = _alreadyInAt != null;
-    final blocked = already || !hasProject || !hasFence || !_inside || !hasPhoto;
+    final blocked =
+        already || !hasProject || !hasFence || !_inside || !hasPhoto;
 
     final String reason;
     if (already) {
-      reason = wT(en: 'You already clocked in today.', ms: 'Anda sudah daftar masuk hari ini.',
+      reason = wT(
+          en: 'You already clocked in today.',
+          ms: 'Anda sudah daftar masuk hari ini.',
           zh: '今天已打过卡。');
     } else if (!hasProject) {
-      reason = wT(en: 'No site assigned to your account.', ms: 'Tiada tapak untuk akaun anda.',
+      reason = wT(
+          en: 'No site assigned to your account.',
+          ms: 'Tiada tapak untuk akaun anda.',
           zh: '账号未关联工地。');
     } else if (!hasFence) {
-      reason = wT(en: 'Get your location first.', ms: 'Dapatkan lokasi dahulu.', zh: '请先获取位置。');
+      reason = wT(
+          en: 'Get your location first.',
+          ms: 'Dapatkan lokasi dahulu.',
+          zh: '请先获取位置。');
     } else if (!_inside) {
-      reason = wT(en: 'You are outside the project area.', ms: 'Anda di luar kawasan projek.',
+      reason = wT(
+          en: 'You are outside the project area.',
+          ms: 'Anda di luar kawasan projek.',
           zh: '您不在项目范围内。');
     } else if (!hasPhoto) {
-      reason = wT(en: 'Take and confirm your selfie.', ms: 'Ambil dan sahkan selfie anda.',
+      reason = wT(
+          en: 'Take and confirm your selfie.',
+          ms: 'Ambil dan sahkan selfie anda.',
           zh: '请拍摄并确认自拍。');
     } else {
       reason = '';
@@ -880,7 +1049,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
       if (reason.isNotEmpty) ...[
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.textMuted),
+          Icon(Icons.lock_outline_rounded,
+              size: 13, color: AppColors.textMuted),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
@@ -909,9 +1079,14 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              wT(en: 'Attendance recorded', ms: 'Kedatangan direkod', zh: '打卡成功'),
+              wT(
+                  en: 'Attendance recorded',
+                  ms: 'Kedatangan direkod',
+                  zh: '打卡成功'),
               style: GoogleFonts.inter(
-                  fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.success),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.success),
             ),
           ),
         ]),
@@ -922,7 +1097,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         const SizedBox(height: 8),
         _kv(
             wT(en: 'SITE', ms: 'TAPAK', zh: '工地'),
-            _projectName.isEmpty ? wT(en: 'Not set', ms: 'Tiada', zh: '未设置') : _projectName),
+            _projectName.isEmpty
+                ? wT(en: 'Not set', ms: 'Tiada', zh: '未设置')
+                : _projectName),
         const SizedBox(height: 14),
         AppButton(
           label: wT(en: 'Done', ms: 'Siap', zh: '完成'),
@@ -954,7 +1131,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
       Expanded(
         child: Text(v,
             style: GoogleFonts.inter(
-                fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary)),
       ),
     ]);
   }
@@ -985,7 +1164,9 @@ class _SelfieReviewPage extends StatelessWidget {
         title: Text(
           wT(en: 'CHECK SELFIE', ms: 'SEMAK SELFIE', zh: '确认自拍'),
           style: GoogleFonts.inter(
-              fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
       ),
       body: ListView(
@@ -1001,11 +1182,13 @@ class _SelfieReviewPage extends StatelessWidget {
                     child: Icon(Icons.broken_image_rounded,
                         size: 40, color: AppColors.textMuted),
                   )
-                : Image.memory(bytes, width: double.infinity, fit: BoxFit.cover),
+                : Image.memory(bytes,
+                    width: double.infinity, fit: BoxFit.cover),
           ),
           const SizedBox(height: 10),
           Row(children: [
-            Icon(Icons.info_outline_rounded, size: 15, color: AppColors.textMuted),
+            Icon(Icons.info_outline_rounded,
+                size: 15, color: AppColors.textMuted),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -1032,7 +1215,8 @@ class _SelfieReviewPage extends StatelessWidget {
             Expanded(
               flex: 2,
               child: AppButton(
-                label: wT(en: 'Confirm Selfie', ms: 'Sahkan Selfie', zh: '确认自拍'),
+                label:
+                    wT(en: 'Confirm Selfie', ms: 'Sahkan Selfie', zh: '确认自拍'),
                 height: 52,
                 icon: Icons.check_rounded,
                 onPressed: () => Navigator.of(context).pop(photo),
@@ -1098,8 +1282,8 @@ class _SiteMapPainter extends CustomPainter {
     canvas.drawCircle(centre, ringR, ringEdge);
 
     // Centre pin.
-    canvas.drawCircle(
-        centre, 3.5, Paint()..color = (hasCenter ? fence : grid).withValues(alpha: 0.9));
+    canvas.drawCircle(centre, 3.5,
+        Paint()..color = (hasCenter ? fence : grid).withValues(alpha: 0.9));
 
     if (!hasFix) return;
 
@@ -1110,7 +1294,8 @@ class _SiteMapPainter extends CustomPainter {
       centre.dy - ringR * r.clamp(0.0, 1.35) * 0.45,
     );
 
-    canvas.drawCircle(offset, 12, Paint()..color = marker.withValues(alpha: 0.22));
+    canvas.drawCircle(
+        offset, 12, Paint()..color = marker.withValues(alpha: 0.22));
     canvas.drawCircle(offset, 6.5, Paint()..color = marker);
     canvas.drawCircle(offset, 2.2, Paint()..color = Colors.white);
 

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'device_permission_service.dart';
+
 /// A captured photo ready to be posted as base64 to the backend.
 class CapturedPhoto {
   /// Base64 payload without the `data:` prefix.
@@ -26,7 +28,15 @@ class CapturedPhoto {
 class PhotoCaptureException implements Exception {
   final String message;
   final bool cancelled;
-  PhotoCaptureException(this.message, {this.cancelled = false});
+  final bool permissionDenied;
+  final bool settingsRequired;
+
+  PhotoCaptureException(
+    this.message, {
+    this.cancelled = false,
+    this.permissionDenied = false,
+    this.settingsRequired = false,
+  });
   @override
   String toString() => message;
 }
@@ -54,14 +64,26 @@ class PhotoCapture {
   /// Throws [PhotoCaptureException] with `cancelled = true` when the user backs
   /// out, and with a readable message when the camera is unavailable, so callers
   /// can show a localised hint instead of a raw platform error.
-  static Future<CapturedPhoto> takeSelfie() =>
-      _take(preferFrontCamera: true);
+  static Future<CapturedPhoto> takeSelfie() => _take(preferFrontCamera: true);
 
   /// Opens the camera for task-completion evidence (rear camera by default).
   static Future<CapturedPhoto> takeEvidencePhoto() =>
       _take(preferFrontCamera: false);
 
   static Future<CapturedPhoto> _take({required bool preferFrontCamera}) async {
+    final cameraPermission = await DevicePermissionService.requestCamera();
+    if (cameraPermission != DevicePermissionState.granted) {
+      final settingsRequired =
+          cameraPermission == DevicePermissionState.permanentlyDenied;
+      throw PhotoCaptureException(
+        settingsRequired
+            ? 'Camera permission is blocked. Open system settings to allow camera access.'
+            : 'Camera permission is required to take a live photo.',
+        permissionDenied: true,
+        settingsRequired: settingsRequired,
+      );
+    }
+
     XFile? file;
     try {
       file = await _picker.pickImage(

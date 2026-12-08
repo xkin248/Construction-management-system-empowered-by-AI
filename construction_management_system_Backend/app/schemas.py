@@ -83,6 +83,9 @@ class WorkerAuthBase(BaseModel):
     role: str = "worker"
 class WorkerAuthCreate(WorkerAuthBase):
     password: str = Field(..., min_length=6, max_length=100)
+    # Required by the public registration endpoint.  A signed-in site
+    # supervisor may create an account on a worker's behalf without it.
+    otp_code: Optional[str] = Field(None, pattern=r"^\d{6}$")
     # Registration is the third trade write path (POST /auth/register/worker).
     trade: TradeLevel = None
     specialties: SpecialtyList = Field(default_factory=list)
@@ -94,6 +97,21 @@ class WorkerAuthOut(WorkerAuthBase):
     worker_id: int
     created_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
+
+
+class OtpRequest(BaseModel):
+    email: EmailStr
+
+
+class OtpRequestOut(BaseModel):
+    message: str
+    expires_in_seconds: int
+
+
+class PasswordReset(BaseModel):
+    email: EmailStr
+    otp_code: str = Field(..., pattern=r"^\d{6}$")
+    password: str = Field(..., min_length=6, max_length=100)
 
 # Unified current user wrapper (can hold either Supervisor or Worker)
 class CurrentUser(BaseModel):

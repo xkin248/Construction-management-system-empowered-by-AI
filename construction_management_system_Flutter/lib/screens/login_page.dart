@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../services/api_service.dart';
@@ -127,7 +128,9 @@ class _LoginPageState extends State<LoginPage> {
       setState(() => _busy = false);
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (_) => isWorker ? const WorkerHomeShell() : const HomeShell()),
+        MaterialPageRoute(
+            builder: (_) =>
+                isWorker ? const WorkerHomeShell() : const HomeShell()),
         (_) => false,
       );
     } on DioException catch (e) {
@@ -147,7 +150,8 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  Future<void> _forgotPassword() async {
+  /* Legacy supervisor-only password-reset guidance, replaced by email OTP.
+  Future<void> _legacyForgotPasswordInfo() async {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -183,6 +187,234 @@ class _LoginPageState extends State<LoginPage> {
 
   // ── build ────────────────────────────────────────────────────────────────
 
+  */
+
+  Future<void> _forgotPassword() async {
+    final email = TextEditingController(text: _email.text.trim());
+    final otp = TextEditingController();
+    final password = TextEditingController();
+    final confirmation = TextEditingController();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) {
+          var sending = false;
+          var resetting = false;
+          var codeSent = false;
+          var obscure = true;
+          return StatefulBuilder(builder: (ctx, setDialogState) {
+            Future<void> sendOtp() async {
+              if (email.text.trim().isEmpty) {
+                toast(AppSettings.t('Enter your account email first',
+                    '请先输入账号邮箱', 'Masukkan e-mel akaun dahulu'));
+                return;
+              }
+              setDialogState(() => sending = true);
+              try {
+                await ApiService().requestPasswordResetOtp(email.text);
+                if (!ctx.mounted) return;
+                setDialogState(() => codeSent = true);
+                toast(AppSettings.t(
+                  'If this email is registered, a code has been sent.',
+                  '如果该邮箱已注册，验证码已发送。',
+                  'Jika e-mel ini didaftarkan, kod telah dihantar.',
+                ));
+              } on DioException catch (e) {
+                toast(e.message ??
+                    AppSettings.t('Unable to send verification code', '无法发送验证码',
+                        'Tidak dapat menghantar kod pengesahan'));
+              } finally {
+                if (ctx.mounted) setDialogState(() => sending = false);
+              }
+            }
+
+            Future<void> reset() async {
+              if (!codeSent || otp.text.length != 6) {
+                toast(AppSettings.t('Enter the 6-digit verification code',
+                    '请输入 6 位验证码', 'Masukkan kod pengesahan 6 digit'));
+                return;
+              }
+              if (password.text.length < 6) {
+                toast(AppSettings.t(
+                    'New password must be at least 6 characters',
+                    '新密码至少需要 6 个字符',
+                    'Kata laluan baharu mesti sekurang-kurangnya 6 aksara'));
+                return;
+              }
+              if (password.text != confirmation.text) {
+                toast(AppSettings.t('Passwords do not match', '两次密码不一致',
+                    'Kata laluan tidak sepadan'));
+                return;
+              }
+              setDialogState(() => resetting = true);
+              try {
+                await ApiService().resetPassword(
+                  email: email.text,
+                  otpCode: otp.text,
+                  password: password.text,
+                );
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop();
+                toast(AppSettings.t(
+                  'Password reset. You can now sign in.',
+                  '密码已重置，现在可以登录。',
+                  'Kata laluan telah ditetapkan semula. Anda kini boleh log masuk.',
+                ));
+              } on DioException catch (e) {
+                toast(e.message ??
+                    AppSettings.t('Unable to reset password', '无法重置密码',
+                        'Tidak dapat menetapkan semula kata laluan'));
+              } finally {
+                if (ctx.mounted) setDialogState(() => resetting = false);
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: AppColors.bgCard,
+              shape: RoundedRectangleBorder(borderRadius: AppRadius.rSheet),
+              title: Text(
+                AppSettings.t(
+                    'Reset password', '重置密码', 'Set semula kata laluan'),
+                style: GoogleFonts.inter(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.navy),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      AppSettings.t(
+                        'Request a one-time code by email, then use it to choose a new password.',
+                        '先通过邮箱申请一次性验证码，再用它设置新密码。',
+                        'Minta kod sekali guna melalui e-mel, kemudian gunakannya untuk kata laluan baharu.',
+                      ),
+                      style: GoogleFonts.inter(
+                          fontSize: 13.5,
+                          height: 1.45,
+                          color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: email,
+                      enabled: !resetting,
+                      keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      decoration: _inputDeco(
+                              hint: 'name@site.com', icon: Icons.email_outlined)
+                          .copyWith(
+                        labelText: AppSettings.t(
+                            'Account email', '账号邮箱', 'E-mel akaun'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: (sending || resetting) ? null : sendOtp,
+                      icon: sending
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.mark_email_read_outlined,
+                              size: 18),
+                      label: Text(AppSettings.t(
+                        codeSent ? 'Resend code' : 'Send verification code',
+                        codeSent ? '重新发送验证码' : '发送验证码',
+                        codeSent
+                            ? 'Hantar semula kod'
+                            : 'Hantar kod pengesahan',
+                      )),
+                    ),
+                    if (codeSent) ...[
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: otp,
+                        enabled: !resetting,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(6)
+                        ],
+                        decoration: _inputDeco(
+                                hint: '6-digit code',
+                                icon: Icons.password_outlined)
+                            .copyWith(
+                          labelText: AppSettings.t(
+                              'Verification code', '验证码', 'Kod pengesahan'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: password,
+                        enabled: !resetting,
+                        obscureText: obscure,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: _inputDeco(
+                                hint: '••••••••',
+                                icon: Icons.lock_outline_rounded)
+                            .copyWith(
+                          labelText: AppSettings.t(
+                              'New password', '新密码', 'Kata laluan baharu'),
+                          suffix: IconButton(
+                            onPressed: () =>
+                                setDialogState(() => obscure = !obscure),
+                            icon: Icon(obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: confirmation,
+                        enabled: !resetting,
+                        obscureText: obscure,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: _inputDeco(
+                                hint: '••••••••',
+                                icon: Icons.lock_outline_rounded)
+                            .copyWith(
+                          labelText: AppSettings.t('Confirm new password',
+                              '确认新密码', 'Sahkan kata laluan baharu'),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: resetting ? null : () => Navigator.of(ctx).pop(),
+                  child: Text(AppSettings.t('Cancel', '取消', 'Batal')),
+                ),
+                if (codeSent)
+                  AppButton(
+                    label: AppSettings.t(
+                        'Reset password', '重置密码', 'Set semula kata laluan'),
+                    loadingLabel: AppSettings.t(
+                        'Resetting...', '重置中...', 'Menetapkan semula...'),
+                    loading: resetting,
+                    expand: false,
+                    height: 44,
+                    onPressed: reset,
+                  ),
+              ],
+            );
+          });
+        },
+      );
+    } finally {
+      email.dispose();
+      otp.dispose();
+      password.dispose();
+      confirmation.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.phone;
@@ -192,7 +424,8 @@ class _LoginPageState extends State<LoginPage> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 18, vertical: 24),
+            padding:
+                EdgeInsets.symmetric(horizontal: wide ? 24 : 18, vertical: 24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
@@ -221,9 +454,11 @@ class _LoginPageState extends State<LoginPage> {
           decoration: BoxDecoration(
             color: AppColors.accentSolid,
             borderRadius: BorderRadius.circular(18),
-            boxShadow: AppShadows.accent(AppColors.accentSolid, alpha: 0.32, blur: 18),
+            boxShadow:
+                AppShadows.accent(AppColors.accentSolid, alpha: 0.32, blur: 18),
           ),
-          child: Icon(Icons.apartment_rounded, size: 32, color: AppColors.accentInk),
+          child: Icon(Icons.apartment_rounded,
+              size: 32, color: AppColors.accentInk),
         ),
         const SizedBox(height: 14),
         Text(
@@ -244,7 +479,9 @@ class _LoginPageState extends State<LoginPage> {
           ),
           textAlign: TextAlign.center,
           style: GoogleFonts.inter(
-              fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textMuted),
         ),
       ],
     );
@@ -265,12 +502,15 @@ class _LoginPageState extends State<LoginPage> {
           Text(
             AppSettings.t('Sign in', '登录', 'Log masuk'),
             style: GoogleFonts.inter(
-                fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: AppColors.textPrimary),
           ),
           const SizedBox(height: 14),
           _roleSwitch(),
           const SizedBox(height: 16),
-          _label(AppSettings.t('Email or Worker ID', '邮箱或工号', 'E-mel atau ID pekerja')),
+          _label(AppSettings.t(
+              'Email or Worker ID', '邮箱或工号', 'E-mel atau ID pekerja')),
           const SizedBox(height: 6),
           TextField(
             controller: _email,
@@ -280,9 +520,13 @@ class _LoginPageState extends State<LoginPage> {
             autocorrect: false,
             onSubmitted: (_) => _pwdFocus.requestFocus(),
             style: GoogleFonts.inter(
-                fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary),
             decoration: _inputDeco(
-              hint: _role == _LoginRole.worker ? 'e.g. 1001 or name@site.com' : 'name@site.com',
+              hint: _role == _LoginRole.worker
+                  ? 'e.g. 1001 or name@site.com'
+                  : 'name@site.com',
               icon: Icons.badge_outlined,
             ),
           ),
@@ -299,17 +543,23 @@ class _LoginPageState extends State<LoginPage> {
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _login(),
             style: GoogleFonts.inter(
-                fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary),
             decoration: _inputDeco(
               hint: '••••••••',
               icon: Icons.lock_outline_rounded,
               suffix: IconButton(
                 onPressed: () => setState(() => _obscure = !_obscure),
                 tooltip: _obscure
-                    ? AppSettings.t('Show password', '显示密码', 'Tunjuk kata laluan')
-                    : AppSettings.t('Hide password', '隐藏密码', 'Sembunyi kata laluan'),
+                    ? AppSettings.t(
+                        'Show password', '显示密码', 'Tunjuk kata laluan')
+                    : AppSettings.t(
+                        'Hide password', '隐藏密码', 'Sembunyi kata laluan'),
                 icon: Icon(
-                  _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  _obscure
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
                   size: 20,
                   color: AppColors.textMuted,
                 ),
@@ -323,7 +573,8 @@ class _LoginPageState extends State<LoginPage> {
           const SizedBox(height: 16),
           AppButton(
             label: AppSettings.t('Login', '登录', 'Log masuk'),
-            loadingLabel: AppSettings.t('Logging in…', '登录中…', 'Sedang log masuk…'),
+            loadingLabel:
+                AppSettings.t('Logging in…', '登录中…', 'Sedang log masuk…'),
             loading: _busy,
             height: 54,
             icon: Icons.login_rounded,
@@ -357,21 +608,25 @@ class _LoginPageState extends State<LoginPage> {
               child: Text(
                 AppSettings.t('New here?', '还没有账号？', 'Baru di sini?'),
                 style: GoogleFonts.inter(
-                    fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textMuted),
               ),
             ),
             Expanded(child: Divider(color: AppColors.border)),
           ]),
           const SizedBox(height: 12),
           AppButton(
-            label: AppSettings.t('Register as worker', '注册工人账号', 'Daftar sebagai pekerja'),
+            label: AppSettings.t(
+                'Register as worker', '注册工人账号', 'Daftar sebagai pekerja'),
             tone: AppButtonTone.secondary,
             height: 50,
             icon: Icons.person_add_alt_1_outlined,
             onPressed: _busy
                 ? null
                 : () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const WorkerRegisterPage()),
+                      MaterialPageRoute(
+                          builder: (_) => const WorkerRegisterPage()),
                     ),
           ),
         ],
@@ -398,14 +653,16 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 Icon(icon,
                     size: 17,
-                    color: active ? AppColors.onAccent : AppColors.textSecondary),
+                    color:
+                        active ? AppColors.onAccent : AppColors.textSecondary),
                 const SizedBox(width: 6),
                 Text(
                   label,
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
-                    color: active ? AppColors.onAccent : AppColors.textSecondary,
+                    color:
+                        active ? AppColors.onAccent : AppColors.textSecondary,
                   ),
                 ),
               ],
@@ -428,7 +685,9 @@ class _LoginPageState extends State<LoginPage> {
           child: Row(children: [
             tab(_LoginRole.worker, AppSettings.t('Worker', '工人', 'Pekerja'),
                 Icons.engineering_outlined),
-            tab(_LoginRole.supervisor, AppSettings.t('Supervisor', '监理', 'Penyelia'),
+            tab(
+                _LoginRole.supervisor,
+                AppSettings.t('Supervisor', '监理', 'Penyelia'),
                 Icons.supervisor_account_outlined),
           ]),
         ),
@@ -456,7 +715,8 @@ class _LoginPageState extends State<LoginPage> {
             'Data tapak terhad kepada projek anda. Log keluar pada peranti kongsi.',
           ),
           textAlign: TextAlign.center,
-          style: GoogleFonts.inter(fontSize: 11.5, color: AppColors.textMuted, height: 1.3),
+          style: GoogleFonts.inter(
+              fontSize: 11.5, color: AppColors.textMuted, height: 1.3),
         ),
       ],
     );
@@ -465,7 +725,9 @@ class _LoginPageState extends State<LoginPage> {
   Widget _label(String text) => Text(
         text,
         style: GoogleFonts.inter(
-            fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textSecondary),
       );
 
   InputDecoration _inputDeco({
@@ -476,7 +738,9 @@ class _LoginPageState extends State<LoginPage> {
     return InputDecoration(
       hintText: hint,
       hintStyle: GoogleFonts.inter(
-          fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textMuted),
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: AppColors.textMuted),
       prefixIcon: Icon(icon, size: 19, color: AppColors.textMuted),
       suffixIcon: suffix,
       filled: true,
@@ -484,14 +748,17 @@ class _LoginPageState extends State<LoginPage> {
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       border: OutlineInputBorder(
-          borderRadius: AppRadius.bInput, borderSide: BorderSide(color: AppColors.border)),
+          borderRadius: AppRadius.bInput,
+          borderSide: BorderSide(color: AppColors.border)),
       enabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.bInput, borderSide: BorderSide(color: AppColors.border)),
+          borderRadius: AppRadius.bInput,
+          borderSide: BorderSide(color: AppColors.border)),
       focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.bInput,
           borderSide: BorderSide(color: AppColors.accentSolid, width: 1.6)),
       disabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.bInput, borderSide: BorderSide(color: AppColors.border)),
+          borderRadius: AppRadius.bInput,
+          borderSide: BorderSide(color: AppColors.border)),
     );
   }
 }

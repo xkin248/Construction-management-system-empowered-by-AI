@@ -143,6 +143,7 @@ class ApiService {
     required String name,
     required String email,
     required String password,
+    String? otpCode,
     String? phone,
     String? icNumber,
     String? trade,
@@ -153,6 +154,7 @@ class ApiService {
       'name': name.trim(),
       'email': email.trim().toLowerCase(),
       'password': password,
+      if (otpCode != null) 'otp_code': otpCode,
       if (phone != null) 'phone': phone,
       if (icNumber != null) 'ic_number': icNumber,
       if (trade != null) 'trade': trade,
@@ -161,6 +163,32 @@ class ApiService {
       'role': 'worker',
     });
     return Map.from(r.data);
+  }
+
+  /// Request the email OTP required before a public worker registration.
+  Future<void> requestRegistrationOtp(String email) async {
+    await dio.post('/auth/otp/registration/request', data: {
+      'email': email.trim().toLowerCase(),
+    });
+  }
+
+  /// Request the email OTP required before changing a forgotten password.
+  Future<void> requestPasswordResetOtp(String email) async {
+    await dio.post('/auth/otp/password-reset/request', data: {
+      'email': email.trim().toLowerCase(),
+    });
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String otpCode,
+    required String password,
+  }) async {
+    await dio.post('/auth/password/reset', data: {
+      'email': email.trim().toLowerCase(),
+      'otp_code': otpCode,
+      'password': password,
+    });
   }
 
   Future<Map> me() async => Map.from((await dio.get('/auth/me')).data);

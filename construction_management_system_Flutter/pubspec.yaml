@@ -28,6 +28,8 @@ dependencies:
   # Camera capture for attendance selfies and task completion evidence.
   # Uses the OS camera intent, so no paid service and no extra native setup.
   image_picker: ^1.1.2
+  # Explicit runtime controls for camera and precise location access.
+  permission_handler: ^11.3.1
 
 dev_dependencies:
   flutter_test:

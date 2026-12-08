@@ -8,7 +8,6 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/project_cache.dart';
-import '../services/gps_notification_service.dart';
 import '../services/photo_capture.dart';
 import '../l10n/app_strings.dart';
 import '../utils/date_helper.dart';
@@ -143,18 +142,10 @@ class _DashboardPageState extends State<DashboardPage> {
       _supMsg = 'Getting your location...';
     });
     try {
-      if (!await GeoHelper.isServiceEnabled()) {
-        await GpsNotificationService.requestEnable();
-        setState(() {
-          _supMsg = 'Please enable GPS from the notification, then try again.';
-          _supLoading = false;
-        });
-        return;
-      }
       final pos = await GeoHelper.getCurrentPosition();
       if (pos == null) {
         setState(() {
-          _supMsg = 'Location permission denied';
+          _supMsg = 'Allow location and turn on GPS to check in.';
           _supLoading = false;
         });
         return;

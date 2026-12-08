@@ -9,7 +9,6 @@ import 'screens/login_page.dart';
 import 'screens/home_shell.dart';
 import 'screens/worker_home_shell.dart';
 import 'services/app_settings.dart';
-import 'services/gps_notification_service.dart';
 import 'theme/text_scale.dart';
 import 'package:flutter/foundation.dart';
 
@@ -145,8 +144,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // locale + themeMode + dictionary all update instantly.
     AppSettings.lang.addListener(_onSettingsChanged);
     AppSettings.themeMode.addListener(_onSettingsChanged);
-    // Local notifications (GPS request) setup. Never blocks startup.
-    GpsNotificationService.init();
   }
 
   void _onSettingsChanged() {
@@ -288,8 +285,8 @@ class _SplashGateState extends State<SplashGate> {
       return;
     }
 
-    final isWorker = userType?.toLowerCase() == 'worker' ||
-        role?.toLowerCase() == 'worker';
+    final isWorker =
+        userType?.toLowerCase() == 'worker' || role?.toLowerCase() == 'worker';
     _openShell(isWorker: isWorker);
 
     // Verify the restored token without delaying the UI. A temporary outage
@@ -368,7 +365,8 @@ class _SplashGateState extends State<SplashGate> {
     try {
       final parts = token.split('.');
       if (parts.length != 3) return null;
-      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final payload =
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
       final decoded = jsonDecode(payload);
       if (decoded is! Map) return null;
       final userType = decoded['user_type']?.toString().trim();

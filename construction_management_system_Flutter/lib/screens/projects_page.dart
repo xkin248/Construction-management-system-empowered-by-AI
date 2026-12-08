@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import '../widgets/app_page_intro.dart';
 import 'package:dio/dio.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../theme/app_theme.dart';
@@ -13,7 +11,6 @@ import '../services/photo_capture.dart';
 import '../services/app_settings.dart';
 import '../services/project_cache.dart';
 import '../services/task_status_notifier.dart';
-import '../services/gps_notification_service.dart';
 import '../l10n/app_strings.dart';
 import '../utils/date_helper.dart';
 import '../widgets/task_form.dart';
@@ -30,6 +27,7 @@ import '../models/file.dart';
 import '../widgets/dashboard/dashboard_section_parts.dart';
 import '../widgets/supervisor/attendance_photo_viewer.dart';
 import 'worker_detail_page.dart';
+import 'attendance_geo_helper.dart';
 
 // ─────────────────────────────────────────────
 //  Fence Map (OpenStreetMap free tiles) — center marker + radius circle
@@ -119,6 +117,8 @@ class _FenceMapState extends State<_FenceMap> {
 //  GPS helper (same pattern as attendance_geo_helper.dart)
 // ─────────────────────────────────────────────
 Future<Map<String, double>?> _getSiteGps() async {
+  return GeoHelper.getCurrentPosition();
+  /*
   if (kIsWeb) return null;
   try {
     // 1) Ensure the location service is ON — notify in-app instead of jumping to system settings
@@ -157,6 +157,7 @@ Future<Map<String, double>?> _getSiteGps() async {
   } catch (_) {
     return null;
   }
+  */
 }
 
 // ─────────────────────────────────────────────

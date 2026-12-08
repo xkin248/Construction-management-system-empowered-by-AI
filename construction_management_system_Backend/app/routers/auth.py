@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from jose import jwt
@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import hmac
 import hashlib
 import logging
+from typing import Optional
 
 from passlib.context import CryptContext
 
@@ -20,8 +21,9 @@ from app.models import Project, Supervisor, Worker
 from app.schemas import (
     SupervisorCreate, SupervisorOut,
     WorkerAuthCreate, WorkerAuthOut,
-    CurrentUser,
+    CurrentUser, OtpRequest, OtpRequestOut, PasswordReset,
 )
+from app.supabase_auth import send_supabase_email_otp, verify_supabase_email_otp
 
 router = APIRouter(prefix="/auth", tags=["🔐 Auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -59,6 +61,10 @@ def mk_tok(sub, user_type, m=None):
         {"sub": sub, "user_type": user_type, "exp": exp},
         settings.SECRET_KEY, algorithm=settings.ALGORITHM,
     )
+
+
+def _normalise_email(email: str) -> str:
+    return email.strip().lower()
 
 # ────────────────── Role Configuration ──────────────────
 REGISTER_ALLOWED_ROLES = {"worker"}
@@ -109,6 +115,20 @@ def cu(t=Depends(oauth2_scheme), db=Depends(get_db)) -> CurrentUser:
         )
 
 # ────────────────── Role-Based Permission Dependencies ──────────────────
+def optional_current_user(
+    t: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)
+) -> Optional[CurrentUser]:
+    """Resolve a caller when a bearer token is present, otherwise stay public.
+
+    Public worker registration must remain accessible to a new user, while an
+    authenticated site supervisor can still create an account for a worker. An
+    invalid token is never treated as anonymous.
+    """
+    if not t:
+        return None
+    return cu(t=t, db=db)
+
+
 def require_worker(user: CurrentUser = Depends(cu)) -> CurrentUser:
     if user.role != "worker":
         raise HTTPException(403, "This feature is only available to Worker accounts")
@@ -176,10 +196,80 @@ async def get_current_user_ws(token: str, db: Session):
         )
 
 # ────────────────── Worker ONLY Registration ──────────────────
+@router.post(
+    "/otp/registration/request",
+    response_model=OtpRequestOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def request_registration_otp(d: OtpRequest, db: Session = Depends(get_db)):
+    """Send a code needed to complete public worker registration."""
+    email = _normalise_email(str(d.email))
+    if db.query(Worker).filter(Worker.email == email).first() or db.query(Supervisor).filter(
+        Supervisor.email == email
+    ).first():
+        raise HTTPException(400, "This email is already registered")
+    send_supabase_email_otp(email=email, create_user=True)
+    return OtpRequestOut(
+        message="Verification code sent",
+        expires_in_seconds=settings.SUPABASE_OTP_EXPIRES_IN_SECONDS,
+    )
+
+
+@router.post(
+    "/otp/password-reset/request",
+    response_model=OtpRequestOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def request_password_reset_otp(d: OtpRequest, db: Session = Depends(get_db)):
+    """Send a reset code when the email belongs to an active account.
+
+    The response intentionally remains the same when it does not, so this
+    public endpoint cannot be used to enumerate accounts.
+    """
+    email = _normalise_email(str(d.email))
+    account = db.query(Worker).filter(Worker.email == email).first() or db.query(
+        Supervisor
+    ).filter(Supervisor.email == email).first()
+    if account:
+        # ``create_user`` onboards an existing local-only account in Supabase
+        # Auth on its first reset, without exposing whether it existed first.
+        send_supabase_email_otp(email=email, create_user=True)
+    return OtpRequestOut(
+        message="If the email is registered, a verification code has been sent",
+        expires_in_seconds=settings.SUPABASE_OTP_EXPIRES_IN_SECONDS,
+    )
+
+
+@router.post("/password/reset")
+def reset_password(d: PasswordReset, db: Session = Depends(get_db)):
+    """Set a new password only after a valid, single-use reset OTP."""
+    email = _normalise_email(str(d.email))
+    account = db.query(Worker).filter(Worker.email == email).first() or db.query(
+        Supervisor
+    ).filter(Supervisor.email == email).first()
+    # Keep the same error as an account with no OTP to avoid exposing whether
+    # the email is registered.
+    if not account:
+        raise HTTPException(400, "Request a verification code first")
+
+    verify_supabase_email_otp(email=email, code=d.otp_code)
+    try:
+        account.password_hash = hpw(d.password)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Password reset failed")
+        raise HTTPException(500, "Unable to reset password. Please try again.")
+    return {"message": "Password reset successfully"}
+
+
 @router.post("/register/worker", response_model=WorkerAuthOut)
-def register_worker(d: WorkerAuthCreate, db=Depends(get_db)):
-    """Register a new Worker account. This endpoint is ONLY for the 'worker' role.
-    Site supervisors or other roles CANNOT register via this endpoint."""
+def register_worker(
+    d: WorkerAuthCreate,
+    user: Optional[CurrentUser] = Depends(optional_current_user),
+    db: Session = Depends(get_db),
+):
+    """Register a worker with a public OTP or an authenticated supervisor."""
     try:
         role_normalized = (d.role or "worker").strip().lower()
         if role_normalized not in REGISTER_ALLOWED_ROLES:
@@ -190,16 +280,29 @@ def register_worker(d: WorkerAuthCreate, db=Depends(get_db)):
             )
         d.role = role_normalized
 
-        email_lower = d.email.strip().lower()
+        email_lower = _normalise_email(str(d.email))
         if db.query(Worker).filter(Worker.email == email_lower).first():
             raise HTTPException(400, "This email is already registered as a worker")
         if db.query(Supervisor).filter(Supervisor.email == email_lower).first():
             raise HTTPException(400, "This email is already registered as a supervisor")
 
-        # Auto-assign project: keep the provided one if bound at registration,
-        # otherwise fall back to the first available project.
+        supervisor_creating_account = bool(user and user.role == "site_supervisor")
+        if not supervisor_creating_account:
+            if not d.otp_code:
+                raise HTTPException(400, "Request and enter the email verification code to register")
+            verify_supabase_email_otp(email=email_lower, code=d.otp_code)
+
+        # Public registration retains its historical first-project fallback.
+        # A signed-in supervisor can only assign to one of their own projects.
         project_id = d.project_id
-        if project_id is None:
+        if supervisor_creating_account and project_id is not None:
+            project_for_user(db, user, project_id, supervisor_only=True)
+        if project_id is None and supervisor_creating_account:
+            first_p = db.query(Project).filter(Project.supervisor_id == user.id).order_by(
+                Project.project_id.asc()
+            ).first()
+            project_id = first_p.project_id if first_p else None
+        elif project_id is None:
             first_p = db.query(Project).order_by(Project.project_id.asc()).first()
             project_id = first_p.project_id if first_p else None
 
