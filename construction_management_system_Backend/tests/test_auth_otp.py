@@ -56,8 +56,29 @@ def registration_payload(email="new.worker@example.com", **extra):
     }
 
 
+def invite_project(db, code="A1B2C3D4E5F6G7H8"):
+    supervisor = Supervisor(
+        full_name="Invite Owner",
+        email=f"{code.lower()}@example.com",
+        password_hash=auth.hpw("password"),
+        role="site_supervisor",
+    )
+    db.add(supervisor)
+    db.commit()
+    project = Project(
+        project_name="Invite Project",
+        location_address="Site A",
+        supervisor_id=supervisor.supervisor_id,
+        worker_invite_code=code,
+    )
+    db.add(project)
+    db.commit()
+    return project
+
+
 def test_public_worker_registration_requires_and_consumes_otp(otp_api, supabase_otp, db):
-    payload = registration_payload()
+    project = invite_project(db)
+    payload = registration_payload(invite_code=project.worker_invite_code)
 
     assert otp_api.post("/api/auth/register/worker", json=payload).status_code == 400
 
@@ -72,7 +93,8 @@ def test_public_worker_registration_requires_and_consumes_otp(otp_api, supabase_
         json={**payload, "otp_code": "123456"},
     )
     assert created.status_code == 200, created.text
-    assert db.query(Worker).filter(Worker.email == payload["email"]).one()
+    worker = db.query(Worker).filter(Worker.email == payload["email"]).one()
+    assert worker.project_id == project.project_id
 
     # The same code cannot create another account.
     replay = otp_api.post(
@@ -171,3 +193,35 @@ def test_only_site_supervisor_can_bypass_public_registration_otp(otp_api, db):
         headers=headers,
     )
     assert forbidden.status_code == 403
+
+
+def test_public_registration_rejects_missing_or_invalid_invite_code(otp_api, supabase_otp, db):
+    project = invite_project(db, code="P1R0J3CT1NV1T3D1")
+    payload = registration_payload("invite.worker@example.com")
+    requested = otp_api.post(
+        "/api/auth/otp/registration/request", json={"email": payload["email"]}
+    )
+    assert requested.status_code == 202
+
+    missing = otp_api.post(
+        "/api/auth/register/worker", json={**payload, "otp_code": "123456"}
+    )
+    assert missing.status_code == 400
+
+    invalid = otp_api.post(
+        "/api/auth/register/worker",
+        json={**payload, "invite_code": "NOTAREALCODE1234", "otp_code": "123456"},
+    )
+    assert invalid.status_code == 400
+
+    valid = otp_api.post(
+        "/api/auth/register/worker",
+        json={
+            **payload,
+            "invite_code": "p1r0-j3ct 1nv1t3d1",
+            "otp_code": "123456",
+        },
+    )
+    assert valid.status_code == 200, valid.text
+    worker = db.query(Worker).filter(Worker.email == payload["email"]).one()
+    assert worker.project_id == project.project_id

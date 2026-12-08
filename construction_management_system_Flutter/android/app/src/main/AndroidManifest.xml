@@ -12,7 +12,7 @@
         android:label="BuildSmart"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
         <!-- Impeller ON (v1.20 fix: Skia backend leaves dashboard blank after scroll on Honor 50) -->
         <activity
             android:name=".MainActivity"

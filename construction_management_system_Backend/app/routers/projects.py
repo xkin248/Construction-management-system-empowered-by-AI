@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
 from datetime import date, datetime, time as dtime
+import secrets
+import string
 
 from app.database import get_db
 from app.models import Project, Worker, Task, Issue, DailyReport, AttendanceLog
@@ -13,6 +15,20 @@ from app.routers.auth import (
     require_site_supervisor,
 )
 from app.task_status import TERMINAL_TASK_STATUSES
+
+_INVITE_ALPHABET = string.ascii_uppercase + string.digits
+_INVITE_CODE_LENGTH = 16
+
+
+def _new_worker_invite_code(db: Session) -> str:
+    """Create a high-entropy invite code that is not used by another project."""
+    for _ in range(10):
+        code = "".join(
+            secrets.choice(_INVITE_ALPHABET) for _ in range(_INVITE_CODE_LENGTH)
+        )
+        if not db.query(Project).filter(Project.worker_invite_code == code).first():
+            return code
+    raise HTTPException(503, "Unable to create an invite code. Please try again.")
 
 router = APIRouter(tags=["🏗️ Project Management"])
 
@@ -118,6 +134,29 @@ def up(
     p.center_lat=d.center_lat; p.center_lng=d.center_lng
     p.fence_radius=max(d.fence_radius or p.fence_radius, 50.0)
     db.commit(); db.refresh(p); return p
+
+@router.post("/projects/{pid}/worker-invite")
+def worker_invite(
+    pid: int,
+    rotate: bool = False,
+    user: CurrentUser = Depends(require_site_supervisor),
+    db: Session = Depends(get_db),
+):
+    """Return this supervisor's private worker-registration invite code.
+
+    Codes are never embedded in public project output. Supplying
+    ``rotate=true`` invalidates the old code immediately if it was shared
+    accidentally.
+    """
+    project = project_for_user(db, user, pid, supervisor_only=True)
+    if rotate or not project.worker_invite_code:
+        project.worker_invite_code = _new_worker_invite_code(db)
+        db.commit()
+    return {
+        "project_id": project.project_id,
+        "invite_code": project.worker_invite_code,
+    }
+
 
 @router.delete("/projects/{pid}")
 def dp(

@@ -28,6 +28,9 @@ class Project(Base):
     center_lat = Column(Float, nullable=False, server_default="3.1390")
     center_lng = Column(Float, nullable=False, server_default="101.6869")
     fence_radius = Column(Float, nullable=False, server_default="5000.0")  # unit: meters
+    # Supervisor-only secret used to enrol a public worker into this specific
+    # project. It is intentionally absent from normal project responses.
+    worker_invite_code = Column(String(32), unique=True, nullable=True, index=True)
     supervisor = relationship("Supervisor", back_populates="projects")
     workers = relationship("Worker", back_populates="project")
     tasks = relationship("Task", back_populates="project")

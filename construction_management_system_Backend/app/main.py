@@ -1,10 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 import logging
 import os
 
-from app.database import engine, Base, SessionLocal, settings
+from app.database import (
+    engine, Base, SessionLocal, settings, validate_production_settings,
+)
 from app import models
 from app import storage_service
 from app.db_migrate import (
@@ -12,10 +15,15 @@ from app.db_migrate import (
     ensure_task_timestamp_columns, ensure_task_progress_columns,
     ensure_ai_decision_log_table, ensure_ai_decision_log_indexes,
     ensure_task_progress_log_audit_columns, ensure_common_task_tables,
-    ensure_specialty_columns,
+    ensure_specialty_columns, ensure_project_invite_columns,
 )
 
 logger = logging.getLogger("buildsmart.startup")
+
+# Do this before the service accepts requests. A Render deployment without a
+# real JWT signing key or an explicit Web origin must fail closed, not quietly
+# run with the local-development defaults.
+validate_production_settings()
 
 # Database bootstrap runs at import time, i.e. BEFORE uvicorn binds the port.
 # It must never abort the process: when the database is unreachable the raised
@@ -46,6 +54,7 @@ def _bootstrap_database() -> None:
         ensure_task_timestamp_columns(engine)
         ensure_task_progress_columns(engine)
         ensure_specialty_columns(engine)
+        ensure_project_invite_columns(engine)
         ensure_ai_decision_log_table(engine)
         # Composite (project_id, created_at, stage) index for decision-log analytics.
         ensure_ai_decision_log_indexes(engine)
@@ -89,7 +98,7 @@ except Exception as _exc:  # never block boot on the model check
 
 app = FastAPI(title="Construction Management System API", version="1.0.0")
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_credentials=True,
+    CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
     allow_methods=["*"], allow_headers=["*"],
 )
 
@@ -143,7 +152,7 @@ def health():
     # upload path silently falls back to local disk, and without this field that
     # degradation is invisible from the outside.
     storage = storage_service.status()
-    return {
+    payload = {
         "status": "ok",
         "revision": BUILD_REVISION,
         "database": "ok" if DB_READY else "unavailable",
@@ -153,6 +162,12 @@ def health():
         and not models.get("version_mismatch"),
         "photo_storage": storage,
     }
+    # A 200 here is Render's readiness signal. Returning 503 makes a database
+    # outage visible to the health checker rather than deploying an API that
+    # cannot serve its data routes.
+    if not DB_READY:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
 
 # ✅ Register routers
 from app.routers.auth import router as ar;       app.include_router(ar, prefix="/api")

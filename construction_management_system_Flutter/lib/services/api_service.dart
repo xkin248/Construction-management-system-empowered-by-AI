@@ -143,6 +143,7 @@ class ApiService {
     required String name,
     required String email,
     required String password,
+    String? inviteCode,
     String? otpCode,
     String? phone,
     String? icNumber,
@@ -154,6 +155,8 @@ class ApiService {
       'name': name.trim(),
       'email': email.trim().toLowerCase(),
       'password': password,
+      if (inviteCode != null && inviteCode.trim().isNotEmpty)
+        'invite_code': inviteCode.trim(),
       if (otpCode != null) 'otp_code': otpCode,
       if (phone != null) 'phone': phone,
       if (icNumber != null) 'ic_number': icNumber,
@@ -418,6 +421,10 @@ class ApiService {
       Map.from((await dio.post('/projects', data: d)).data);
   Future<Map> updateProject(int pid, Map d) async =>
       Map.from((await dio.put('/projects/$pid', data: d)).data);
+  Future<Map> workerInviteCode(int projectId, {bool rotate = false}) async =>
+      Map.from((await dio.post('/projects/$projectId/worker-invite',
+              queryParameters: rotate ? {'rotate': true} : null))
+          .data);
   Future<Map> kpi() async => Map.from((await dio.get('/dashboard/kpi')).data);
 
   Future<Map> checkIn({

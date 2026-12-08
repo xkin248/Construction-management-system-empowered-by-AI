@@ -19,6 +19,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
     with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
+  final _invite = TextEditingController();
   final _email = TextEditingController();
   final _otp = TextEditingController();
   final _pwd = TextEditingController();
@@ -27,6 +28,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
   final _ic = TextEditingController();
 
   // FocusNodes for keyboard "next" action chaining
+  final _inviteFocus = FocusNode();
   final _emailFocus = FocusNode();
   final _otpFocus = FocusNode();
   final _pwdFocus = FocusNode();
@@ -64,12 +66,14 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
   @override
   void dispose() {
     _name.dispose();
+    _invite.dispose();
     _email.dispose();
     _otp.dispose();
     _pwd.dispose();
     _pwd2.dispose();
     _phone.dispose();
     _ic.dispose();
+    _inviteFocus.dispose();
     _emailFocus.dispose();
     _otpFocus.dispose();
     _pwdFocus.dispose();
@@ -121,6 +125,14 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
       toast('Please enter your email');
       return;
     }
+    if (_invite.text.trim().isEmpty) {
+      toast(AppSettings.t(
+        'Enter the project invitation code from your site supervisor',
+        '请输入现场主管提供的项目邀请码',
+        'Masukkan kod jemputan projek daripada penyelia tapak',
+      ));
+      return;
+    }
     if (!_otpRequested ||
         _otpEmail != _email.text.trim().toLowerCase() ||
         _otp.text.length != 6) {
@@ -158,6 +170,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
         name: _name.text.trim(),
         email: _email.text.trim(),
         password: _pwd.text,
+        inviteCode: _invite.text,
         otpCode: _otp.text,
         phone: _phone.text.trim(),
         icNumber: _ic.text.trim(),
@@ -302,6 +315,25 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                         _field(
                                           controller: _name,
                                           hint: 'e.g. Ahmad Bin Osman',
+                                          textInputAction: TextInputAction.next,
+                                          onSubmitted: (_) =>
+                                              FocusScope.of(context)
+                                                  .requestFocus(_inviteFocus),
+                                        ),
+                                        const SizedBox(height: 16),
+
+                                        // ── Project invitation ──
+                                        _label(AppSettings.t(
+                                            'Project invitation code',
+                                            '项目邀请码',
+                                            'Kod jemputan projek')),
+                                        const SizedBox(height: 8),
+                                        _field(
+                                          controller: _invite,
+                                          focusNode: _inviteFocus,
+                                          hint: 'e.g. A1B2C3D4E5F6G7H8',
+                                          textCapitalization:
+                                              TextCapitalization.characters,
                                           textInputAction: TextInputAction.next,
                                           onSubmitted: (_) =>
                                               FocusScope.of(context)
@@ -673,6 +705,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
     FocusNode? focusNode,
     required String hint,
     TextInputType keyboardType = TextInputType.text,
+    TextCapitalization textCapitalization = TextCapitalization.none,
     TextInputAction textInputAction = TextInputAction.next,
     List<TextInputFormatter>? inputFormatters,
     ValueChanged<String>? onSubmitted,
@@ -681,6 +714,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
       controller: controller,
       focusNode: focusNode,
       keyboardType: keyboardType,
+      textCapitalization: textCapitalization,
       inputFormatters: inputFormatters,
       textInputAction: textInputAction,
       onSubmitted: onSubmitted,

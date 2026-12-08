@@ -14,6 +14,10 @@ services:
         sync: false
       - key: SECRET_KEY
         sync: false
+      - key: APP_ENV
+        value: production
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
       - key: ALGORITHM
         value: HS256
       - key: ACCESS_TOKEN_EXPIRE_MINUTES

@@ -262,6 +262,26 @@ def ensure_specialty_columns(engine) -> list:
     return added
 
 
+def ensure_project_invite_columns(engine) -> list:
+    """Add the private worker-enrolment code to older project tables.
+
+    The code stays nullable so old projects continue working until their
+    supervisor opens the invite panel and creates one. Code creation itself
+    checks for collisions, which also keeps this migration portable on
+    databases where adding a unique constraint with ALTER TABLE is awkward.
+    """
+    added = []
+    inspector = inspect(engine)
+    if "projects" not in set(inspector.get_table_names()):
+        return added
+    existing = {column["name"] for column in inspector.get_columns("projects")}
+    if "worker_invite_code" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE projects ADD COLUMN worker_invite_code VARCHAR(32)"))
+        added.append("projects.worker_invite_code")
+    return added
+
+
 def ensure_ai_decision_log_table(engine) -> bool:
     """Create the ``ai_decision_log`` table on databases that predate it.
 

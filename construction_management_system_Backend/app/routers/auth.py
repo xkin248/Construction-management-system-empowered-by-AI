@@ -66,6 +66,11 @@ def mk_tok(sub, user_type, m=None):
 def _normalise_email(email: str) -> str:
     return email.strip().lower()
 
+
+def _normalise_invite_code(invite_code: str) -> str:
+    """Make a supervisor-shared code tolerant of spaces and hyphens."""
+    return "".join(character for character in invite_code.upper() if character.isalnum())
+
 # ────────────────── Role Configuration ──────────────────
 REGISTER_ALLOWED_ROLES = {"worker"}
 LOGIN_ALLOWED_ROLES = {"worker", "site_supervisor"}
@@ -287,13 +292,27 @@ def register_worker(
             raise HTTPException(400, "This email is already registered as a supervisor")
 
         supervisor_creating_account = bool(user and user.role == "site_supervisor")
+        invited_project = None
+        if not supervisor_creating_account:
+            if d.project_id is not None:
+                raise HTTPException(400, "Public registration must use a project invitation code")
+            invite_code = _normalise_invite_code(d.invite_code or "")
+            if not invite_code:
+                raise HTTPException(400, "Enter the project invitation code from your site supervisor")
+            invited_project = db.query(Project).filter(
+                Project.worker_invite_code == invite_code
+            ).first()
+            if not invited_project:
+                raise HTTPException(400, "The project invitation code is invalid or has expired")
+
         if not supervisor_creating_account:
             if not d.otp_code:
                 raise HTTPException(400, "Request and enter the email verification code to register")
             verify_supabase_email_otp(email=email_lower, code=d.otp_code)
 
-        # Public registration retains its historical first-project fallback.
         # A signed-in supervisor can only assign to one of their own projects.
+        # Public workers must instead present a high-entropy invite code;
+        # choosing a numeric project id would let anyone join another site.
         project_id = d.project_id
         if supervisor_creating_account and project_id is not None:
             project_for_user(db, user, project_id, supervisor_only=True)
@@ -302,9 +321,9 @@ def register_worker(
                 Project.project_id.asc()
             ).first()
             project_id = first_p.project_id if first_p else None
-        elif project_id is None:
-            first_p = db.query(Project).order_by(Project.project_id.asc()).first()
-            project_id = first_p.project_id if first_p else None
+        elif not supervisor_creating_account:
+            # The invite was checked before consuming the single-use email OTP.
+            project_id = invited_project.project_id
 
         w = Worker(
             name=d.name.strip(),

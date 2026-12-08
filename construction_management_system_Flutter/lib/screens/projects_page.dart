@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../widgets/app_page_intro.dart';
 import 'package:dio/dio.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -1217,6 +1218,63 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     }
   }
 
+  Future<void> _showWorkerInviteCode() async {
+    try {
+      final data = await ApiService().workerInviteCode(widget.projectId);
+      final code = data['invite_code']?.toString() ?? '';
+      if (code.isEmpty) throw StateError('No invitation code returned');
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: AppColors.bgCard,
+          title: Text(
+              AppSettings.t('Worker invitation', '工人邀请', 'Jemputan pekerja')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(AppSettings.t(
+                'Share this code only with workers joining this project.',
+                '仅将此邀请码分享给要加入此项目的工人。',
+                'Kongsi kod ini hanya dengan pekerja yang menyertai projek ini.',
+              )),
+              const SizedBox(height: 16),
+              SelectableText(
+                code,
+                style: GoogleFonts.robotoMono(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (context.mounted) {
+                  toast(AppSettings.t('Invitation code copied', '邀请码已复制',
+                      'Kod jemputan disalin'));
+                }
+              },
+              icon: const Icon(Icons.copy_outlined),
+              label: Text(AppSettings.t('Copy', '复制', 'Salin')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(AppSettings.t('Done', '完成', 'Selesai')),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      toast(
+          '${AppSettings.t('Unable to create invitation code', '无法创建邀请码', 'Tidak dapat mencipta kod jemputan')}: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext c) {
     if (ld) {
@@ -1258,6 +1316,12 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary)),
         actions: [
+          IconButton(
+            onPressed: _showWorkerInviteCode,
+            tooltip:
+                AppSettings.t('Worker invitation', '工人邀请', 'Jemputan pekerja'),
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+          ),
           TextButton.icon(
             onPressed: () {
               showModalBottomSheet(

@@ -8,9 +8,17 @@ import os
 try: load_dotenv()
 except Exception: pass
 
+_DEFAULT_DEV_SECRET = "fyp-construction-2026-final-key"
+
 class Settings(BaseSettings):
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./construction_management.db")
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "fyp-construction-2026-final-key")
+    # The fallback is retained only for local development and tests. Production
+    # startup rejects it through validate_production_settings below.
+    SECRET_KEY: str = os.getenv("SECRET_KEY", _DEFAULT_DEV_SECRET)
+    APP_ENV: str = os.getenv("APP_ENV", "development")
+    # Comma-separated browser origins. Native Flutter requests do not send an
+    # Origin header, while Web builds must be explicitly allow-listed.
+    CORS_ALLOWED_ORIGINS: str = os.getenv("CORS_ALLOWED_ORIGINS", "*")
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
     # Supabase Auth is the authority that sends and verifies email OTPs. The
@@ -29,7 +37,34 @@ class Settings(BaseSettings):
     HEARTBEAT_INTERVAL_MIN: int = 15     # Frontend location report interval
     class Config: env_file = ".env"; extra = "ignore"
 
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() in {"production", "prod"}
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.CORS_ALLOWED_ORIGINS.split(",")
+            if origin.strip()
+        ]
+
 settings = Settings()
+
+
+def validate_production_settings(config: Settings = settings) -> None:
+    """Fail closed when a production process would use unsafe auth/CORS values."""
+    if not config.is_production:
+        return
+
+    problems = []
+    if config.SECRET_KEY == _DEFAULT_DEV_SECRET or len(config.SECRET_KEY) < 32:
+        problems.append("SECRET_KEY must be a unique value of at least 32 characters")
+    if not config.cors_origins or "*" in config.cors_origins:
+        problems.append("CORS_ALLOWED_ORIGINS must list one or more explicit HTTPS origins")
+    if problems:
+        raise RuntimeError("Invalid production configuration: " + "; ".join(problems))
+
 if settings.DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 else:
