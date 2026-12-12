@@ -1,4 +1,5 @@
 from sqlalchemy import Column, Integer, String, Float, DateTime, Date, Text, Boolean, ForeignKey, Index, UniqueConstraint, JSON, func
+from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -12,7 +13,6 @@ class Supervisor(Base):
     role = Column(String(50), default="site_supervisor")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     projects = relationship("Project", back_populates="supervisor")
-    reports = relationship("DailyReport", back_populates="submitter")
 
 class Project(Base):
     __tablename__ = "projects"
@@ -34,8 +34,6 @@ class Project(Base):
     supervisor = relationship("Supervisor", back_populates="projects")
     workers = relationship("Worker", back_populates="project")
     tasks = relationship("Task", back_populates="project")
-    issues = relationship("Issue", back_populates="project")
-    reports = relationship("DailyReport", back_populates="project")
 
 class Worker(Base):
     __tablename__ = "workers"
@@ -138,41 +136,6 @@ class Task(Base):
     def worker_ids(self) -> list:
         return [link.worker_id for link in self.task_workers]
 
-class Issue(Base):
-    __tablename__ = "issues"
-    issue_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    title = Column(String(200), nullable=False)
-    description = Column(Text, nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=False)
-    reported_by = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=True)
-    status = Column(String(50), default="open")
-    priority = Column(String(50), default="medium")
-    image_path = Column(String(500), nullable=True)
-    incident_type = Column(String(50), nullable=False, server_default="general")
-    is_safety_incident = Column(Boolean, nullable=False, server_default="0")
-    gps_lat = Column(Float, nullable=True)
-    gps_lng = Column(Float, nullable=True)
-    handled_by = Column(Integer, ForeignKey("workers.worker_id"), nullable=True)
-    handled_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    resolved_at = Column(DateTime(timezone=True), nullable=True)
-    project = relationship("Project", back_populates="issues")
-
-class DailyReport(Base):
-    __tablename__ = "daily_reports"
-    report_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=False)
-    report_date = Column(Date, nullable=False)
-    weather = Column(String(100), nullable=True)
-    work_progress = Column(Text, nullable=True)
-    issues_encountered = Column(Text, nullable=True)
-    materials_used = Column(Text, nullable=True)
-    manpower_count = Column(Integer, default=0)
-    submitted_by = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    project = relationship("Project", back_populates="reports")
-    submitter = relationship("Supervisor", back_populates="reports")
-
 class Settings(Base):
     # Single-row table (id=1) holding company-wide app settings.
     __tablename__ = "settings"
@@ -187,7 +150,6 @@ class Settings(Base):
     notif_attendance = Column(Boolean, nullable=False, server_default="1")
     notif_task_overdue = Column(Boolean, nullable=False, server_default="1")
     notif_budget = Column(Boolean, nullable=False, server_default="1")
-    notif_safety = Column(Boolean, nullable=False, server_default="1")
     notif_daily_summary = Column(Boolean, nullable=False, server_default="0")
     notif_weekly_report = Column(Boolean, nullable=False, server_default="0")
     # Attendance time windows (24h "HH:MM") — consumed by attendance.py & worker dashboard.
@@ -209,7 +171,9 @@ class File(Base):
     file_path = Column(String(1000), nullable=False)
     file_size = Column(Integer, nullable=False)
     mime_type = Column(String(100), nullable=False)
-    file_category = Column(String(50), nullable=False, default="attachment")
+    # One of app.file_categories.FILE_CATEGORIES:
+    # daily_site_photo | drawings | delivery_order | request_for_inspection
+    file_category = Column(String(50), nullable=False, default="daily_site_photo")
     thumbnail_path = Column(String(1000), nullable=True)
     uploaded_by = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=False)
     project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=True)
@@ -252,9 +216,6 @@ class NotificationSetting(Base):
     notif_attendance = Column(Boolean, nullable=False, server_default="1")
     notif_task_overdue = Column(Boolean, nullable=False, server_default="1")
     notif_task_assigned = Column(Boolean, nullable=False, server_default="1")
-    notif_issue = Column(Boolean, nullable=False, server_default="1")
-    notif_safety = Column(Boolean, nullable=False, server_default="1")
-    notif_daily_report = Column(Boolean, nullable=False, server_default="0")
     notif_email = Column(Boolean, nullable=False, server_default="0")
     notif_push = Column(Boolean, nullable=False, server_default="0")
     supervisor = relationship("Supervisor")
@@ -275,9 +236,6 @@ class WorkerNotificationSetting(Base):
     notif_attendance = Column(Boolean, nullable=False, server_default="1")
     notif_task_overdue = Column(Boolean, nullable=False, server_default="1")
     notif_task_assigned = Column(Boolean, nullable=False, server_default="1")
-    notif_issue = Column(Boolean, nullable=False, server_default="1")
-    notif_safety = Column(Boolean, nullable=False, server_default="1")
-    notif_daily_report = Column(Boolean, nullable=False, server_default="0")
     notif_email = Column(Boolean, nullable=False, server_default="0")
     notif_push = Column(Boolean, nullable=False, server_default="0")
     worker = relationship("Worker")
@@ -423,23 +381,30 @@ class WorkerNotification(Base):
     worker = relationship("Worker")
 
 # ══════════════════════════════════════════════════════════════════════════
-# Common daily tasks (morning briefing / toolbox talk / housekeeping)
+# Common daily tasks (morning briefing / toolbox talk / housekeeping /
+# request for inspection)
 # ══════════════════════════════════════════════════════════════════════════
-# Every site runs the same three jobs every single day. On paper nothing could
-# prove they happened, so they get a row per (project, kind, work_date): the day's
+# Every site runs the same jobs every single day. On paper nothing could prove
+# they happened, so they get a row per (project, kind, work_date): the day's
 # checklist is created on first access (no background scheduler to depend on) and
 # the unique constraint makes a concurrent double-create a no-op instead of a
 # duplicate. A row is only ever closed with a photo — the same evidence rule the
 # attendance selfie and task completion already follow.
+#
+# ``worker_id`` is NULL for the site-wide jobs (one checklist per project) and
+# holds the assigned foreman for ``inspection``, which is a *personal* to-do:
+# each foreman on the roster gets their own row for the day.
 class CommonTaskInstance(Base):
     __tablename__ = "common_task_instances"
     instance_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     project_id = Column(
         Integer, ForeignKey("projects.project_id"), nullable=False, index=True
     )
-    # briefing | toolbox | housekeeping
+    # briefing | toolbox | housekeeping | inspection
     task_kind = Column(String(20), nullable=False)
     work_date = Column(Date, nullable=False, index=True)
+    # NULL for site-wide jobs, the assigned foreman for ``inspection``.
+    worker_id = Column(Integer, ForeignKey("workers.worker_id"), nullable=True)
     # pending | done
     status = Column(String(20), nullable=False, server_default="pending")
     # Relative object key (see storage_service) — never image bytes, never a URL.
@@ -450,11 +415,58 @@ class CommonTaskInstance(Base):
     )
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (
-        UniqueConstraint(
+        # One row per day per kind. ``inspection`` is per foreman, so the guard
+        # is split in two partial unique indexes instead of one constraint:
+        # NULL worker_id (site-wide jobs) must still be deduped, and Postgres /
+        # SQLite both treat NULLs as distinct inside a UNIQUE constraint.
+        Index(
+            "uq_common_task_project_kind_date",
             "project_id", "task_kind", "work_date",
-            name="uq_common_task_project_kind_date",
+            unique=True,
+            postgresql_where=_sql_text("worker_id IS NULL"),
+            sqlite_where=_sql_text("worker_id IS NULL"),
+        ),
+        Index(
+            "uq_common_task_project_kind_date_worker",
+            "project_id", "task_kind", "work_date", "worker_id",
+            unique=True,
+            postgresql_where=_sql_text("worker_id IS NOT NULL"),
+            sqlite_where=_sql_text("worker_id IS NOT NULL"),
         ),
         Index("ix_common_task_project_date", "project_id", "work_date"),
+        Index("ix_common_task_worker_date", "worker_id", "work_date"),
+    )
+
+
+class InspectionWorker(Base):
+    """The fixed roster of foremen a supervisor ticks for daily inspection.
+
+    Only ``trade_level == foreman`` workers can be on it (validated on write, see
+    ``app.inspection_service``). Rows are deactivated rather than deleted so the
+    audit trail of *who was assigned when* survives, and the daily inspection
+    rows already filed by a removed foreman stay explicable.
+
+    ``(project_id, worker_id)`` is unique: one row per foreman per project, and
+    re-adding someone simply flips ``is_active`` back on.
+    """
+    __tablename__ = "inspection_workers"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    project_id = Column(
+        Integer, ForeignKey("projects.project_id"), nullable=False, index=True
+    )
+    worker_id = Column(
+        Integer, ForeignKey("workers.worker_id"), nullable=False, index=True
+    )
+    # Supervisor account that put the worker on the roster.
+    assigned_by = Column(
+        Integer, ForeignKey("supervisors.supervisor_id"), nullable=True
+    )
+    is_active = Column(Boolean, nullable=False, server_default="1", index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    worker = relationship("Worker")
+    project = relationship("Project")
+    __table_args__ = (
+        UniqueConstraint("project_id", "worker_id", name="uq_inspection_project_worker"),
     )
 
 

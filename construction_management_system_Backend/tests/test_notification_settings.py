@@ -121,19 +121,18 @@ def test_worker_can_update_own_settings(session_factory):
         ),
     )
 
+    # Issue / safety / daily-report switches were retired with those features,
+    # so the payload only carries the switches that still exist.
     payload = {
         "notif_attendance": False,
         "notif_task_overdue": True,
         "notif_task_assigned": False,
-        "notif_issue": True,
-        "notif_safety": True,
-        "notif_daily_report": True,
         "notif_email": False,
         "notif_push": True,
     }
     res = client.put("/api/notifications/settings", json=payload)
     assert res.status_code == 200, res.text
-    assert res.json()["notif_daily_report"] is True
+    assert res.json()["notif_task_overdue"] is True
 
     # A single row per worker is reused, so the second read reflects the write.
     res = client.get("/api/notifications/settings")

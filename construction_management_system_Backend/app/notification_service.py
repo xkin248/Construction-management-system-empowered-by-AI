@@ -128,42 +128,6 @@ def notify_task_overdue(
     )
 
 
-def notify_issue_created(
-    db: Session,
-    supervisor_id: int,
-    issue_title: str,
-    project_name: str,
-    issue_id: Optional[int] = None,
-):
-    return send_notification(
-        db=db,
-        supervisor_id=supervisor_id,
-        notification_type="issue",
-        title="New issue reported",
-        content=f"Project \"{project_name}\" has a new issue: {issue_title}",
-        related_entity_type="issue",
-        related_entity_id=issue_id,
-    )
-
-
-def notify_safety_incident(
-    db: Session,
-    supervisor_id: int,
-    incident_title: str,
-    project_name: str,
-    issue_id: Optional[int] = None,
-):
-    return send_notification(
-        db=db,
-        supervisor_id=supervisor_id,
-        notification_type="safety",
-        title="Safety incident reported",
-        content=f"A safety incident occurred on project \"{project_name}\": {incident_title}",
-        related_entity_type="issue",
-        related_entity_id=issue_id,
-    )
-
-
 def notify_attendance_alert(
     db: Session,
     supervisor_id: int,
@@ -179,21 +143,4 @@ def notify_attendance_alert(
         content=f"{worker_name} {status}",
         related_entity_type="worker",
         related_entity_id=worker_id,
-    )
-
-
-def notify_daily_report_reminder(
-    db: Session,
-    supervisor_id: int,
-    project_name: str,
-    project_id: Optional[int] = None,
-):
-    return send_notification(
-        db=db,
-        supervisor_id=supervisor_id,
-        notification_type="daily_report",
-        title="Daily report reminder",
-        content=f"Please remember to submit today's daily report for project \"{project_name}\"",
-        related_entity_type="project",
-        related_entity_id=project_id,
     )

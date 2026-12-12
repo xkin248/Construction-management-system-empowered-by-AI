@@ -16,6 +16,7 @@ from app.db_migrate import (
     ensure_ai_decision_log_table, ensure_ai_decision_log_indexes,
     ensure_task_progress_log_audit_columns, ensure_common_task_tables,
     ensure_specialty_columns, ensure_project_invite_columns,
+    ensure_inspection_schema, ensure_file_categories,
 )
 
 logger = logging.getLogger("buildsmart.startup")
@@ -63,6 +64,11 @@ def _bootstrap_database() -> None:
         # Daily common tasks + toolbox issues (CREATE TABLE IF NOT EXISTS, so an
         # existing database gains the two tables without touching its rows).
         ensure_common_task_tables(engine)
+        # Request for Inspection: worker_id column, per-worker unique indexes and
+        # the foreman roster table (all in place, no data rewritten).
+        ensure_inspection_schema(engine)
+        # Files: fold the legacy file_category values into the four folders.
+        ensure_file_categories(engine)
         # Ensure the single-row settings table exists with default values on startup.
         with SessionLocal() as db:
             if db.query(models.Settings).count() == 0:
@@ -105,8 +111,8 @@ app.add_middleware(
 
 @app.on_event("startup")
 def _start_background_sweeper():
-    """Kick off the time-driven notification sweeps (task overdue / daily
-    report reminder). Disable with ENABLE_NOTIFY_SCHEDULER=0."""
+    """Kick off the time-driven notification sweep (task overdue).
+    Disable with ENABLE_NOTIFY_SCHEDULER=0."""
     try:
         from app.scheduler import start_scheduler
 
@@ -173,14 +179,12 @@ def health():
 from app.routers.auth import router as ar;       app.include_router(ar, prefix="/api")
 from app.routers.projects import router as pr;   app.include_router(pr, prefix="/api")
 from app.routers.attendance import router as atr;app.include_router(atr, prefix="/api")
-from app.routers.reports import router as rr;    app.include_router(rr, prefix="/api")
 from app.routers.ai_task import router as air;   app.include_router(air, prefix="/api")
 from app.routers.workers import router as wr;    app.include_router(wr, prefix="/api")
-from app.routers.issues import router as isr;    app.include_router(isr, prefix="/api")
 from app.routers.settings_router import router as ser; app.include_router(ser, prefix="/api")
-from app.routers.safety import router as sr; app.include_router(sr, prefix="/api")
 from app.routers.files import router as fr; app.include_router(fr, prefix="/api")
 from app.routers.ai import router as ai_r; app.include_router(ai_r, prefix="/api")
 from app.routers.notifications import router as notif_r; app.include_router(notif_r, prefix="/api")
 from app.routers.common_task import router as ctr, toolbox_router as tbr
 app.include_router(ctr, prefix="/api"); app.include_router(tbr, prefix="/api")
+from app.routers.inspection import router as insr; app.include_router(insr, prefix="/api")

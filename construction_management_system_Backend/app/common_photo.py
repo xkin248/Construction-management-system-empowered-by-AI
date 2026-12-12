@@ -32,6 +32,11 @@ from app.attendance_photo import (
 # can never be replayed against another (each reader bounds its own subtree).
 COMMON_TASK_SUBDIR = "common_task"
 TOOLBOX_SUBDIR = "toolbox"
+# Request for Inspection evidence has its own drawer: the product names it as a
+# Files folder (``request_for_inspection``), so the object key must match that
+# name rather than nesting under ``common_task``.
+INSPECTION_SUBDIR = "request_for_inspection"
+INSPECTION_KIND = "inspection"
 
 
 def _decode(photo_base64: str) -> bytes:
@@ -91,12 +96,26 @@ def save_common_task_photo(
     worker_id: Optional[int] = None,
     taken_at: Optional[datetime] = None,
 ) -> str:
-    """Evidence for one daily common task (briefing / toolbox / housekeeping)."""
+    """Evidence for one daily common task (briefing / toolbox / housekeeping).
+
+    ``inspection`` is filed under :data:`INSPECTION_SUBDIR` instead, because that
+    photo is the Request for Inspection record the Files tab lists as its own
+    folder — one drawer, one name, no nesting.
+    """
+    kind = str(task_kind or "task").lower()
     worker_part = f"w{int(worker_id)}" if worker_id else "w0"
+    if kind == INSPECTION_KIND:
+        return _store(
+            photo_base64,
+            subdir=INSPECTION_SUBDIR,
+            parts=[int(project_id), worker_part],
+            prefix="done",
+            taken_at=taken_at,
+        )
     return _store(
         photo_base64,
         subdir=COMMON_TASK_SUBDIR,
-        parts=[int(project_id), str(task_kind or "task").lower(), worker_part],
+        parts=[int(project_id), kind, worker_part],
         prefix="done",
         taken_at=taken_at,
     )
@@ -130,6 +149,29 @@ def open_common_task_photo(rel_path: str) -> Tuple[str, str]:
         return storage_service.open_source(rel_path, root_subdir=COMMON_TASK_SUBDIR)
     except storage_service.StorageError:
         raise PhotoError("Photo not found")
+
+
+def open_inspection_photo(rel_path: str) -> Tuple[str, str]:
+    """Resolve a Request for Inspection photo for reading."""
+    try:
+        return storage_service.open_source(rel_path, root_subdir=INSPECTION_SUBDIR)
+    except storage_service.StorageError:
+        raise PhotoError("Photo not found")
+
+
+def photo_subdir_for(rel_path: Optional[str]) -> str:
+    """Pick the storage subtree a stored key belongs to.
+
+    Inspection evidence lives beside (not inside) ``common_task``, so a reader
+    has to know which subtree to bound itself to: the key's first segment is the
+    only reliable signal, since the row's ``task_kind`` could be re-labelled.
+    """
+    first = str(rel_path or "").replace("\\", "/").lstrip("./").split("/", 1)[0]
+    if first == INSPECTION_SUBDIR:
+        return INSPECTION_SUBDIR
+    if first == TOOLBOX_SUBDIR:
+        return TOOLBOX_SUBDIR
+    return COMMON_TASK_SUBDIR
 
 
 def open_toolbox_photo(rel_path: str) -> Tuple[str, str]:

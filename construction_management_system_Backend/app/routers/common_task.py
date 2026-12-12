@@ -21,6 +21,7 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.attendance_photo import PhotoError
@@ -29,13 +30,17 @@ from app.common_photo import (
     TOOLBOX_SUBDIR,
     delete_common_photo,
     open_common_task_photo,
+    open_inspection_photo,
     open_toolbox_photo,
+    photo_subdir_for,
     save_common_task_photo,
     save_toolbox_photo,
 )
 from app.common_task_service import (
     COMMON_TASK_KINDS,
+    INSPECTION_KIND,
     ensure_daily_instances,
+    ensure_inspection_instances,
     serialize_instance,
 )
 from app.database import get_db
@@ -194,7 +199,18 @@ def today_tasks(
         }
 
     pid = _resolve_project(db, user, project_id)
-    instances = ensure_daily_instances(db, pid, day)
+    instances = list(ensure_daily_instances(db, pid, day))
+    # Request for Inspection is per-foreman, so it is appended after the three
+    # site-wide jobs.  A worker only ever sees their own row; a supervisor sees
+    # every foreman on the roster (that is how they check who has done it).
+    instances.extend(
+        ensure_inspection_instances(
+            db,
+            pid,
+            day,
+            worker_id=(user.worker_id if user.user_type == "worker" else None),
+        )
+    )
     return {
         "project_id": pid,
         "work_date": day.isoformat(),
@@ -213,18 +229,29 @@ def list_common_tasks(
     pid = _resolve_project(db, user, project_id)
     today = date.today()
     ensure_daily_instances(db, pid, today)
-    since = today - timedelta(days=days - 1)
-    rows = (
-        db.query(CommonTaskInstance)
-        .filter(
-            CommonTaskInstance.project_id == pid,
-            CommonTaskInstance.work_date >= since,
-            CommonTaskInstance.work_date <= today,
-        )
-        .order_by(CommonTaskInstance.work_date.desc())
-        .all()
+    ensure_inspection_instances(
+        db,
+        pid,
+        today,
+        worker_id=(user.worker_id if user.user_type == "worker" else None),
     )
-    order = {k: i for i, k in enumerate(COMMON_TASK_KINDS)}
+    since = today - timedelta(days=days - 1)
+    query = db.query(CommonTaskInstance).filter(
+        CommonTaskInstance.project_id == pid,
+        CommonTaskInstance.work_date >= since,
+        CommonTaskInstance.work_date <= today,
+    )
+    if user.user_type == "worker":
+        # Site-wide jobs plus this worker's own inspection rounds - never a
+        # colleague's evidence.
+        query = query.filter(
+            or_(
+                CommonTaskInstance.worker_id.is_(None),
+                CommonTaskInstance.worker_id == user.worker_id,
+            )
+        )
+    rows = query.order_by(CommonTaskInstance.work_date.desc()).all()
+    order = {k: i for i, k in enumerate(COMMON_TASK_KINDS + (INSPECTION_KIND,))}
     rows.sort(key=lambda r: (r.work_date, order.get(r.task_kind, 99)), reverse=True)
     return [serialize_instance(db, r) for r in rows]
 
@@ -250,6 +277,13 @@ def complete_common_task(
         raise HTTPException(404, "Common task not found")
 
     _resolve_project(db, user, instance.project_id)
+
+    # An inspection round belongs to one foreman: only that foreman may close it
+    # (even a colleague on the same site must not sign it off).
+    if instance.worker_id is not None and int(instance.worker_id) != int(user.worker_id):
+        raise HTTPException(
+            403, "This inspection task is assigned to another foreman"
+        )
 
     photo_b64 = (payload.photo_base64 or "").strip()
     if not photo_b64:
@@ -279,7 +313,8 @@ def complete_common_task(
 
     if previous and previous != rel_path:
         # Keep storage tidy: the row holds one photo, so the old object goes.
-        delete_common_photo(previous, root_subdir=COMMON_TASK_SUBDIR)
+        # Inspection evidence lives in its own subtree, hence the lookup.
+        delete_common_photo(previous, root_subdir=photo_subdir_for(previous))
 
     return serialize_instance(db, instance)
 
@@ -303,7 +338,10 @@ def get_common_task_photo(
         raise HTTPException(403, "You are not allowed to view this photo")
 
     try:
-        source_kind, target = open_common_task_photo(instance.photo_path)
+        if photo_subdir_for(instance.photo_path) == "request_for_inspection":
+            source_kind, target = open_inspection_photo(instance.photo_path)
+        else:
+            source_kind, target = open_common_task_photo(instance.photo_path)
     except PhotoError:
         raise HTTPException(404, "Photo not found")
     return _photo_response(source_kind, target, redirect)

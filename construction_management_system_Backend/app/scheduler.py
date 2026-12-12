@@ -1,14 +1,16 @@
 """Background notification sweeper.
 
 The notification *feed* (in-app rows + WebSocket/FCM push) is written by
-``app.notification_service`` at the moment a business event happens, e.g. a
-safety incident is reported or a worker checks in outside the geofence.  Two
-notification types have no such trigger because they are *time* driven:
+``app.notification_service`` at the moment a business event happens, e.g. an
+attendance alert.  One notification type has no such trigger because it is
+*time* driven:
 
 * ``task_overdue``     - a task's ``due_date`` has passed and it is not completed
-* ``daily_report``     - the supervisor has not filed today's daily report
 
-This module owns those two.  A single daemon thread wakes up every
+(``daily_report`` used to be the second one; the daily report feature was
+retired, so only the overdue-task sweep remains.)
+
+This module owns that sweep.  A single daemon thread wakes up every
 ``NOTIFY_SWEEP_INTERVAL_SECONDS`` (default 30 min), scans once, and writes at
 most one notification per subject per day, so the feed never floods.
 
@@ -118,54 +120,14 @@ def sweep_overdue_tasks(db) -> int:
     return sent
 
 
-def sweep_daily_report_reminders(db) -> int:
-    """Remind supervisors who have not filed today's daily report.
-
-    ``notif_daily_report`` defaults to OFF in ``NotificationSetting``, so this
-    sweep is a no-op until the supervisor opts in.
-    """
-    from app.models import DailyReport, Project
-    from app.notification_service import notify_daily_report_reminder
-
-    today = date.today()
-    sent = 0
-    projects = (
-        db.query(Project)
-        .filter(Project.supervisor_id.isnot(None))
-        .all()
-    )
-    for project in projects:
-        filed = (
-            db.query(DailyReport)
-            .filter(
-                DailyReport.project_id == project.project_id,
-                DailyReport.report_date == today,
-            )
-            .count()
-        )
-        if filed:
-            continue
-        if _already_notified(
-            db, project.supervisor_id, "daily_report", "project", project.project_id
-        ):
-            continue
-        result = notify_daily_report_reminder(
-            db, project.supervisor_id, project.project_name, project.project_id
-        )
-        if result is not None:
-            sent += 1
-    return sent
-
-
 def run_sweep() -> dict:
     """Run one sweep. Imported lazily so the module stays cheap to import."""
     from app.database import SessionLocal
 
-    stats = {"overdue": 0, "daily_report": 0, "error": ""}
+    stats = {"overdue": 0, "error": ""}
     db = SessionLocal()
     try:
         stats["overdue"] = sweep_overdue_tasks(db)
-        stats["daily_report"] = sweep_daily_report_reminders(db)
     except Exception as exc:  # a bad sweep must never kill the thread
         db.rollback()
         stats["error"] = f"{type(exc).__name__}: {exc}".splitlines()[0]

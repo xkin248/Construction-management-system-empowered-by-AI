@@ -6,7 +6,7 @@ import secrets
 import string
 
 from app.database import get_db
-from app.models import Project, Worker, Task, Issue, DailyReport, AttendanceLog
+from app.models import Project, Worker, Task, AttendanceLog
 from app.schemas import ProjectCreate, ProjectOut, DashboardKPI
 from app.schemas import CurrentUser
 from app.routers.auth import (
@@ -169,8 +169,7 @@ def dp(
 
 @router.get("/dashboard/kpi", response_model=DashboardKPI)
 def kpi(user: CurrentUser = Depends(require_site_supervisor), db=Depends(get_db)):
-    t = date.today()
-    start = datetime.combine(t, dtime.min)
+    start = datetime.combine(date.today(), dtime.min)
     project_ids = [pid for (pid,) in db.query(Project.project_id).filter(
         Project.supervisor_id == user.id
     ).all()]
@@ -181,8 +180,6 @@ def kpi(user: CurrentUser = Depends(require_site_supervisor), db=Depends(get_db)
         total_workers=db.query(Worker).filter(Worker.project_id.in_(project_ids)).count(),
         today_attendance=db.query(AttendanceLog).filter(AttendanceLog.project_id.in_(project_ids), AttendanceLog.check_in_time>=start).count(),
         pending_tasks=db.query(Task).filter(Task.project_id.in_(project_ids), Task.status.in_(["pending","in_progress"])).count(),
-        open_issues=db.query(Issue).filter(Issue.project_id.in_(project_ids), Issue.status.in_(["open","in_progress"])).count(),
-        today_reports=db.query(DailyReport).filter(DailyReport.project_id.in_(project_ids), DailyReport.report_date==t).count(),
         completed_tasks=db.query(Task).filter(
             Task.project_id.in_(project_ids),
             Task.status.in_(TERMINAL_TASK_STATUSES),

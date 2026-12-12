@@ -4,6 +4,10 @@ from datetime import date, datetime
 
 from app.trade_levels import normalise_trade
 from app.specialties import normalise_specialty, normalise_specialties
+from app.file_categories import (
+    DEFAULT_CATEGORY as DEFAULT_FILE_CATEGORY,
+    normalise as normalise_file_category,
+)
 
 # Trade / skill level accepted on write. Only the four stored levels pass
 # (general worker / semi skilled worker / skilled worker / foreman); legacy
@@ -255,45 +259,13 @@ class TaskProgressLogOut(BaseModel):
 class AIMatchResult(BaseModel):
     worker_id: int; worker_name: str; trade: str; match_score: float; reason: str
 
-# 6. Issue
-class IssueBase(BaseModel):
-    title: str = Field(..., max_length=200)
-    description: str
-    project_id: int
-    reported_by: Optional[int] = None
-    status: Optional[str] = "open"
-    priority: Optional[str] = "medium"
-    image_path: Optional[str] = None
-    incident_type: Optional[str] = "general"
-    is_safety_incident: Optional[bool] = False
-    gps_lat: Optional[float] = None
-    gps_lng: Optional[float] = None
-class IssueCreate(IssueBase): pass
-class IssueOut(IssueBase):
-    issue_id: int; created_at: datetime; handled_at: Optional[datetime] = None
-    project: Optional[ProjectOut] = None
-    model_config = ConfigDict(from_attributes=True)
+# 6. (Issue and Daily Report were retired: the supervisor no longer files a
+#    daily report and defects are tracked as Toolbox issues / task notes only.)
 
-# 7. Daily Report
-class DailyReportBase(BaseModel):
-    project_id: int; report_date: date
-    weather: Optional[str] = Field(None, max_length=100)
-    work_progress: Optional[str] = None
-    issues_encountered: Optional[str] = None
-    materials_used: Optional[str] = None
-    manpower_count: Optional[int] = 0
-    submitted_by: Optional[int] = None
-class DailyReportCreate(DailyReportBase): pass
-class DailyReportOut(DailyReportBase):
-    report_id: int; created_at: datetime
-    project: Optional[ProjectOut] = None; submitter: Optional[SupervisorOut] = None
-    model_config = ConfigDict(from_attributes=True)
-
-# 8. Dashboard KPI
+# 7. Dashboard KPI
 class DashboardKPI(BaseModel):
     total_projects: int; ongoing_projects: int; completed_projects: int
     total_workers: int; today_attendance: int; pending_tasks: int
-    open_issues: int; today_reports: int
     completed_tasks: int = 0; in_progress_tasks: int = 0
 
 # 9. Worker + today's attendance status (for the Workers list/board screen)
@@ -321,7 +293,6 @@ class SettingsBase(BaseModel):
     notif_attendance: bool = True
     notif_task_overdue: bool = True
     notif_budget: bool = True
-    notif_safety: bool = True
     notif_daily_summary: bool = False
     notif_weekly_report: bool = False
     # Attendance time windows (24h "HH:MM") — editable from Settings > Attendance
@@ -345,17 +316,24 @@ class UserRoleUpdate(BaseModel):
 
 
 # 13. File Management
+# The four drawers live in one place so the API, the migration and the phone
+# agree. Writes accept only those four (plus the documented legacy aliases,
+# which are folded into them); reads stay tolerant because rows written before
+# the change are migrated separately.
+FileCategory = Annotated[Optional[str], BeforeValidator(normalise_file_category)]
+
+
 class FileBase(BaseModel):
     original_name: str = Field(..., max_length=500)
-    file_category: str = Field("attachment", max_length=50)
+    file_category: str = Field(DEFAULT_FILE_CATEGORY, max_length=50)
     project_id: Optional[int] = None
 
 class FileCreate(FileBase):
-    pass
+    file_category: FileCategory = None
 
 class FileUpdate(BaseModel):
     original_name: Optional[str] = Field(None, max_length=500)
-    file_category: Optional[str] = Field(None, max_length=50)
+    file_category: FileCategory = None
     project_id: Optional[int] = None
 
 class FileOut(FileBase):
@@ -438,15 +416,6 @@ class AIAutoAssignResponse(BaseModel):
     dry_run: bool
     assignments: List[AIAutoAssignItem]
 
-class AIDailyReportRequest(BaseModel):
-    project_id: int
-    report_date: date
-
-class AISafetyAnalysisRequest(BaseModel):
-    issue_description: str
-    project_id: Optional[int] = None
-
-
 # 15. Notifications
 class NotificationBase(BaseModel):
     notification_type: str = Field(..., max_length=50)
@@ -473,9 +442,6 @@ class NotificationSettingBase(BaseModel):
     notif_attendance: bool = True
     notif_task_overdue: bool = True
     notif_task_assigned: bool = True
-    notif_issue: bool = True
-    notif_safety: bool = True
-    notif_daily_report: bool = False
     notif_email: bool = False
     notif_push: bool = False
 
@@ -510,10 +476,6 @@ class AttendanceTrendInfo(BaseModel):
     declining: bool
     total_workers: int
 
-class IssueSummary(BaseModel):
-    open: int
-    total: int
-
 class SiteProgressPrediction(BaseModel):
     project_id: int
     project_name: str
@@ -531,7 +493,6 @@ class SiteProgressPrediction(BaseModel):
     ai_used: bool
     velocity: VelocityInfo
     attendance_trend: AttendanceTrendInfo
-    issues: IssueSummary
     risk_factors: List[str] = []
     recommendations: List[str] = []
     milestones: List[ProgressMilestone] = []
@@ -542,12 +503,19 @@ class SiteProgressPrediction(BaseModel):
 # Common daily tasks (briefing / toolbox talk / housekeeping) + toolbox issues
 # ══════════════════════════════════════════════════════════════════════════
 class CommonTaskOut(BaseModel):
-    """One day's common task for one project (read model)."""
+    """One day's common task for one project (read model).
+
+    ``worker_id`` is ``None`` for the three site-wide jobs (briefing, toolbox
+    talk, housekeeping).  The Request for Inspection job is per-foreman, so its
+    rows carry the foreman's ``worker_id``/``worker_name`` instead.
+    """
     instance_id: int
     project_id: int
-    task_kind: str                      # briefing | toolbox | housekeeping
+    task_kind: str                      # briefing | toolbox | housekeeping | inspection
     work_date: date
     status: str                         # pending | done
+    worker_id: Optional[int] = None     # set only for the per-foreman inspection job
+    worker_name: Optional[str] = None
     photo_path: Optional[str] = None    # relative object key (not a public URL)
     photo_url: Optional[str] = None     # authenticated endpoint to replay it
     completed_at: Optional[datetime] = None
@@ -598,3 +566,30 @@ class ToolboxIssueOut(BaseModel):
     returned_at: Optional[datetime] = None
     take_photo_url: Optional[str] = None
     return_photo_url: Optional[str] = None
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Request for Inspection roster (the fixed foreman list per project)
+# ──────────────────────────────────────────────────────────────────────────
+class InspectionRosterRow(BaseModel):
+    """One foreman on a project's inspection roster."""
+    id: int
+    project_id: int
+    worker_id: int
+    worker_name: Optional[str] = None
+    worker_trade: Optional[str] = None
+    trade_level: Optional[str] = None
+    is_active: bool = True
+    assigned_by: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+
+class InspectionRosterSetIn(BaseModel):
+    """Replace a project's roster in one shot.
+
+    The list is authoritative: foremen left out are deactivated (never deleted),
+    so historical inspection tasks keep pointing at a real worker. An empty list
+    therefore means "nobody is on the roster any more".
+    """
+    project_id: Optional[int] = None
+    worker_ids: List[int] = Field(default_factory=list, max_length=200)

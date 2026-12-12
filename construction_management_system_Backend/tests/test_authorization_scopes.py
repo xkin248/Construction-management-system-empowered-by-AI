@@ -12,7 +12,6 @@ from app.routers.auth import mk_tok
 from app.routers.common_task import router as common_task_router
 from app.routers.projects import router as projects_router
 from app.routers.settings_router import router as settings_router
-from app.routers.safety import router as safety_router
 from app.routers.workers import router as workers_router
 
 
@@ -32,7 +31,6 @@ def api(session_factory):
     app.include_router(workers_router, prefix="/api")
     app.include_router(tasks_router, prefix="/api")
     app.include_router(settings_router, prefix="/api")
-    app.include_router(safety_router, prefix="/api")
     app.include_router(common_task_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     return TestClient(app)
@@ -92,35 +90,6 @@ def test_worker_only_reads_and_updates_an_assigned_task(api, scoped):
 def test_worker_cannot_access_supervisor_management_endpoints(api, scoped):
     assert api.get("/api/workers", headers=scoped["worker"]).status_code == 403
     assert api.get("/api/settings", headers=scoped["worker"]).status_code == 403
-
-
-def test_worker_safety_report_uses_authenticated_identity(api, scoped):
-    denied = api.post(
-        "/api/safety/report",
-        params={
-            "incident_type": "unsafe_act",
-            "worker_id": 999,
-            "project_id": scoped["project_a"],
-            "gps_lat": 3.139,
-            "gps_lng": 101.6869,
-        },
-        headers=scoped["worker"],
-    )
-    assert denied.status_code == 403
-
-    created = api.post(
-        "/api/safety/report",
-        params={
-            "incident_type": "unsafe_act",
-            "worker_id": scoped["worker_id"],
-            "project_id": scoped["project_a"],
-            "gps_lat": 3.139,
-            "gps_lng": 101.6869,
-        },
-        headers=scoped["worker"],
-    )
-    assert created.status_code == 200, created.text
-    assert created.json()["incident_type"] == "unsafe_act"
 
 
 def test_supervisor_dashboard_gets_three_common_task_summaries(api, scoped):

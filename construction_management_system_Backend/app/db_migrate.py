@@ -405,6 +405,7 @@ def ensure_common_task_tables(engine) -> None:
             project_id INTEGER NOT NULL REFERENCES projects(project_id),
             task_kind VARCHAR(20) NOT NULL,
             work_date DATE NOT NULL,
+            worker_id INTEGER REFERENCES workers(worker_id),
             status VARCHAR(20) NOT NULL DEFAULT 'pending',
             photo_path VARCHAR(500),
             completed_at {ts},
@@ -412,10 +413,10 @@ def ensure_common_task_tables(engine) -> None:
             created_at {ts} DEFAULT CURRENT_TIMESTAMP
         )
         """,
-        """
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_common_task_project_kind_date
-            ON common_task_instances (project_id, task_kind, work_date)
-        """,
+        # NOTE: the unique index on (project_id, task_kind, work_date) is created
+        # by ``ensure_inspection_schema`` instead.  It has to be partial on
+        # ``worker_id``, and a deployed table only gains that column in the later
+        # migration - creating the index here would fail on those databases.
         """
         CREATE INDEX IF NOT EXISTS ix_common_task_project_date
             ON common_task_instances (project_id, work_date)
@@ -446,3 +447,173 @@ def ensure_common_task_tables(engine) -> None:
     with engine.begin() as conn:
         for stmt in statements:
             conn.execute(text(stmt))
+
+
+# ────────────────── Request for Inspection schedule ──────────────────
+_COMMON_TASK_TABLE = "common_task_instances"
+_LEGACY_COMMON_TASK_UNIQUE = "uq_common_task_project_kind_date"
+
+
+def ensure_inspection_schema(engine) -> list:
+    """Bring ``common_task_instances`` and the roster table up to date in place.
+
+    Three separate things had to change for the per-foreman inspection task, and
+    each is handled independently so a partially migrated database still boots:
+
+    1. ``common_task_instances.worker_id`` does not exist on deployed databases.
+       Nullable, so no backfill: every existing row is a site-wide job.
+    2. The old *plain* unique index ``(project_id, task_kind, work_date)`` would
+       reject the second foreman's row for the same day (only one NULL-distinct
+       row was ever needed before). It is dropped and re-created as two partial
+       indexes, one for site-wide rows and one per worker.
+    3. ``inspection_workers`` is a brand new table; ``create_all`` builds it on a
+       fresh install, this covers the deployed ones.
+
+    Nothing here rewrites or deletes data. Returns the list of changes applied so
+    the startup log can show what actually happened.
+    """
+    dialect = engine.dialect.name
+    applied = []
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if _COMMON_TASK_TABLE not in tables:
+        return applied
+
+    is_postgres = dialect == "postgresql"
+    ts = "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"
+
+    existing_cols = {c["name"] for c in inspector.get_columns(_COMMON_TASK_TABLE)}
+    if "worker_id" not in existing_cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    f"ALTER TABLE {_COMMON_TASK_TABLE} ADD COLUMN "
+                    "worker_id INTEGER REFERENCES workers(worker_id)"
+                )
+            )
+        applied.append(f"{_COMMON_TASK_TABLE}.worker_id")
+
+    # Index surgery: the legacy definition is not partial, so it must go before
+    # the inspection rows can coexist.  On PostgreSQL a UNIQUE constraint *owns*
+    # its index, so plain DROP INDEX raises DependentObjectsStillExist - the
+    # constraint has to be dropped first.  Both names are tried and both are
+    # best-effort, so a database that never had either still boots.
+    legacy_names = (
+        _LEGACY_COMMON_TASK_UNIQUE,
+        f"{_COMMON_TASK_TABLE}_project_id_task_kind_work_date_key",
+    )
+    if is_postgres:
+        for name in legacy_names:
+            with engine.begin() as conn:
+                try:
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE {_COMMON_TASK_TABLE} "
+                            f"DROP CONSTRAINT IF EXISTS {name}"
+                        )
+                    )
+                except Exception:
+                    pass
+    for name in legacy_names:
+        with engine.begin() as conn:
+            try:
+                conn.execute(text(f"DROP INDEX IF EXISTS {name}"))
+            except Exception:
+                pass
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {_LEGACY_COMMON_TASK_UNIQUE} "
+                f"ON {_COMMON_TASK_TABLE} (project_id, task_kind, work_date) "
+                "WHERE worker_id IS NULL"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_common_task_project_kind_date_worker "
+                f"ON {_COMMON_TASK_TABLE} (project_id, task_kind, work_date, worker_id) "
+                "WHERE worker_id IS NOT NULL"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_common_task_worker_date "
+                f"ON {_COMMON_TASK_TABLE} (worker_id, work_date)"
+            )
+        )
+    applied.append("common_task_instances.unique_indexes")
+
+    if "inspection_workers" not in tables:
+        with engine.begin() as conn:
+            id_col = "SERIAL PRIMARY KEY" if is_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
+            conn.execute(
+                text(
+                    f"""
+                    CREATE TABLE IF NOT EXISTS inspection_workers (
+                        id {id_col},
+                        project_id INTEGER NOT NULL REFERENCES projects(project_id),
+                        worker_id INTEGER NOT NULL REFERENCES workers(worker_id),
+                        assigned_by INTEGER REFERENCES supervisors(supervisor_id),
+                        is_active BOOLEAN NOT NULL DEFAULT {'TRUE' if is_postgres else '1'},
+                        created_at {ts} DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT uq_inspection_project_worker UNIQUE (project_id, worker_id)
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_inspection_workers_project_active "
+                    "ON inspection_workers (project_id, is_active)"
+                )
+            )
+        applied.append("inspection_workers")
+    return applied
+
+
+def ensure_file_categories(engine) -> list:
+    """Map every stored ``files.file_category`` onto the four Files folders.
+
+    The mapping itself lives in :mod:`app.file_categories` (``LEGACY_MAP``) and was
+    derived from the values actually present in the production database —
+    ``photos`` and ``documents`` — plus ``attachment``, which is what the upload
+    path used to write by default. Anything unrecognised is reported back instead
+    of being guessed at, so a surprise value shows up in the startup log rather
+    than silently becoming the wrong folder.
+
+    Idempotent: once a value is one of the four targets it is left alone.
+    """
+    from app.file_categories import DEFAULT_CATEGORY, FILE_CATEGORIES, LEGACY_MAP
+
+    applied = []
+    inspector = inspect(engine)
+    if "files" not in set(inspector.get_table_names()):
+        return applied
+    existing_cols = {c["name"] for c in inspector.get_columns("files")}
+    if "file_category" not in existing_cols:
+        return applied
+
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text("SELECT file_category, COUNT(*) FROM files GROUP BY file_category")
+        ).fetchall()
+        unknown = []
+        for value, count in rows:
+            if value in FILE_CATEGORIES:
+                continue
+            target = LEGACY_MAP.get(str(value or "").strip().lower())
+            if target is None:
+                if value is None or str(value).strip() == "":
+                    target = DEFAULT_CATEGORY
+                else:
+                    unknown.append(f"{value!r} ({count} rows)")
+                    continue
+            conn.execute(
+                text("UPDATE files SET file_category = :new WHERE file_category = :old"),
+                {"new": target, "old": value},
+            )
+            applied.append(f"{value} -> {target} ({count} rows)")
+    if unknown:
+        applied.append("UNMAPPED (left untouched): " + ", ".join(unknown))
+    return applied

@@ -14,6 +14,10 @@ from app.file_service import (
     UPLOAD_DIR, THUMBNAIL_DIR
 )
 from app.file_tokens import clamp_ttl, create_download_token, decode_download_token
+from app.file_categories import (
+    infer_category,
+    normalise as normalise_category,
+)
 from app.routers.auth import project_for_user, require_site_supervisor
 from app import storage_service
 from app.storage_service import StorageError
@@ -78,15 +82,28 @@ def _file_response(file: DBFile):
 @router.post("/files/upload", response_model=FileOut)
 async def upload_file(
     file: UploadFile,
-    file_category: str = "attachment",
+    file_category: Optional[str] = None,
     project_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_site_supervisor)
 ):
     if project_id is not None:
         project_for_user(db, current_user, project_id, supervisor_only=True)
+    # The Files tab has exactly four drawers. An explicit value must be one of
+    # them (legacy aliases are folded in); when the client sends nothing, guess
+    # from the MIME type and file name rather than inventing a fifth drawer.
+    try:
+        category = normalise_category(file_category)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
     file_path, stored_name, file_size, mime_type = await save_upload_file(file)
     thumbnail_path = create_thumbnail(file_path, stored_name, mime_type)
+
+    if not category:
+        # Only guess once the real MIME type is known, so a photo without an
+        # extension still lands in Daily Site Photo.
+        category = infer_category(file.filename, mime_type)
 
     # Render's disk is temporary. Retain the short-lived local copy for the
     # thumbnail helper, but make Supabase Storage the durable source of truth.
@@ -97,24 +114,13 @@ async def upload_file(
         object_key, content, content_type=mime_type, bucket=FILE_STORAGE_BUCKET
     )
 
-    # Infer a meaningful category when the client did not pass an explicit one
-    # ("attachment" is the API default). This keeps files visible under the
-    # right front-end category chips instead of only appearing in "All".
-    if file_category == "attachment" or not file_category:
-        if mime_type and mime_type.startswith("image/"):
-            file_category = "photos"
-        elif mime_type in ("application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"):
-            file_category = "documents"
-        else:
-            file_category = "attachment"
-
     db_file = DBFile(
         original_name=file.filename or "unknown",
         stored_name=stored_name,
         file_path=stored_path,
         file_size=file_size,
         mime_type=mime_type,
-        file_category=file_category,
+        file_category=category,
         thumbnail_path=thumbnail_path,
         uploaded_by=current_user.id,
         project_id=project_id
@@ -147,7 +153,12 @@ def list_files(
             (DBFile.project_id.is_(None)) & (DBFile.uploaded_by == current_user.id),
         ))
     if file_category:
-        query = query.filter(DBFile.file_category == file_category)
+        try:
+            wanted = normalise_category(file_category)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if wanted:
+            query = query.filter(DBFile.file_category == wanted)
 
     return query.order_by(DBFile.created_at.desc()).all()
 
