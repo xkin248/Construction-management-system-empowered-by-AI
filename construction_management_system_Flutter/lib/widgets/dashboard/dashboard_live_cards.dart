@@ -479,7 +479,7 @@ class DashboardAlert {
   final VoidCallback? onTap;
 }
 
-/// Alerts: overdue work, issues and attendance exceptions in one place.
+/// Alerts: overdue work and attendance exceptions in one place.
 class DashboardAlertsPanel extends StatelessWidget {
   const DashboardAlertsPanel({
     super.key,

@@ -70,7 +70,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
+        backgroundColor: AppColors.transparent,
         insetPadding: const EdgeInsets.all(12),
         child: InteractiveViewer(
           maxScale: 4,
@@ -79,7 +79,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             headers: ApiService().authHeaders,
             fit: BoxFit.contain,
             errorBuilder: (c, e, s) => Text('Photo unavailable',
-                style: GoogleFonts.inter(color: Colors.white)),
+                style: GoogleFonts.inter(color: AppColors.onAccent)),
           ),
         ),
       ),
@@ -601,7 +601,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             SizedBox(width: double.infinity, child: ElevatedButton(
               onPressed: _saveProgress,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.blue, foregroundColor: Colors.white,
+                backgroundColor: AppColors.blue, foregroundColor: AppColors.onAccent,
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               child: Text(AppStrings.t('tasks.saveProgress'),

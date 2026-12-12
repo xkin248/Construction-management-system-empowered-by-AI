@@ -27,7 +27,6 @@ import '../widgets/a11y.dart';
 import '../models/file.dart';
 import '../widgets/dashboard/dashboard_section_parts.dart';
 import '../widgets/supervisor/attendance_photo_viewer.dart';
-import 'worker_detail_page.dart';
 import 'attendance_geo_helper.dart';
 
 // ─────────────────────────────────────────────
@@ -251,17 +250,18 @@ class _ProjectsPageState extends State<ProjectsPage> {
       final status = (p['status'] ?? '').toString().toLowerCase();
       bool inScope;
       switch (_scope) {
+        case 'planning':
+          inScope = status == 'planning';
+          break;
         case 'active':
-          inScope = !['completed', 'done', 'archived', 'on_hold', 'cancelled']
-              .contains(status);
+          inScope = status == 'in_progress';
           break;
         case 'completed':
           inScope = ['completed', 'done'].contains(status);
           break;
-        case 'archived':
-          inScope = ['archived', 'on_hold', 'cancelled'].contains(status);
-          break;
         default:
+          // "All" is the only scope that also keeps archived / on-hold /
+          // cancelled projects visible.
           inScope = true;
       }
       if (!inScope) return false;
@@ -272,13 +272,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }).toList();
   }
 
-  /// Search field + All / Active / Completed / Archived segments (spec B4).
+  /// Search field + All / Planning / Active / Completed segments (spec B4).
   Widget _filterBar({required bool isPhone}) {
     final scopes = {
       'all': _t('All', '全部', 'Semua'),
+      'planning': _t('Planning', '规划中', 'Perancangan'),
       'active': _t('Active', '进行中', 'Aktif'),
       'completed': _t('Completed', '已完成', 'Selesai'),
-      'archived': _t('Archived', '已归档', 'Arkib'),
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -1077,6 +1077,11 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   List<FileItem> _files = [];
   List _history = []; // Common-task completion log (last 14 days)
 
+  // Request for Inspection: fixed foreman roster of this project.
+  List _inspectionForemen = [];
+  List _inspectionRoster = [];
+  bool _rosterLd = true;
+
   // Attendance time-window settings (same fields/logic as attendance_page)
   bool _settingsLd = true;
   Map _settings = {};
@@ -1094,6 +1099,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     AppSettings.lang.addListener(_rebuild);
     _load();
     _loadSettings();
+    _loadInspection();
   }
 
   void _rebuild() {
@@ -1125,6 +1131,22 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     } catch (_) {
     } finally {
       if (mounted) setState(() => _settingsLd = false);
+    }
+  }
+
+  /// Load the inspection roster and the foreman candidates of this project.
+  Future<void> _loadInspection() async {
+    try {
+      final res = await Future.wait([
+        ApiService().inspectionForemen(widget.projectId),
+        ApiService().inspectionRoster(widget.projectId),
+      ]);
+      _inspectionForemen = res[0];
+      _inspectionRoster = res[1];
+    } catch (_) {
+      // The roster is optional; a project without foremen stays empty.
+    } finally {
+      if (mounted) setState(() => _rosterLd = false);
     }
   }
 
@@ -1348,7 +1370,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             children: [
               _overviewTab(p, lat, lng, radius, completed),
               _tasksTab(),
-              _workersTab(),
               _attendanceTab(),
               _commonTab(),
               _filesTab(),
@@ -1375,16 +1396,13 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             _tabChip(1, Icons.checklist_rounded, AppStrings.t('proj.tabTasks'),
                 tasks.length),
             const SizedBox(width: 8),
-            _tabChip(2, Icons.groups_rounded, AppStrings.t('proj.tabWorkers'),
-                _workers.length),
-            const SizedBox(width: 8),
-            _tabChip(3, Icons.fingerprint_rounded,
+            _tabChip(2, Icons.fingerprint_rounded,
                 AppStrings.t('proj.tabAttendance'), _attendance.length),
             const SizedBox(width: 8),
-            _tabChip(4, Icons.cleaning_services_rounded,
+            _tabChip(3, Icons.cleaning_services_rounded,
                 AppStrings.t('proj.tabCommonTasks'), _common.length),
             const SizedBox(width: 8),
-            _tabChip(5, Icons.folder_copy_outlined,
+            _tabChip(4, Icons.folder_copy_outlined,
                 AppStrings.t('proj.tabFiles'), _files.length),
           ]),
         ),
@@ -1644,7 +1662,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           value: '$present/${_workers.length}',
           detail: late > 0 ? '$late late today' : 'Today',
           color: AppColors.green,
-          onTap: () => setState(() => _tab = 3),
+          onTap: () => setState(() => _tab = 2), // Attendance tab
         );
         final work = _pulseMetric(
           icon: Icons.assignment_turned_in_rounded,
@@ -1825,20 +1843,20 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.18),
+                          color: AppColors.onNavyWash,
                           borderRadius: AppRadius.rMd,
                           border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.22)),
+                              color: AppColors.onNavyBorder),
                         ),
                         child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.check_circle_rounded,
-                                  size: 15, color: Color(0xFF86EFAC)),
+                                  size: 15, color: AppColors.successOnDark),
                               SizedBox(width: 5),
                               Text('Complete',
                                   style: TextStyle(
-                                      color: Colors.white,
+                                      color: AppColors.onNavy,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800)),
                             ]),
@@ -1852,7 +1870,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.inter(
-                  color: Colors.white,
+                  color: AppColors.onNavy,
                   fontSize: 27,
                   height: 1.08,
                   letterSpacing: -0.6,
@@ -1862,7 +1880,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
               const SizedBox(height: 7),
               Row(children: [
                 const Icon(Icons.location_on_rounded,
-                    size: 17, color: Color(0xFFFBBF24)),
+                    size: 17, color: AppColors.warningOnDark),
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
@@ -1870,7 +1888,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                        color: Colors.white.withValues(alpha: 0.90),
+                        color: AppColors.onNavySoft,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600),
                   ),
@@ -1881,7 +1899,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.94),
+                  color: AppColors.onNavyButton,
                   borderRadius: AppRadius.rMd,
                 ),
                 child: Column(children: [
@@ -2054,35 +2072,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           }),
       ]);
 
-  // ── Workers tab ──
-  Widget _workersTab() {
-    if (_workers.isEmpty) {
-      return _detailEmpty(
-          Icons.groups_rounded,
-          AppStrings.t('proj.emptyWorkersTitle'),
-          AppStrings.t('proj.emptyWorkersDesc'));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _workers.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (c, i) {
-        final Map w = _workers[i] as Map;
-        return WorkerListCard(
-          worker: w,
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => WorkerDetailPage(
-                workerId: (w['worker_id'] as num?)?.toInt() ?? 0,
-                initial: w,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
 
   // ── Attendance tab ──
   Widget _attendanceTab() {
@@ -2157,8 +2146,12 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
 
   String _kindLabel(dynamic kind) {
     final k = (kind ?? '').toString().toLowerCase();
-    if (k.isEmpty) return 'Common task';
-    return _commonKindLabels[k] ?? k.replaceAll('_', ' ');
+    if (k.isEmpty) return AppStrings.t('proj.commonTaskFallback');
+    // The inspection task is roster driven, so its label is localised.
+    if (k == 'inspection') return AppStrings.t('proj.commonInspection');
+    final known = _commonKindLabels[k];
+    if (known != null) return known;
+    return k.replaceAll('_', ' ');
   }
 
   bool _isDone(dynamic status) {
@@ -2184,6 +2177,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             padding: const EdgeInsets.only(bottom: 10),
             child: _commonTaskTile(c),
           )),
+      const SizedBox(height: 6),
+      _inspectionRosterCard(),
       const SizedBox(height: 16),
       Text(t('proj.commonHistory'),
           style: GoogleFonts.inter(
@@ -2196,6 +2191,220 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       else
         ..._commonHistoryGroups(),
     ]);
+  }
+
+  /// Roster rows that are still active (the backend soft-deactivates rows).
+  List<Map> _activeRoster() => _inspectionRoster
+      .whereType<Map>()
+      .where((r) => r['is_active'] != false)
+      .map((r) => Map<String, dynamic>.from(r))
+      .toList();
+
+  Widget _inspectionRosterCard() {
+    final t = AppStrings.t;
+    final active = _activeRoster();
+    return sectionCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.fact_check_rounded,
+              size: 18, color: AppColors.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              t('proj.inspectionRoster'),
+              style: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary),
+            ),
+          ),
+          TextButton(
+            onPressed: _rosterLd ? null : _manageInspectionRoster,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.accent,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+            ),
+            child: Text(
+              t('proj.inspectionManage'),
+              style: GoogleFonts.inter(
+                  fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 2),
+        Text(
+          t('proj.inspectionRosterSub'),
+          style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 10),
+        if (_rosterLd)
+          const LinearProgressIndicator(minHeight: 2)
+        else if (active.isEmpty)
+          Text(
+            t('proj.inspectionRosterEmpty'),
+            style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: active.map((r) {
+              final name = (r['worker_name'] ?? '').toString();
+              return Chip(
+                label: Text(name),
+                labelStyle: GoogleFonts.inter(
+                    fontSize: 12, color: AppColors.textPrimary),
+                backgroundColor: AppColors.bgMain,
+                side: BorderSide(color: AppColors.border),
+                deleteIcon: const Icon(Icons.close_rounded, size: 15),
+                onDeleted: () =>
+                    _removeInspectionMember((r['worker_id'] as num).toInt()),
+              );
+            }).toList(),
+          ),
+      ]),
+    );
+  }
+
+  /// Bottom sheet that replaces the roster with the ticked foremen (PUT).
+  Future<void> _manageInspectionRoster() async {
+    final t = AppStrings.t;
+    final selected = <int>{
+      for (final r in _activeRoster()) (r['worker_id'] as num).toInt(),
+    };
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.bgCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setS) {
+          final candidates = _inspectionForemen.whereType<Map>().toList();
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                  t('proj.inspectionSheetTitle'),
+                  style: GoogleFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  t('proj.inspectionRosterSub'),
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 12),
+                if (candidates.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      t('proj.inspectionNoForemen'),
+                      style: GoogleFonts.inter(
+                          fontSize: 13, color: AppColors.textMuted),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxHeight: MediaQuery.of(ctx).size.height * 0.5),
+                    child: ListView(shrinkWrap: true, children: [
+                      ...candidates.map((f) {
+                        final wid = (f['worker_id'] as num).toInt();
+                        return CheckboxListTile(
+                          value: selected.contains(wid),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          activeColor: AppColors.accent,
+                          title: Text(
+                            (f['name'] ?? '').toString(),
+                            style: GoogleFonts.inter(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary),
+                          ),
+                          subtitle: Text(
+                            (f['trade'] ?? '').toString(),
+                            style: GoogleFonts.inter(
+                                fontSize: 11.5, color: AppColors.textMuted),
+                          ),
+                          onChanged: (v) => setS(() {
+                            if (v == true) {
+                              selected.add(wid);
+                            } else {
+                              selected.remove(wid);
+                            }
+                          }),
+                        );
+                      }),
+                    ]),
+                  ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text(t('proj.inspectionCancel')),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () async {
+                        final ok = await _saveInspectionRoster(
+                            selected.toList());
+                        if (ok && ctx.mounted) Navigator.pop(ctx, true);
+                      },
+                      style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.accent,
+                          foregroundColor: AppColors.onAccent),
+                      child: Text(t('proj.inspectionSave')),
+                    ),
+                  ),
+                ]),
+              ]),
+            ),
+          );
+        });
+      },
+    );
+    if (saved == true) {
+      toast(AppStrings.t('proj.inspectionSaved'));
+    }
+  }
+
+  Future<bool> _saveInspectionRoster(List<int> workerIds) async {
+    try {
+      _inspectionRoster = await ApiService()
+          .setInspectionRoster(widget.projectId, workerIds);
+      if (mounted) setState(() {});
+      return true;
+    } on DioException catch (e) {
+      toast(e.message ?? 'Failed to save the inspection roster');
+      return false;
+    }
+  }
+
+  /// Deactivate a single foreman through DELETE /inspections/roster/{id}.
+  Future<void> _removeInspectionMember(int workerId) async {
+    try {
+      await ApiService()
+          .deleteInspectionRosterMember(widget.projectId, workerId);
+      _inspectionRoster =
+          await ApiService().inspectionRoster(widget.projectId);
+      if (mounted) setState(() {});
+      toast(AppStrings.t('proj.inspectionSaved'));
+    } on DioException catch (e) {
+      toast(e.message ?? 'Failed to update the inspection roster');
+    }
   }
 
   List<Map> _commonTemplates() {

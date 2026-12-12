@@ -109,7 +109,7 @@ class _SettingsPageState extends State<SettingsPage> {
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onAccent,
               minimumSize: const Size(96, 44),
               shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
             ),
@@ -275,28 +275,6 @@ class _SettingsPageState extends State<SettingsPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    _section(
-                      icon: Icons.info_outline_rounded,
-                      title: AppSettings.t('About', '关于', 'Perihal'),
-                      subtitle: 'BuildSmart FYP build',
-                      child: Column(children: [
-                        _aboutRow(
-                            AppSettings.t('Role', '角色', 'Peranan'),
-                            (_user?['role'] ?? '—')
-                                .toString()
-                                .replaceAll('_', ' ')),
-                        _aboutRow(
-                            'API',
-                            (AppSettings.t(
-                              'Connected to the FastAPI backend',
-                              '已连接 FastAPI 后端',
-                              'Bersambung ke backend FastAPI',
-                            ))),
-                        _aboutRow(
-                            AppSettings.t('Version', '版本', 'Versi'), '1.0.0'),
-                      ]),
-                    ),
                     const SizedBox(height: 24),
                     SizedBox(
                       height: 48,
@@ -364,7 +342,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Text(
             name.isNotEmpty ? name.characters.first.toUpperCase() : '?',
             style: GoogleFonts.inter(
-                fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
+                fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.onNavy),
           ),
         ),
         const SizedBox(width: 14),
@@ -375,26 +353,26 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: GoogleFonts.inter(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white)),
+                    color: AppColors.onNavy)),
             if (email.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(email,
                   style: GoogleFonts.inter(
                       fontSize: 12.5,
-                      color: Colors.white.withValues(alpha: 0.75))),
+                      color: AppColors.onNavyMuted)),
             ],
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.16),
+                color: AppColors.onNavyWash,
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(role.toUpperCase(),
                   style: GoogleFonts.inter(
                       fontSize: 10,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white)),
+                      color: AppColors.onNavy)),
             ),
           ]),
         ),
@@ -461,39 +439,18 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (active) ...[
-                const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+                const Icon(Icons.check_rounded, size: 15, color: AppColors.onAccent),
                 const SizedBox(width: 5),
               ],
               Text(opt[1],
                   style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                      color: active ? Colors.white : AppColors.textSecondary)),
+                      color: active ? AppColors.onAccent : AppColors.textSecondary)),
             ]),
           ),
         );
       }).toList(),
-    );
-  }
-
-  Widget _aboutRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(children: [
-        Expanded(
-          child: Text(label,
-              style: GoogleFonts.inter(
-                  fontSize: 13, color: AppColors.textSecondary)),
-        ),
-        Flexible(
-          child: Text(value,
-              textAlign: TextAlign.right,
-              style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary)),
-        ),
-      ]),
     );
   }
 }

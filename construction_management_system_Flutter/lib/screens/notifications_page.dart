@@ -1,16 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:dio/dio.dart';
-import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
-import '../services/project_cache.dart';
 import '../l10n/app_strings.dart';
-import '../utils/date_helper.dart';
 import '../models/notification.dart';
 import '../widgets/guided_empty_state.dart';
 import '../widgets/loading_skeleton.dart';
@@ -23,23 +18,12 @@ import 'workers_page.dart';
 import 'attendance_page.dart';
 import 'files_page.dart';
 
-const _weathers = ['Sunny', 'Cloudy', 'Rain', 'Thunderstorm'];
-const _severities = ['low', 'medium', 'high'];
-const _categories = ['safety', 'delay', 'equipment', 'quality', 'other'];
-
+/// Notification centre.
+///
+/// Daily Reports and Issues were removed from the backend, so this page only
+/// renders the notification feed plus the notification preference dialog.
 class NotificationsPage extends StatefulWidget {
-  const NotificationsPage({super.key, this.embedded = false, this.initialTab = 0});
-
-  /// When true the page is rendered inside a shell that already owns the
-  /// AppBar and the bottom navigation (worker shell tab), so this page only
-  /// contributes its tab strip + content and never pushes a full-screen
-  /// second-level route.
-  final bool embedded;
-
-  /// Tab to open on first build: 0 = notifications, 1 = daily reports work
-  /// (supervisor) / issues (worker), 2 = issues (supervisor). Lets a dashboard
-  /// shortcut deep-link straight into the issue report form.
-  final int initialTab;
+  const NotificationsPage({super.key});
 
   @override
   State<NotificationsPage> createState() => _NotificationsPageState();
@@ -49,40 +33,13 @@ class _NotificationsPageState extends State<NotificationsPage>
     with WidgetsBindingObserver {
   bool _loading = true;
   Object? _loadError;
-  Object? _repError;
-  Object? _issError;
   int _unreadCount = 0;
   List<NotificationItem> _items = [];
   NotificationSettings? _settings;
   Timer? _pollTimer;
-  TabController? _tabController;
 
-  bool _repLoading = false;
-  bool _issLoading = false;
-  // Tracks whether reports/issues have been loaded at least once
-  bool _repLoaded = false;
-  bool _issLoaded = false;
-  List projects = [];
-  List reports = [];
-  List issues = [];
-  int? _repPid;
-  int? _issPid;
-  final _workProgress = TextEditingController();
-  final _materials = TextEditingController();
-  final _issuesEnc = TextEditingController();
-  final _manpower = TextEditingController();
-  final _issTitle = TextEditingController();
-  final _issDesc = TextEditingController();
-  String _weather = 'Sunny';
-  String _severity = 'low';
-  String _category = 'safety';
-  bool _isWorker = false;
-
-  /// Scroll controllers so each tab keeps an always-visible scrollbar and its
-  /// own scroll offset across tab switches.
+  /// Always-visible scrollbar for the notification feed.
   final ScrollController _notifScrollCtrl = ScrollController();
-  final ScrollController _repScrollCtrl = ScrollController();
-  final ScrollController _issScrollCtrl = ScrollController();
 
   @override
   void initState() {
@@ -90,10 +47,7 @@ class _NotificationsPageState extends State<NotificationsPage>
     WidgetsBinding.instance.addObserver(this);
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
-    _loadRole();
-    _load(); // load notifications eagerly (lightweight)
-    // Reports & Issues are loaded lazily on first tab visit (avoids 500 toast
-    // when the reports API is unavailable, and saves unnecessary requests).
+    _load();
     _startPoll();
   }
 
@@ -106,35 +60,13 @@ class _NotificationsPageState extends State<NotificationsPage>
     if (mounted) setState(() {});
   }
 
-  /// Worker accounts do not use daily reports — hide that tab entirely.
-  Future<void> _loadRole() async {
-    try {
-      final sp = await SharedPreferences.getInstance();
-      final t = (sp.getString('user_type') ?? '').toLowerCase();
-      final r = (sp.getString('user_role') ?? '').toLowerCase();
-      if (mounted && (t == 'worker' || r == 'worker')) {
-        setState(() => _isWorker = true);
-      }
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
     _notifScrollCtrl.dispose();
-    _repScrollCtrl.dispose();
-    _issScrollCtrl.dispose();
     WidgetsBinding.instance.removeObserver(this);
     AppColors.darkMode.removeListener(_rebuild);
     AppSettings.lang.removeListener(_rebuild);
     _pollTimer?.cancel();
-    _tabController?.removeListener(_onTabChanged);
-    _tabController?.dispose();
-    _workProgress.dispose();
-    _materials.dispose();
-    _issuesEnc.dispose();
-    _manpower.dispose();
-    _issTitle.dispose();
-    _issDesc.dispose();
     super.dispose();
   }
 
@@ -147,22 +79,9 @@ class _NotificationsPageState extends State<NotificationsPage>
       _startPoll();
       _refreshCount(); // immediate refresh after returning to foreground
     } else if (state == AppLifecycleState.paused ||
-               state == AppLifecycleState.detached) {
+        state == AppLifecycleState.detached) {
       _pollTimer?.cancel();
       _pollTimer = null;
-    }
-  }
-
-  void _onTabChanged() {
-    if (_tabController == null || !_tabController!.indexIsChanging) return;
-    final i = _tabController!.index;
-    if (!_isWorker) {
-      // tab 1 = Daily Reports, tab 2 = Issues
-      if (i == 1 && !_repLoaded) _loadReports();
-      if (i == 2 && !_issLoaded) _loadIssues();
-    } else {
-      // worker: tab 1 = Issues
-      if (i == 1 && !_issLoaded) _loadIssues();
     }
   }
 
@@ -177,6 +96,7 @@ class _NotificationsPageState extends State<NotificationsPage>
           .map((e) => NotificationItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
       _unreadCount = results[1] as int;
+      _loadError = null;
     } catch (e) {
       _loadError = e;
       toast('Failed to load notifications: $e');
@@ -229,17 +149,17 @@ class _NotificationsPageState extends State<NotificationsPage>
       if (mounted) {
         setState(() {
           _items = _items.map((e) => NotificationItem(
-            notificationId: e.notificationId,
-            supervisorId: e.supervisorId,
-            notificationType: e.notificationType,
-            title: e.title,
-            content: e.content,
-            relatedEntityType: e.relatedEntityType,
-            relatedEntityId: e.relatedEntityId,
-            isRead: true,
-            createdAt: e.createdAt,
-            readAt: DateTime.now(),
-          )).toList();
+                notificationId: e.notificationId,
+                supervisorId: e.supervisorId,
+                notificationType: e.notificationType,
+                title: e.title,
+                content: e.content,
+                relatedEntityType: e.relatedEntityType,
+                relatedEntityId: e.relatedEntityId,
+                isRead: true,
+                createdAt: e.createdAt,
+                readAt: DateTime.now(),
+              )).toList();
           _unreadCount = 0;
         });
       }
@@ -288,12 +208,6 @@ class _NotificationsPageState extends State<NotificationsPage>
                     (v) => setDialogState(() => settings.notifTaskOverdue = v)),
                 _switch(AppStrings.t('notif.settingsTaskAssigned'), settings.notifTaskAssigned,
                     (v) => setDialogState(() => settings.notifTaskAssigned = v)),
-                _switch(AppStrings.t('notif.settingsIssues'), settings.notifIssue,
-                    (v) => setDialogState(() => settings.notifIssue = v)),
-                _switch(AppStrings.t('notif.settingsSafety'), settings.notifSafety,
-                    (v) => setDialogState(() => settings.notifSafety = v)),
-                _switch(AppStrings.t('notif.settingsDailyReport'), settings.notifDailyReport,
-                    (v) => setDialogState(() => settings.notifDailyReport = v)),
                 const Divider(height: 20),
                 _switch(AppStrings.t('notif.settingsEmail'), settings.notifEmail,
                     (v) => setDialogState(() => settings.notifEmail = v)),
@@ -406,103 +320,31 @@ class _NotificationsPageState extends State<NotificationsPage>
         ),
       ];
 
-  TabBar _tabBar(List<Widget> tabs) => TabBar(
-        indicatorColor: AppColors.accent,
-        labelColor: AppColors.accent,
-        unselectedLabelColor: AppColors.textSecondary,
-        labelStyle: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
-        tabs: tabs,
-      );
-
   @override
   Widget build(BuildContext context) {
-    // Build tab list once so DefaultTabController length never mismatches.
-    final tabs = [
-      Tab(text: AppStrings.t('notif.title')),
-      if (!_isWorker) Tab(text: AppStrings.t('notif.dailyReports')),
-      Tab(text: AppStrings.t('notif.issues')),
-    ];
-    final tabViews = [
-      _buildNotificationsTab(),
-      if (!_isWorker) _buildReportsTab(),
-      _buildIssuesTab(),
-    ];
-    final content = Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: AppBreakpoints.maxContentWidth),
-        child: SizedBox(
-          width: double.infinity,
-          child: TabBarView(children: tabViews),
+    return Scaffold(
+      backgroundColor: AppColors.bgMain,
+      appBar: AppBar(
+        backgroundColor: AppColors.bgCard,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        surfaceTintColor: AppColors.transparent,
+        shape: Border(bottom: BorderSide(color: AppColors.border)),
+        centerTitle: false,
+        title: _titleRow(),
+        actions: _headerActions(),
+      ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: AppBreakpoints.maxContentWidth),
+          child: SizedBox(width: double.infinity, child: _buildFeed()),
         ),
       ),
     );
-    return DefaultTabController(
-      length: tabs.length,
-      initialIndex: widget.initialTab.clamp(0, tabs.length - 1),
-      child: Builder(builder: (ctx) {
-        // Attach listener once after the DefaultTabController is created.
-        final controller = DefaultTabController.of(ctx);
-        if (_tabController != controller) {
-          _tabController?.removeListener(_onTabChanged);
-          _tabController = controller;
-          _tabController!.addListener(_onTabChanged);
-        }
-        // Embedded mode: rendered as a tab inside a shell that already owns
-        // the AppBar and bottom navigation (so no second-level full-screen
-        // page and no accidental taps where the nav bar used to be).
-        if (widget.embedded) {
-          return ColoredBox(
-            color: AppColors.bgMain,
-            child: Column(children: [
-              Material(
-                color: AppColors.bgCard,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  SizedBox(
-                    height: 48,
-                    child: Row(children: [
-                      if (_unreadCount > 0) ...[
-                        const SizedBox(width: 16),
-                        _unreadBadge(),
-                      ],
-                      const Spacer(),
-                      ..._headerActions(),
-                    ]),
-                  ),
-                  _tabBar(tabs),
-                ]),
-              ),
-              Expanded(child: content),
-            ]),
-          );
-        }
-        return Scaffold(
-          backgroundColor: AppColors.bgMain,
-          appBar: AppBar(
-            backgroundColor: AppColors.bgCard,
-            elevation: 0,
-            scrolledUnderElevation: 0.5,
-            surfaceTintColor: AppColors.transparent,
-            shape: Border(bottom: BorderSide(color: AppColors.border)),
-            centerTitle: false,
-            title: _titleRow(),
-            actions: _headerActions(),
-            bottom: _tabBar(tabs),
-          ),
-          body: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints:
-                  const BoxConstraints(maxWidth: AppBreakpoints.maxContentWidth),
-              child: content,
-            ),
-          ),
-        );
-      }),
-    );
   }
 
-  Widget _buildNotificationsTab() {
+  Widget _buildFeed() {
     if (_loading) return const SkeletonList(rows: 6);
     if (_items.isEmpty) {
       if (_loadError != null) return FailureState(error: _loadError, onRetry: _load);
@@ -536,472 +378,6 @@ class _NotificationsPageState extends State<NotificationsPage>
     );
   }
 
-  Widget _buildReportsTab() {
-    if (_repLoading) return const SkeletonList(rows: 5);
-    return RefreshIndicator(
-      onRefresh: _loadReports,
-      child: AppScrollbar(
-        controller: _repScrollCtrl,
-        child: CustomScrollView(
-          controller: _repScrollCtrl,
-          slivers: [
-            // Static header (error strip + submit form + section title) is a
-            // single sliver; the report rows below stay lazily built.
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              sliver: SliverToBoxAdapter(
-                child: _reportHeader(),
-              ),
-            ),
-            if (reports.isEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                sliver: SliverToBoxAdapter(
-                  child: Center(
-                    child: Text(AppStrings.t('notif.noReports'),
-                        style: TextStyle(color: AppColors.textMuted)),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                sliver: SliverList.builder(
-                  itemCount: reports.length,
-                  addAutomaticKeepAlives: false,
-                  itemBuilder: (ctx, i) => _reportCard(reports[i]),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Error strip + "submit daily report" form + the "recent reports" heading.
-  /// Kept as a plain (non-lazy) header block so it scrolls with the list.
-  Widget _reportHeader() {
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (_repError != null)
-        FailureInline(error: _repError, onRetry: _loadReports),
-      _sectionCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(AppStrings.t('notif.submitDailyReport'),
-              style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-          const SizedBox(height: 16),
-          if (projects.length > 1) ...[
-            DropdownButtonFormField<int>(
-              initialValue: _repPid,
-              decoration: const InputDecoration(labelText: 'Project'),
-              items: projects.map<DropdownMenuItem<int>>((p) =>
-                  DropdownMenuItem(value: p['project_id'] as int, child: Text(p['project_name'] as String? ?? ''))).toList(),
-              onChanged: (v) async {
-                setState(() => _repPid = v);
-                if (v != null) {
-                  setState(() => _repLoading = true);
-                  reports = await ApiService().getReports(v);
-                  if (mounted) setState(() => _repLoading = false);
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-          ],
-          DropdownButtonFormField<String>(
-            initialValue: _weather,
-            decoration: const InputDecoration(labelText: 'Weather'),
-            items: _weathers.map((w) => DropdownMenuItem(value: w, child: Text(w))).toList(),
-            onChanged: (v) => setState(() => _weather = v!),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _manpower,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: AppStrings.t('notif.workersPresent'), hintText: AppStrings.t('notif.workersPresentHint')),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _workProgress,
-            maxLines: 3,
-            decoration: const InputDecoration(labelText: "Today's Progress *", hintText: "Describe today's progress..."),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _materials,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Materials Used'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _issuesEnc,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Safety Notes / Issues Encountered'),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: _submitReport,
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
-            ),
-            child: Text(AppStrings.t('notif.submitReport')),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 24),
-      Text(AppStrings.t('notif.recentReports'),
-          style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-      const SizedBox(height: 12),
-    ]);
-  }
-
-  Widget _reportCard(Map r) {
-    return _sectionCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Row(children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppColors.accentLight,
-            borderRadius: AppRadius.rMd,
-          ),
-          child: Icon(Icons.description_outlined, color: AppColors.accent, size: 18),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${DateHelper.tryFormatShort(r['report_date'])} · ${r['weather'] ?? ''}',
-                style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.textPrimary)),
-            const SizedBox(height: 4),
-            Text(r['work_progress']?.toString() ?? 'No content',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted)),
-          ]),
-        ),
-        Text('${r['manpower_count'] ?? 0}\nworkers',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted)),
-      ]),
-    );
-  }
-
-  Widget _buildIssuesTab() {
-    if (_issLoading) return const SkeletonList(rows: 5);
-    final activeIssues =
-        issues.where((i) => !_isResolvedIssue(i as Map)).toList();
-    final resolvedIssues =
-        issues.where((i) => _isResolvedIssue(i as Map)).toList();
-    return RefreshIndicator(
-      onRefresh: _loadIssues,
-      child: AppScrollbar(
-        controller: _issScrollCtrl,
-        child: CustomScrollView(
-          controller: _issScrollCtrl,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              sliver: SliverToBoxAdapter(child: _issueHeader()),
-            ),
-            if (activeIssues.isEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                sliver: SliverToBoxAdapter(
-                  child: Center(
-                    child: Text(AppStrings.t('notif.noActiveIssues'),
-                        style: TextStyle(color: AppColors.textMuted)),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                sliver: SliverList.builder(
-                  itemCount: activeIssues.length,
-                  addAutomaticKeepAlives: false,
-                  itemBuilder: (ctx, i) => _issueCard(activeIssues[i] as Map),
-                ),
-              ),
-            if (resolvedIssues.isNotEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                sliver: SliverList.builder(
-                  itemCount: resolvedIssues.length + 1,
-                  addAutomaticKeepAlives: false,
-                  itemBuilder: (ctx, i) {
-                    if (i == 0) {
-                      // Heading for the resolved group travels with its sliver
-                      // so it stays lazy instead of pre-building every card.
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 24, bottom: 12),
-                        child: Text(AppStrings.t('notif.resolvedIssues'),
-                            style: GoogleFonts.inter(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                                color: AppColors.textPrimary)),
-                      );
-                    }
-                    return _issueCard(resolvedIssues[i - 1] as Map);
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Error strip + "report issue" form + the "active issues" heading.
-  Widget _issueHeader() {
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (_issError != null)
-        FailureInline(error: _issError, onRetry: _loadIssues),
-        _sectionCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(AppStrings.t('notif.reportIssue'),
-                style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-            const SizedBox(height: 16),
-            if (projects.length > 1) ...[
-              DropdownButtonFormField<int>(
-                initialValue: _issPid,
-                decoration: const InputDecoration(labelText: 'Project'),
-                items: projects.map<DropdownMenuItem<int>>((p) =>
-                    DropdownMenuItem(value: p['project_id'] as int, child: Text(p['project_name'] as String? ?? ''))).toList(),
-                onChanged: (v) => setState(() => _issPid = v),
-              ),
-              const SizedBox(height: 12),
-            ],
-            TextField(
-              controller: _issTitle,
-              decoration: InputDecoration(labelText: AppStrings.t('notif.issueTitle'), hintText: AppStrings.t('notif.issueTitleHint')),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _severity,
-                  decoration: const InputDecoration(labelText: 'Severity'),
-                  items: _severities.map((s) => DropdownMenuItem(
-                      value: s, child: Text(s[0].toUpperCase() + s.substring(1)))).toList(),
-                  onChanged: (v) => setState(() => _severity = v!),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _category,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                  items: _categories.map((c) => DropdownMenuItem(
-                      value: c, child: Text(c[0].toUpperCase() + c.substring(1)))).toList(),
-                  onChanged: (v) => setState(() => _category = v!),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _issDesc,
-              maxLines: 3,
-              decoration: InputDecoration(labelText: AppStrings.t('notif.issueDetail'), hintText: AppStrings.t('notif.issueDetailHint')),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: _submitIssue,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.red,
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
-              ),
-              child: Text(AppStrings.t('notif.reportIssueSubmit')),
-            ),
-          ]),
-        ),
-      const SizedBox(height: 24),
-      Text(AppStrings.t('notif.activeIssues'),
-          style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-      const SizedBox(height: 12),
-    ]);
-  }
-
-  /// An issue counts as resolved only when the backend says so (``resolved``
-  /// or ``closed``); anything else stays in the active list.
-  bool _isResolvedIssue(Map iss) {
-    final s = (iss['status']?.toString() ?? 'open').toLowerCase();
-    return s == 'resolved' || s == 'closed';
-  }
-
-  Widget _issueCard(Map iss) {
-    final resolved = _isResolvedIssue(iss);
-    return _sectionCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text(iss['title']?.toString() ?? '-',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                    color: resolved ? AppColors.textSecondary : AppColors.textPrimary)),
-          ),
-          _statusPill(iss['priority']?.toString() ?? 'low'),
-        ]),
-        const SizedBox(height: 4),
-        Text(iss['description']?.toString() ?? '',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted)),
-        const SizedBox(height: 8),
-        Row(children: [
-          _statusPill(iss['incident_type']?.toString() ?? 'general'),
-          const Spacer(),
-          if (!resolved)
-            TextButton(
-              onPressed: () => _resolveIssue(iss['issue_id'] as int),
-              child: Text(AppStrings.t('notif.markResolved')),
-            ),
-          _issueStatusPill(iss['status']?.toString() ?? 'open'),
-        ]),
-      ]),
-    );
-  }
-
-  Widget _sectionCard({required Widget child, EdgeInsetsGeometry margin = EdgeInsets.zero}) {
-    return sectionCard(margin: margin, padding: const EdgeInsets.all(16), child: child);
-  }
-
-  Widget _statusPill(String text) {
-    final color = text == 'high' ? AppColors.red : (text == 'medium' ? AppColors.yellow : AppColors.green);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: AppRadius.rMd),
-      child: Text(text[0].toUpperCase() + text.substring(1),
-          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: color, letterSpacing: 0.2)),
-    );
-  }
-
-  Widget _issueStatusPill(String status) {
-    final s = status.toLowerCase();
-    final resolved = s == 'resolved' || s == 'closed';
-    final color = resolved ? AppColors.green : AppColors.red;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: AppRadius.rMd),
-      child: Text(resolved ? 'Resolved' : 'Open',
-          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: color, letterSpacing: 0.2)),
-    );
-  }
-
-  Future<void> _loadReports() async {
-    setState(() {
-      _repLoading = true;
-      _repError = null;
-    });
-    try {
-      projects = await ProjectCache.get(ApiService(), forceRefresh: true);
-      _reconcileProjectSelections();
-      if (projects.isNotEmpty) {
-        _repPid ??= projects.first['project_id'] as int;
-        reports = await ApiService().getReports(_repPid!);
-      }
-      _repLoaded = true;
-    } catch (e) {
-      _repError = e;
-      // Only show toast when the user is actually looking at this tab
-      if (mounted && (_tabController?.index == (_isWorker ? -1 : 1))) {
-        toast('Failed to load reports: $e');
-      }
-    } finally {
-      if (mounted) setState(() => _repLoading = false);
-    }
-  }
-
-  Future<void> _submitReport() async {
-    if (_repPid == null) { toast('Please select a project'); return; }
-    if (_workProgress.text.trim().isEmpty) { toast("Please describe today's progress"); return; }
-    try {
-      await ApiService().submitReport({
-        'project_id': _repPid,
-        'report_date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-        'weather': _weather,
-        'work_progress': _workProgress.text,
-        'materials_used': _materials.text,
-        'issues_encountered': _issuesEnc.text,
-        'manpower_count': int.tryParse(_manpower.text) ?? 0,
-      });
-      _workProgress.clear();
-      _materials.clear();
-      _issuesEnc.clear();
-      _manpower.clear();
-      toast('Daily report submitted');
-      _loadReports();
-    } on DioException catch (e) {
-      toast(e.message ?? 'Submission failed');
-    }
-  }
-
-  Future<void> _loadIssues() async {
-    setState(() {
-      _issLoading = true;
-      _issError = null;
-    });
-    try {
-      projects = await ProjectCache.get(ApiService(), forceRefresh: true);
-      _reconcileProjectSelections();
-      _issPid ??= projects.isNotEmpty ? projects.first['project_id'] as int : null;
-      // Load issues in every status so the history stays visible/traceable.
-      issues = await ApiService().getIssues();
-      _issLoaded = true;
-    } catch (e) {
-      _issError = e;
-      toast('Failed to load issues: $e');
-    } finally {
-      if (mounted) setState(() => _issLoading = false);
-    }
-  }
-
-  Future<void> _submitIssue() async {
-    if (_issPid == null && projects.isNotEmpty) _issPid = projects.first['project_id'] as int;
-    if (_issPid == null) { toast('Create a project first'); return; }
-    if (_issTitle.text.trim().isEmpty) { toast('Please enter a short issue title'); return; }
-    try {
-      await ApiService().createIssue({
-        'title': _issTitle.text.trim(),
-        'description': _issDesc.text.trim().isEmpty ? _issTitle.text.trim() : _issDesc.text.trim(),
-        'project_id': _issPid,
-        'priority': _severity,
-        'incident_type': _category,
-        'is_safety_incident': _category == 'safety',
-      });
-      _issTitle.clear();
-      _issDesc.clear();
-      toast('Issue reported');
-      _loadIssues();
-    } on DioException catch (e) {
-      toast(e.message ?? 'Failed to report issue');
-    }
-  }
-
-  /// This page stays alive while users switch tabs. If another session removes
-  /// a project, clear its old selection before a report or issue is submitted.
-  void _reconcileProjectSelections() {
-    final ids = projects
-        .map((p) => p['project_id'])
-        .whereType<int>()
-        .toSet();
-    if (_repPid != null && !ids.contains(_repPid)) _repPid = null;
-    if (_issPid != null && !ids.contains(_issPid)) _issPid = null;
-  }
-
-  Future<void> _resolveIssue(int id) async {
-    try {
-      await ApiService().resolveIssue(id);
-      toast('Marked as resolved');
-      _loadIssues();
-    } on DioException catch (e) {
-      toast(e.message ?? 'Failed to update issue');
-    }
-  }
-
   Widget _emptyState() => SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
         child: GuidedEmptyState(
@@ -1013,5 +389,4 @@ class _NotificationsPageState extends State<NotificationsPage>
           onPrimary: _load,
         ),
       );
-
 }

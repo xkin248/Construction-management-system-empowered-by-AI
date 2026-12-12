@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/app_settings.dart';
 import '../l10n/app_strings.dart';
 import '../constants/trade_levels.dart';
 import '../constants/specialties.dart';
@@ -68,11 +69,16 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
                 onChanged: (v) => setD(() => level = v),
               ),
               const SizedBox(height: 12),
-              Text('Specialties (optional)', style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
+              Text(
+                  AppSettings.t('Specialties (optional)', '工种（可多选）',
+                      'Kepakaran (pilihan)'),
+                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
+              // Multi-select; "None" is a real choice for every worker and stays
+              // mutually exclusive with the ten trades.
               Wrap(spacing: 6, runSpacing: 6, children: Specialties.all.map((value) => FilterChip(
-                label: Text(Specialties.label(value)), selected: specialties.contains(value),
-                onSelected: (selected) => setD(() => selected ? specialties.add(value) : specialties.remove(value)),
+                label: Text(Specialties.tr(value)), selected: specialties.contains(value),
+                onSelected: (selected) => setD(() => Specialties.toggle(specialties, value, selected)),
               )).toList()),
               const SizedBox(height: 12),
               TextField(controller: phone, keyboardType: TextInputType.phone,

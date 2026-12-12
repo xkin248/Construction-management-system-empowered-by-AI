@@ -1297,7 +1297,7 @@ class _SiteMapPainter extends CustomPainter {
     canvas.drawCircle(
         offset, 12, Paint()..color = marker.withValues(alpha: 0.22));
     canvas.drawCircle(offset, 6.5, Paint()..color = marker);
-    canvas.drawCircle(offset, 2.2, Paint()..color = Colors.white);
+    canvas.drawCircle(offset, 2.2, Paint()..color = AppColors.onAccent);
 
     if (inside) {
       final link = Paint()

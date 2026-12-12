@@ -184,7 +184,7 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
                 child: Text(
                   _profileInitials,
                   style: GoogleFonts.inter(
-                    color: Colors.white,
+                    color: AppColors.onAccent,
                     fontSize: 13,
                     fontWeight: FontWeight.w900,
                   ),

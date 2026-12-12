@@ -472,7 +472,9 @@ class _TaskFormState extends State<TaskForm> {
                     decoration: _inputDeco('Required specialty (optional)'),
                     items: [
                       const DropdownMenuItem<String>(value: null, child: Text('Any specialty')),
-                      ...Specialties.all.map((specialty) => DropdownMenuItem<String>(
+                      // A task can only require a real trade, never "none".
+                      ...Specialties.trades
+                          .map((specialty) => DropdownMenuItem<String>(
                         value: specialty,
                         child: Text(Specialties.label(specialty)),
                       )),

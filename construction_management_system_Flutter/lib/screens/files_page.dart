@@ -43,26 +43,35 @@ class _FilesPageState extends State<FilesPage> {
   List<FileItem> _files = [];
   List<Map<String, dynamic>> _projects = [];
   int? _selectedProjectId;
-  String _selectedCategory = 'all';
+  String _selectedCategory = kFileCategories.first;
   bool _gridMode = true;
   int? _pendingPreviewFileId;
 
   /// Drives the always-available scrollbar of the list/grid.
   final ScrollController _scrollCtrl = ScrollController();
 
-  static const _categories = [
-    {'value': 'all', 'label': 'All'},
-    {'value': 'drawings_photos', 'label': 'Drawings & Photos'},
-    {'value': 'documents', 'label': 'Documents'},
-    {'value': 'reports', 'label': 'Reports'},
-  ];
-
+  /// The four backend file categories, shown as independent directories.
   static const _catIcons = {
-    'all': Icons.all_inbox_rounded,
-    'drawings_photos': Icons.folder_shared_rounded,
-    'documents': Icons.description_rounded,
-    'reports': Icons.assessment_rounded,
+    'daily_site_photo': Icons.photo_camera_back_rounded,
+    'drawings': Icons.architecture_rounded,
+    'delivery_order': Icons.local_shipping_rounded,
+    'request_for_inspection': Icons.fact_check_rounded,
   };
+
+  /// Localised label for one category value.
+  static String catLabel(String value) {
+    switch (value) {
+      case 'drawings':
+        return AppStrings.t('files.cat.drawings');
+      case 'delivery_order':
+        return AppStrings.t('files.cat.deliveryOrder');
+      case 'request_for_inspection':
+        return AppStrings.t('files.cat.requestForInspection');
+      case 'daily_site_photo':
+      default:
+        return AppStrings.t('files.cat.dailySitePhoto');
+    }
+  }
 
   @override
   void initState() {
@@ -102,18 +111,15 @@ class _FilesPageState extends State<FilesPage> {
       _loadError = null;
     });
     try {
-      // "Drawings & Photos" is a merged chip backed by two backend categories.
-      final cats = _selectedCategory == 'drawings_photos'
-          ? const ['drawings', 'photos']
-          : <String?>[_selectedCategory];
+      // One directory at a time: every chip maps to a single backend category.
       final futures = <Future>[
         // Refresh the project scope together with the file list. A cached,
         // deleted project must not remain selected after the user retries.
         ProjectCache.get(ApiService(), forceRefresh: true),
-        ...cats.map((c) => ApiService().getFiles(
-              pid: _selectedProjectId,
-              category: c,
-            )),
+        ApiService().getFiles(
+          pid: _selectedProjectId,
+          category: _selectedCategory,
+        ),
       ];
       final results = await Future.wait(futures);
       _projects = results[0].cast<Map<String, dynamic>>();
@@ -123,9 +129,7 @@ class _FilesPageState extends State<FilesPage> {
           !validIds.contains(_selectedProjectId)) {
         _selectedProjectId = null;
       }
-      final rawFiles = <dynamic>[
-        for (var i = 1; i < results.length; i++) ...results[i] as List,
-      ];
+      final rawFiles = <dynamic>[...results[1] as List];
       _files = rawFiles
           .map((e) => FileItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
@@ -218,36 +222,11 @@ class _FilesPageState extends State<FilesPage> {
         ],
       );
 
-  // Maps the merged "Drawings & Photos" chip (and legacy 'all') to a concrete
-  // backend category based on the file extension. Images -> photos, everything
-  // else picked under Drawings & Photos -> drawings.
-  String _resolveUploadCategory(String cat, String name) {
-    if (cat != 'drawings_photos' && cat != 'all') return cat;
-    final dot = name.lastIndexOf('.');
-    final ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
-    const imageExts = [
-      'jpg',
-      'jpeg',
-      'png',
-      'gif',
-      'webp',
-      'bmp',
-      'heic',
-      'heif',
-      'svg',
-      'tiff',
-    ];
-    if (imageExts.contains(ext)) return 'photos';
-    return cat == 'drawings_photos' ? 'drawings' : 'documents';
-  }
-
   void _openUpload() {
     int? pid = _selectedProjectId;
-    String cat = _selectedCategory == 'all'
-        ? 'documents'
-        : (_selectedCategory == 'drawings_photos'
-            ? 'drawings_photos'
-            : _selectedCategory);
+    // Uploads always land in the directory that is currently open; the user can
+    // still switch the category inside the sheet.
+    String cat = _selectedCategory;
     Uint8List? pickedBytes;
     String? pickedName;
     bool uploading = false;
@@ -301,11 +280,6 @@ class _FilesPageState extends State<FilesPage> {
                           setD(() {
                             pickedBytes = f.bytes;
                             pickedName = f.name;
-                            // Infer the concrete category from the file extension
-                            // when the merged "Drawings & Photos" or legacy "All"
-                            // chip is active, so images land in Photos and drawings
-                            // (pdf etc.) land in Drawings.
-                            cat = _resolveUploadCategory(cat, f.name);
                           });
                         },
                   icon: Icon(Icons.folder_open_rounded,
@@ -353,10 +327,9 @@ class _FilesPageState extends State<FilesPage> {
                       labelText: 'Category',
                       prefixIcon: Icon(Icons.category_rounded,
                           size: 20, color: AppColors.textMuted)),
-                  items: _categories
-                      .where((c) => c['value'] != 'all')
+                  items: kFileCategories
                       .map((c) => DropdownMenuItem<String>(
-                          value: c['value'], child: Text(c['label']!)))
+                          value: c, child: Text(catLabel(c))))
                       .toList(),
                   onChanged: (v) => setD(() => cat = v!),
                 ),
@@ -386,8 +359,7 @@ class _FilesPageState extends State<FilesPage> {
                             await ApiService().uploadFileBytes(
                                 pickedBytes!, pickedName ?? 'upload.bin',
                                 pid: pid,
-                                category: _resolveUploadCategory(
-                                    cat, pickedName ?? ''),
+                                category: cat,
                                 onProgress: (sent, total) {
                               if (total > 0 && ctx.mounted) {
                                 setD(() => uploadProgress = sent / total);
@@ -487,7 +459,7 @@ class _FilesPageState extends State<FilesPage> {
               const SizedBox(height: 12),
             ],
             _detailRow('Type', file.mimeType),
-            _detailRow('Category', file.categoryLabel),
+            _detailRow('Category', catLabel(file.fileCategory)),
             _detailRow('Size', file.sizeFormatted),
             _detailRow('Date', file.dateFormatted),
             if (file.uploadedByName != null)
@@ -662,17 +634,17 @@ class _FilesPageState extends State<FilesPage> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: _categories.length,
+            itemCount: kFileCategories.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (ctx, i) {
-              final cat = _categories[i];
-              final selected = _selectedCategory == cat['value'];
+              final cat = kFileCategories[i];
+              final selected = _selectedCategory == cat;
               return semanticTapTarget(
-                label: (cat['label'] ?? cat['value']).toString(),
+                label: catLabel(cat),
                 selected: selected,
                 child: GestureDetector(
                     onTap: () {
-                      setState(() => _selectedCategory = cat['value']!);
+                      setState(() => _selectedCategory = cat);
                       _load();
                     },
                     child: AnimatedContainer(
@@ -688,7 +660,7 @@ class _FilesPageState extends State<FilesPage> {
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(
-                          _catIcons[cat['value']] ?? Icons.folder_rounded,
+                          _catIcons[cat] ?? Icons.folder_rounded,
                           size: 17,
                           color: selected
                               ? AppColors.onAccent
@@ -696,7 +668,7 @@ class _FilesPageState extends State<FilesPage> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          cat['label']!,
+                          catLabel(cat),
                           style: GoogleFonts.inter(
                             fontSize: 14,
                             fontWeight:

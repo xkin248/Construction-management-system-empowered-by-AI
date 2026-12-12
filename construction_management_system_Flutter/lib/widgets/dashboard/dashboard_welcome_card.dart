@@ -62,17 +62,17 @@ class WelcomeCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
+                    color: AppColors.onNavyWash,
                     borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                    border: Border.all(color: AppColors.onNavyBorder),
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.construction_rounded, color: Color(0xFFFBBF24), size: 15),
+                    const Icon(Icons.construction_rounded, color: AppColors.warningOnDark, size: 15),
                     const SizedBox(width: 6),
                     Text(
                       'BUILDSMART',
                       style: GoogleFonts.inter(
-                        color: Colors.white,
+                        color: AppColors.onNavy,
                         fontSize: 10.5,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 0.8,
@@ -90,7 +90,7 @@ class WelcomeCard extends StatelessWidget {
                     height: 1.08,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -0.65,
-                    color: Colors.white,
+                    color: AppColors.onNavy,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -104,7 +104,7 @@ class WelcomeCard extends StatelessWidget {
                       fontSize: isPhone ? 12.5 : 14,
                       height: 1.35,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.88),
+                      color: AppColors.onNavySoft,
                     ),
                   ),
                 ),

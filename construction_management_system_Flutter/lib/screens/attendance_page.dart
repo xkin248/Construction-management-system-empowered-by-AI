@@ -342,7 +342,7 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
                           icons[it[0]],
                           size: 14,
                           color: _period == it[0]
-                              ? Colors.white
+                              ? AppColors.onAccent
                               : AppColors.textMuted,
                         ),
                         const SizedBox(width: 5),
@@ -355,7 +355,7 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: _period == it[0]
-                                  ? Colors.white
+                                  ? AppColors.onAccent
                                   : AppColors.textSecondary,
                             ),
                           ),

@@ -382,8 +382,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
     final onSite = kpi['today_attendance'] ?? 0;
     final totalWorkers = kpi['total_workers'] ?? 0;
-    // open_issues is surfaced in the insights section rather than the hero KPI.
-    final openIssues = kpi['open_issues'] ?? 0;
     // Total projects for the KPI grid: backend value when present, otherwise the
     // locally loaded project list (never null, so the card cannot crash).
     final int totalProjects = (kpi['total_projects'] is num)
@@ -491,7 +489,6 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: _liveBlocks(
                   isPhone: constraints.maxWidth < 900,
                   absent: absent,
-                  openIssues: (openIssues is num) ? openIssues.toInt() : 0,
                 ),
               ),
               const SizedBox(height: 20),
@@ -523,20 +520,6 @@ class _DashboardPageState extends State<DashboardPage> {
                 title: AppStrings.t('dash.insightsTitle'),
                 subtitle: AppStrings.t('dash.insightsSub'),
                 children: [
-                  // Secondary number moved out of the hero KPI row.
-                  Row(children: [
-                    Icon(Icons.warning_amber_rounded,
-                        size: 15, color: AppColors.red),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${AppStrings.t('dash.openIssues')}: $openIssues',
-                      style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary),
-                    ),
-                  ]),
-                  const SizedBox(height: 16),
                   LayoutBuilder(builder: (ctx, cs) {
                     final isWide = cs.maxWidth > 600;
                     if (isWide) {
@@ -711,7 +694,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         style: GoogleFonts.inter(
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
-                            color: Colors.white)),
+                            color: AppColors.onAccent)),
                   ),
                 ),
             ]),
@@ -817,8 +800,8 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  /// Dashboard alert list: overdue projects, open issues and today's absences.
-  List<DashboardAlert> _alerts(int absent, int openIssues) {
+  /// Dashboard alert list: overdue projects and today's absences.
+  List<DashboardAlert> _alerts(int absent) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final overdue = projects.where((p) {
@@ -853,17 +836,6 @@ class _DashboardPageState extends State<DashboardPage> {
               'Semak rekod kehadiran'),
           onTap: () => Navigator.push(context,
               MaterialPageRoute(builder: (_) => const AttendancePage())),
-        ),
-      if (openIssues > 0)
-        DashboardAlert(
-          icon: Icons.report_problem_rounded,
-          color: AppColors.accentSolid,
-          title: _t('$openIssues open issues', '$openIssues 个未处理问题',
-              '$openIssues isu terbuka'),
-          detail: _t('Resolve site issues before they block work', '及时处理现场问题',
-              'Selesaikan isu tapak'),
-          onTap: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => const NotificationsPage())),
         ),
     ];
   }
@@ -1086,7 +1058,6 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _liveBlocks({
     required bool isPhone,
     required int absent,
-    required int openIssues,
   }) {
     final scopedProjects = _dashPid == null
         ? projects
@@ -1123,7 +1094,7 @@ class _DashboardPageState extends State<DashboardPage> {
           context, MaterialPageRoute(builder: (_) => const TasksPage())),
     );
     final alertsCard = DashboardAlertsPanel(
-      alerts: _alerts(absent, openIssues),
+      alerts: _alerts(absent),
       onViewAll: () => Navigator.push(context,
           MaterialPageRoute(builder: (_) => const NotificationsPage())),
     );

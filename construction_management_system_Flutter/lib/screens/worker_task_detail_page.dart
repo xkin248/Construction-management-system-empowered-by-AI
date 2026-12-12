@@ -201,7 +201,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size(110, 48),
                 backgroundColor: AppColors.accentSolid,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.onAccent,
                 shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
               ),
               child: Text(wT(en: 'SAVE', ms: 'SIMPAN', zh: '保存'),
@@ -375,7 +375,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                   style: GoogleFonts.inter(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                      color: AppColors.onNavy,
                       height: 1.25),
                 ),
               ),
@@ -388,13 +388,13 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(_chipIcon(), size: 14, color: Colors.white),
+                  Icon(_chipIcon(), size: 14, color: AppColors.onNavy),
                   const SizedBox(width: 5),
                   Text(_chipLabel(),
                       style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white)),
+                          color: AppColors.onNavy)),
                 ]),
               ),
             ]),
@@ -404,7 +404,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                   style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.78))),
+                      color: AppColors.onNavyMuted)),
             ],
             const SizedBox(height: 14),
             ClipRRect(
@@ -412,7 +412,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
               child: LinearProgressIndicator(
                 value: (pct / 100).clamp(0.0, 1.0),
                 minHeight: 8,
-                backgroundColor: Colors.white.withValues(alpha: 0.18),
+                backgroundColor: AppColors.onNavyWash,
                 color: AppColors.accentSolid,
               ),
             ),
@@ -421,7 +421,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                 style: GoogleFonts.inter(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: Colors.white.withValues(alpha: 0.75))),
+                    color: AppColors.onNavyMuted)),
           ]),
         ),
         const SizedBox(height: 14),
@@ -895,7 +895,7 @@ class _CompletionPreviewPageState extends State<_CompletionPreviewPage> {
       appBar: AppBar(
         backgroundColor: AppColors.bgCard,
         elevation: 0,
-        surfaceTintColor: Colors.transparent,
+        surfaceTintColor: AppColors.transparent,
         shape: Border(bottom: BorderSide(color: AppColors.border)),
         iconTheme: const IconThemeData(color: AppColors.navy),
         title: Text(

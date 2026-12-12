@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../widgets/app_page_intro.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../services/api_service.dart';
@@ -17,8 +16,7 @@ import 'worker_toolbox_take_page.dart';
 /// Three blocks in the order a worker needs them on site:
 ///  1. today's safety state — how many of the three daily safety jobs are done,
 ///  2. the jobs themselves (briefing / toolbox / housekeeping) plus the tool
-///     register (take out, bring back, what is still out),
-///  3. report a safety issue — the only block that leaves the screen.
+///     register (take out, bring back, what is still out).
 ///
 /// Every button that talks to the backend has a loading state and reports
 /// success only after the server answers (Button Click UI Spec §2).
@@ -37,7 +35,6 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
   List<Map<String, dynamic>> _tasks = [];
   int _outstandingTools = 0;
   int? _workerId;
-  int? _projectId;
   String _projectName = '';
 
   @override
@@ -76,8 +73,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
           final w = await ApiService().getWorker(_workerId!);
           final p = w['project'];
           if (p is Map) {
-            _projectId = (p['project_id'] is num) ? (p['project_id'] as num).toInt() : null;
-            _projectName = (p['project_name'] ?? '').toString();
+                    _projectName = (p['project_name'] ?? '').toString();
           }
         }
       } catch (_) {
@@ -143,160 +139,6 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
     await _load();
   }
 
-  // â”€â”€ report a safety issue â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-  Future<void> _reportIssue() async {
-    if (_workerId == null || _projectId == null) {
-      toast(wT(
-          en: 'No site assigned to your account.',
-          ms: 'Tiada tapak untuk akaun anda.',
-          zh: '账号未关联工地。'));
-      return;
-    }
-
-    const types = <String>[
-      'unsafe_act',
-      'unsafe_condition',
-      'near_miss',
-      'equipment_defect',
-      'other',
-    ];
-    const labelsEn = <String>[
-      'Unsafe act',
-      'Unsafe condition',
-      'Near miss',
-      'Equipment defect',
-      'Other',
-    ];
-    const labelsMs = <String>[
-      'Perbuatan tidak selamat',
-      'Keadaan tidak selamat',
-      'Hampir kemalangan',
-      'Kerosakan peralatan',
-      'Lain-lain',
-    ];
-    const labelsZh = <String>['ä¸å®‰å…¨è¡Œä¸º', 'ä¸å®‰å…¨çŠ¶æ€', 'é™©è‚‡äº‹æ•…', 'è®¾å¤‡ç¼ºé™·', 'å…¶ä»–'];
-
-    final choice = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: AppColors.bgCard,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-                color: AppColors.border, borderRadius: BorderRadius.circular(2)),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            wT(en: 'What did you see?', ms: 'Apa yang anda nampak?', zh: '您发现了什么？'),
-            style: GoogleFonts.inter(
-                fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 10),
-          for (var i = 0; i < types.length; i++)
-            ListTile(
-              leading: Icon(Icons.report_gmailerrorred_rounded,
-                  size: 22, color: AppColors.danger),
-              title: Text(
-                wT(en: labelsEn[i], ms: labelsMs[i], zh: labelsZh[i]),
-                style: GoogleFonts.inter(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary),
-              ),
-              onTap: () => Navigator.of(ctx).pop(i),
-            ),
-          const SizedBox(height: 6),
-        ]),
-      ),
-    );
-
-    if (choice == null || !mounted) return;
-
-    double lat = 0;
-    double lng = 0;
-    String? locError;
-    try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (enabled) {
-        var perm = await Geolocator.checkPermission();
-        if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-        if (perm == LocationPermission.whileInUse || perm == LocationPermission.always) {
-          final pos = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-          );
-          lat = pos.latitude;
-          lng = pos.longitude;
-        } else {
-          locError = wT(
-              en: 'Location is blocked â€” the report will be sent without a GPS pin.',
-              ms: 'Lokasi disekat â€” laporan dihantar tanpa pin GPS.',
-              zh: '定位权限被拒，报告将在无 GPS 坐标的情况下提交。');
-        }
-      } else {
-        locError = wT(
-            en: 'GPS is off â€” the report will be sent without a GPS pin.',
-            ms: 'GPS dimatikan â€” laporan dihantar tanpa pin GPS.',
-            zh: 'GPS 未开启，报告将在无 GPS 坐标的情况下提交。');
-      }
-    } catch (_) {
-      locError = wT(
-          en: 'Could not read GPS â€” the report will be sent without a GPS pin.',
-          ms: 'Tidak dapat baca GPS â€” laporan dihantar tanpa pin.',
-          zh: '无法获取 GPS，报告将在无坐标的情况下提交。');
-    }
-
-    if (!mounted) return;
-    if (locError != null) toast(locError);
-
-    final ok = await confirmDestructive(
-      context,
-      title: wT(en: 'Send safety report?', ms: 'Hantar laporan keselamatan?', zh: '提交安全报告？'),
-      message: wT(
-        en: 'Your supervisor is notified immediately with your name, time and location.',
-        ms: 'Penyelia anda dimaklumkan serta-merta dengan nama, masa dan lokasi anda.',
-        zh: '监理将立即收到您的姓名、时间与位置信息。',
-      ),
-      confirmLabel: wT(en: 'Send Report', ms: 'Hantar', zh: '提交报告'),
-    );
-    if (!ok || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ApiService().reportSafety(
-        t: types[choice],
-        w: _workerId!,
-        p: _projectId!,
-        lat: lat,
-        lng: lng,
-      );
-      if (!mounted) return;
-      messenger.showSnackBar(SnackBar(
-        backgroundColor: AppColors.success,
-        content: Text(
-          wT(en: 'Safety report sent', ms: 'Laporan dihantar', zh: '安全报告已提交'),
-          style: GoogleFonts.inter(
-              fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.onAccent),
-        ),
-      ));
-    } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(SnackBar(
-        backgroundColor: AppColors.danger,
-        content: Text(
-          readableError(e),
-          style: GoogleFonts.inter(
-              fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.onAccent),
-        ),
-      ));
-    }
-  }
-
   // â”€â”€ UI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   @override
@@ -323,8 +165,6 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
           _dailyBlock(),
           const SizedBox(height: 12),
           _toolboxBlock(),
-          const SizedBox(height: 12),
-          _reportBlock(),
         ],
       ),
     );
@@ -631,45 +471,4 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
     );
   }
 
-  Widget _reportBlock() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.redLight,
-        borderRadius: AppRadius.rXl,
-        border: Border.all(color: AppColors.danger.withValues(alpha: 0.3)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(Icons.campaign_rounded, size: 20, color: AppColors.danger),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              wT(en: 'See something unsafe?', ms: 'Nampak sesuatu tidak selamat?', zh: '发现安全隐患？'),
-              style: GoogleFonts.inter(
-                  fontSize: 14.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 6),
-        Text(
-          wT(
-            en: 'Report it right away. Your supervisor is alerted with your location.',
-            ms: 'Laporkan segera. Penyelia dimaklumkan dengan lokasi anda.',
-            zh: '请立即上报，监理会收到您的位置信息。',
-          ),
-          style: GoogleFonts.inter(
-              fontSize: 12, height: 1.35, color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 12),
-        AppButton(
-          label: wT(en: 'Report Safety Issue', ms: 'Lapor Isu Keselamatan', zh: '上报安全问题'),
-          tone: AppButtonTone.destructive,
-          height: 48,
-          icon: Icons.warning_amber_rounded,
-          onPressed: _reportIssue,
-        ),
-      ]),
-    );
-  }
 }

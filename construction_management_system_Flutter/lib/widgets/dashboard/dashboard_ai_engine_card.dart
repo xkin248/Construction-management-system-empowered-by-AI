@@ -96,15 +96,6 @@ class _DashboardAiEngineCardState extends State<DashboardAiEngineCard> {
         children: [
           Icon(Icons.auto_awesome_rounded, size: 18, color: accent),
           const SizedBox(width: 8),
-          Text(
-            AppStrings.t('dash.aiEngine'),
-            style: GoogleFonts.inter(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(width: 8),
           Expanded(
             child: Text(
               headline,

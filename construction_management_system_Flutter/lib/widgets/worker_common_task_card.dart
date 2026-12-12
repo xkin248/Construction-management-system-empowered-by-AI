@@ -38,6 +38,9 @@ class WCommonTaskCard extends StatelessWidget {
         return Icons.handyman_rounded;
       case 'housekeeping':
         return Icons.cleaning_services_rounded;
+      case 'inspection':
+        // Request for Inspection: a foreman photo task raised by the roster.
+        return Icons.fact_check_rounded;
       default:
         return Icons.assignment_rounded;
     }
@@ -118,6 +121,8 @@ IconData wCommonTaskIcon(String kind) {
       return Icons.handyman_rounded;
     case 'housekeeping':
       return Icons.cleaning_services_rounded;
+    case 'inspection':
+      return Icons.fact_check_rounded;
     default:
       return Icons.assignment_rounded;
   }
@@ -131,6 +136,11 @@ String wCommonTaskTitle(String kind) {
       return wT(en: 'TOOLBOX', ms: 'TOOLBOX', zh: '工具领用');
     case 'housekeeping':
       return wT(en: 'CLEAN UP', ms: 'KEMAS', zh: '场地清理');
+    case 'inspection':
+      return wT(
+          en: 'INSPECTION',
+          ms: 'PEMERIKSAAN',
+          zh: '检验申请');
     default:
       return wT(en: 'JOB', ms: 'KERJA', zh: '任务');
   }
@@ -144,6 +154,11 @@ String wCommonTaskHint(String kind) {
       return wT(en: 'Take & return', ms: 'Ambil & pulang', zh: '领取与归还');
     case 'housekeeping':
       return wT(en: 'Clean the site', ms: 'Kemas tapak', zh: '清理现场');
+    case 'inspection':
+      return wT(
+          en: 'Photo for the supervisor',
+          ms: 'Foto untuk penyelia',
+          zh: '拍摄照片提交主管');
     default:
       return '';
   }

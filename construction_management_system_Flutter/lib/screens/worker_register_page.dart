@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../l10n/app_strings.dart';
 import '../services/app_settings.dart';
 import '../constants/trade_levels.dart';
+import '../constants/specialties.dart';
 import 'login_page.dart';
 
 class WorkerRegisterPage extends StatefulWidget {
@@ -37,6 +38,9 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
   final _icFocus = FocusNode();
 
   String? _selectedSkill;
+  // Multi-select specialties; "None" is offered to every registrant and stays
+  // mutually exclusive with the real trades.
+  final _specialties = <String>{};
   bool ld = false, obscure = true, obscure2 = true;
   bool _otpSending = false, _otpRequested = false;
   String? _otpEmail;
@@ -160,7 +164,8 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
       return;
     }
     if (_selectedSkill == null || _selectedSkill!.isEmpty) {
-      toast('Please select your trade / skill');
+      toast(AppSettings.t('Please select your skill level', '请选择技能等级',
+          'Sila pilih tahap kemahiran anda'));
       return;
     }
 
@@ -175,6 +180,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
         phone: _phone.text.trim(),
         icNumber: _ic.text.trim(),
         trade: _selectedSkill,
+        specialties: _specialties.toList(),
       );
       toast('✅ Worker account registered! You can now log in.');
       if (!mounted) return;
@@ -607,6 +613,13 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                             'worker.register.trade')),
                                         const SizedBox(height: 8),
                                         _dropdownField(),
+                                        const SizedBox(height: 16),
+
+                                        // ── Specialties (multi-select) ──
+                                        _label(AppSettings.t('Specialties',
+                                            '工种', 'Kepakaran')),
+                                        const SizedBox(height: 8),
+                                        _specialtyPicker(),
                                         const SizedBox(height: 24),
 
                                         // ── Submit button ──
@@ -618,7 +631,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                                 : _register,
                                             style: ElevatedButton.styleFrom(
                                               backgroundColor: AppColors.green,
-                                              foregroundColor: Colors.white,
+                                              foregroundColor: AppColors.onAccent,
                                               disabledBackgroundColor: AppColors
                                                   .green
                                                   .withValues(alpha: 0.5),
@@ -632,7 +645,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                                     width: 20,
                                                     child:
                                                         CircularProgressIndicator(
-                                                            color: Colors.white,
+                                                            color: AppColors.onAccent,
                                                             strokeWidth: 2.2))
                                                 : Text(
                                                     AppStrings.t(
@@ -796,6 +809,45 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                 GoogleFonts.inter(fontSize: 12, color: AppColors.darkTextMuted),
           ),
         ],
+      ],
+    );
+  }
+
+  // ── Specialties picker ──
+  Widget _specialtyPicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: Specialties.all
+              .map((value) => FilterChip(
+                    label: Text(Specialties.tr(value)),
+                    selected: _specialties.contains(value),
+                    onSelected: (selected) =>
+                        setState(() => Specialties.toggle(_specialties, value, selected)),
+                    backgroundColor: AppColors.darkSurface,
+                    selectedColor: AppColors.green.withValues(alpha: 0.22),
+                    checkmarkColor: AppColors.green,
+                    labelStyle: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.onAccent,
+                    ),
+                    side: const BorderSide(color: AppColors.darkBorder),
+                  ))
+              .toList(),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          AppSettings.t(
+            'Optional: pick every trade you can work on, or None.',
+            '可选：可多选你能从事的工种，也可选择“无”。',
+            'Pilihan: pilih semua kemahiran anda, atau Tiada.',
+          ),
+          style: GoogleFonts.inter(fontSize: 12, color: AppColors.darkTextMuted),
+        ),
       ],
     );
   }

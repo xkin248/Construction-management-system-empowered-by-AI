@@ -211,7 +211,7 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: _tab == i ? AppColors.accentSolid : Colors.transparent,
+                  color: _tab == i ? AppColors.accentSolid : AppColors.transparent,
                   borderRadius: AppRadius.rSm,
                 ),
                 child: FittedBox(

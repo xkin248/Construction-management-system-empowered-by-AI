@@ -35,8 +35,8 @@ class AppPageIntro extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = AppSettings.t(enTitle, zhTitle, msTitle);
     final subtitle = AppSettings.t(enSubtitle, zhSubtitle, msSubtitle);
-    final foreground = worker ? Colors.white : AppColors.textPrimary;
-    final secondary = worker ? const Color(0xFFDBEAFE) : AppColors.textSecondary;
+    final foreground = worker ? AppColors.onNavy : AppColors.textPrimary;
+    final secondary = worker ? AppColors.onNavySecondary : AppColors.textSecondary;
     final gradient = worker
         ? const LinearGradient(
             colors: [AppColors.navy, AppColors.navyDark],
@@ -68,10 +68,10 @@ class AppPageIntro extends StatelessWidget {
               width: 50,
               height: 50,
               decoration: BoxDecoration(
-                color: worker ? const Color(0x26FFFFFF) : AppColors.navyWash,
+                color: worker ? AppColors.onNavyWash : AppColors.navyWash,
                 borderRadius: AppRadius.rLg,
                 border: Border.all(
-                  color: worker ? const Color(0x3DFFFFFF) : AppColors.navyBorder,
+                  color: worker ? AppColors.onNavyBorder : AppColors.navyBorder,
                 ),
               ),
               child: Icon(icon, size: 28, color: worker ? AppColors.accentSolid : AppColors.navyText),

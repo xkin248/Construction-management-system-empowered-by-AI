@@ -26,12 +26,8 @@ class NotificationListTile extends StatelessWidget {
       case 'task_overdue':
       case 'task_assigned':
         return Icons.check_circle_outline_rounded;
-      case 'issue':
-        return Icons.warning_amber_rounded;
-      case 'safety':
-        return Icons.health_and_safety_rounded;
-      case 'daily_report':
-        return Icons.description_rounded;
+      case 'task_review':
+        return Icons.fact_check_rounded;
       case 'document':
       case 'file':
         return Icons.attach_file_rounded;
@@ -48,11 +44,7 @@ class NotificationListTile extends StatelessWidget {
         return AppColors.red;
       case 'task_assigned':
         return AppColors.blue;
-      case 'issue':
-        return AppColors.yellow;
-      case 'safety':
-        return AppColors.red;
-      case 'daily_report':
+      case 'task_review':
         return AppColors.purple;
       default:
         return AppColors.accent;

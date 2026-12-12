@@ -131,7 +131,7 @@ class TaskFilterBar extends StatelessWidget {
     final active = s == statusFilter;
     final n = counts?[s];
     return Material(
-      color: Colors.transparent,
+      color: AppColors.transparent,
       child: InkWell(
         onTap: () => onStatusChanged(s),
         borderRadius: BorderRadius.circular(999),
@@ -157,7 +157,7 @@ class TaskFilterBar extends StatelessWidget {
               style: GoogleFonts.inter(
                 fontSize: 13,
                 fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                color: active ? Colors.white : AppColors.textSecondary,
+                color: active ? AppColors.onAccent : AppColors.textSecondary,
               ),
             ),
             if (n != null && n > 0) ...[
@@ -166,7 +166,7 @@ class TaskFilterBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
                   color: active
-                      ? Colors.white.withValues(alpha: 0.24)
+                      ? AppColors.onAccentVeryFaint
                       : AppColors.bgMain,
                   borderRadius: BorderRadius.circular(999),
                 ),
@@ -175,7 +175,7 @@ class TaskFilterBar extends StatelessWidget {
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       color: active
-                          ? Colors.white
+                          ? AppColors.onAccent
                           : (s == 'Overdue'
                               ? AppColors.danger
                               : AppColors.textMuted),

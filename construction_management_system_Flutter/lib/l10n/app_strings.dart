@@ -282,6 +282,13 @@ class AppStrings {
     'files.uploadFile': ['Upload file', 'Muat naik fail'],
     'files.size': ['Size', 'Saiz'],
     'files.uploadedBy': ['Uploaded by', 'Dimuat naik oleh'],
+    'files.cat.dailySitePhoto': ['Daily Site Photo', 'Foto Tapak Harian'],
+    'files.cat.drawings': ['Drawings', 'Lukisan'],
+    'files.cat.deliveryOrder': ['Delivery Order', 'Pesanan Penghantaran'],
+    'files.cat.requestForInspection': [
+      'Request for Inspection',
+      'Permohonan Pemeriksaan'
+    ],
 
     // ============ Profile ============
     'profile.title': ['Profile', 'Profil'],
@@ -297,23 +304,6 @@ class AppStrings {
     // ============ Notifications ============
     'notif.title': ['Notifications', 'Notifikasi'],
     'notif.settingsTitle': ['Notification Settings', 'Tetapan Notifikasi'],
-    'notif.dailyReports': ['Daily Reports', 'Laporan Harian'],
-    'notif.issues': ['Issues', 'Isu'],
-    'notif.submitDailyReport': ['Submit Daily Report', 'Hantar Laporan Harian'],
-    'notif.workersPresent': ['Workers Present', 'Pekerja Hadir'],
-    'notif.workersPresentHint': ['e.g. 45', 'cth. 45'],
-    'notif.submitReport': ['Submit Report', 'Hantar Laporan'],
-    'notif.recentReports': ['Recent Reports', 'Laporan Terkini'],
-    'notif.noReports': ['No reports submitted yet', 'Tiada laporan dihantar lagi'],
-    'notif.reportIssue': ['Report an Issue', 'Laporkan Isu'],
-    'notif.issueTitle': ['Issue Title', 'Tajuk Isu'],
-    'notif.issueTitleHint': ['Short description of the issue', 'Penerangan ringkas isu'],
-    'notif.issueDetail': ['Detailed Description', 'Penerangan Terperinci'],
-    'notif.issueDetailHint': ['Provide as much detail as possible...', 'Berikan seberapa banyak perincian yang mungkin...'],
-    'notif.reportIssueSubmit': ['Report Issue', 'Lapor Isu'],
-    'notif.activeIssues': ['Active Issues', 'Isu Aktif'],
-    'notif.noIssues': ['No issues reported. Looking good!', 'Tiada isu dilaporkan. Semuanya baik!'],
-    'notif.markResolved': ['Mark Resolved', 'Tandakan Selesai'],
     'notif.markAllRead': ['Mark all as read', 'Tandakan semua dibaca'],
     'notif.noNotifications': ['No notifications', 'Tiada notifikasi'],
     'notif.read': ['Read', 'Dibaca'],
@@ -323,9 +313,6 @@ class AppStrings {
     'notif.settingsAttendance': ['Attendance', 'Kehadiran'],
     'notif.settingsTaskOverdue': ['Task Overdue', 'Tugasan Lewat'],
     'notif.settingsTaskAssigned': ['Task Assigned', 'Tugasan Diberikan'],
-    'notif.settingsIssues': ['Issues', 'Isu'],
-    'notif.settingsSafety': ['Safety Alerts', 'Amaran Keselamatan'],
-    'notif.settingsDailyReport': ['Daily Reports', 'Laporan Harian'],
     'notif.settingsEmail': ['Email', 'E-mel'],
     'notif.settingsPush': ['Push', 'Push'],
     'notif.settingsLoadFallback': [
@@ -334,10 +321,6 @@ class AppStrings {
     ],
     'notif.settingsSaved': ['Notification settings saved', 'Tetapan notifikasi disimpan'],
     'notif.settingsSaveFailed': ['Save failed', 'Gagal menyimpan'],
-    'notif.resolvedIssues': ['Resolved Issues', 'Isu Selesai'],
-    'notif.noActiveIssues': ['No active issues. Looking good!', 'Tiada isu aktif. Semuanya baik!'],
-    'notif.noResolvedIssues': ['No resolved issues yet', 'Belum ada isu selesai'],
-    'notif.restoreIssue': ['Reopen', 'Buka semula'],
 
     // ============ Workers ============
     'workers.title': ['Workers', 'Pekerja'],
@@ -378,7 +361,6 @@ class AppStrings {
     'worker.tasks': ['My Tasks', 'Tugasan saya'],
     'worker.attendance': ['My Attendance', 'Kehadiran saya'],
     'worker.profile': ['My Profile', 'Profil saya'],
-    'worker.dailyReport': ['Daily report', 'Laporan harian'],
     'worker.reportSent': ['Report sent', 'Laporan dihantar'],
     'worker.todayReport': ["Today's report", 'Laporan hari ini'],
 
@@ -460,14 +442,12 @@ class AppStrings {
     'dash.insightsSub': ['Charts, project trend and upcoming deadlines',
         'Carta, trend projek dan tarikh akhir'],
     'dash.aiPredictionTitle': ['AI progress prediction', 'Ramalan kemajuan AI'],
-    'dash.aiEngine': ['AI engine', 'Enjin AI'],
     'dash.aiEngineOnline': ['Live', 'Aktif'],
     'dash.aiEngineDegraded': ['Degraded', 'Terhad'],
     'dash.aiEngineRuleOnly': ['Rule-based fallback', 'Sandaran peraturan'],
     'dash.aiPredictionSub': ['Optional — runs only when you tap Update',
         'Pilihan — berjalan hanya bila anda tekan Kemas kini'],
     'dash.tapToExpand': ['Tap to expand', 'Tekan untuk buka'],
-    'dash.openIssues': ['Open issues', 'Isu terbuka'],
     'dash.tasksTitle': ['Active tasks', 'Tugasan aktif'],
     'dash.productivityTitle': ['Overall productivity', 'Produktiviti keseluruhan'],
 
@@ -529,18 +509,12 @@ class AppStrings {
     ],
     'worker.thingTasks': ["Today's tasks", 'Tugasan hari ini'],
     'worker.thingCheckIn': ['Clock in / clock out', 'Masuk / keluar kerja'],
-    'worker.thingIssue': ['Report a problem', 'Laporkan masalah'],
-    'worker.thingIssueSub': [
-      'Safety issue, defect or blocker — tell your supervisor right away.',
-      'Isu keselamatan, kecacatan atau halangan — beritahu penyelia segera.'
-    ],
     'worker.noTaskToday': [
       'Nothing assigned yet. Your supervisor will send work here.',
       'Belum ada tugasan. Penyelia anda akan hantar kerja di sini.'
     ],
     'worker.nextUp': ['Next up', 'Seterusnya'],
     'worker.viewAll': ['View all', 'Lihat semua'],
-    'worker.reportNow': ['Report', 'Lapor'],
     'worker.kpiPending': ['To do', 'Belum siap'],
     'worker.kpiHours': ['Hours today', 'Jam hari ini'],
     'worker.kpiStatus': ['Today status', 'Status hari ini'],
@@ -566,15 +540,41 @@ class AppStrings {
     // ============ Project details tabs ============
     'proj.tabOverview': ['Overview', 'Gambaran'],
     'proj.tabTasks': ['Tasks', 'Tugasan'],
-    'proj.tabWorkers': ['Workers', 'Pekerja'],
     'proj.tabAttendance': ['Attendance', 'Kehadiran'],
     'proj.tabCommonTasks': ['Common Tasks', 'Tugasan Biasa'],
     'proj.tabFiles': ['Files', 'Fail'],
     'proj.commonTemplates': ['Daily templates', 'Templat harian'],
     'proj.commonTemplatesSub': ['The three jobs every site repeats daily', 'Tiga tugasan harian di tapak'],
     'proj.commonHistory': ['Daily completion log', 'Log penyiapan harian'],
-    'proj.emptyWorkersTitle': ['No workers assigned', 'Tiada pekerja ditugaskan'],
-    'proj.emptyWorkersDesc': ['Workers assigned to this project will appear here.', 'Pekerja projek ini akan dipaparkan di sini.'],
+    'proj.commonTaskFallback': ['Common task', 'Tugasan biasa'],
+    'proj.commonInspection': [
+      'Request for inspection',
+      'Permohonan pemeriksaan'
+    ],
+    'proj.inspectionRoster': ['Inspection foremen', 'Penyelia pemeriksaan'],
+    'proj.inspectionRosterSub': [
+      'Ticked foremen get a Request for Inspection task every day',
+      'Penyelia bertanda menerima tugas Permohonan Pemeriksaan setiap hari'
+    ],
+    'proj.inspectionManage': ['Manage', 'Urus'],
+    'proj.inspectionRosterEmpty': [
+      'No foreman on the roster yet',
+      'Belum ada penyelia dalam senarai'
+    ],
+    'proj.inspectionSheetTitle': [
+      'Inspection foremen',
+      'Penyelia pemeriksaan'
+    ],
+    'proj.inspectionNoForemen': [
+      'This project has no foreman yet',
+      'Projek ini belum ada penyelia'
+    ],
+    'proj.inspectionSave': ['Save', 'Simpan'],
+    'proj.inspectionCancel': ['Cancel', 'Batal'],
+    'proj.inspectionSaved': [
+      'Inspection roster saved',
+      'Senarai pemeriksaan disimpan'
+    ],
     'proj.emptyAttendanceTitle': ['No attendance records today', 'Tiada rekod kehadiran hari ini'],
     'proj.emptyAttendanceDesc': ['Check-ins will appear here once workers arrive on site.', 'Daftar masuk akan muncul apabila pekerja tiba di tapak.'],
     'proj.emptyCommonTitle': ['No common task records', 'Tiada rekod tugasan biasa'],
@@ -590,12 +590,31 @@ class AppStrings {
   /// blocking the build. Any new key added for the beginner-friendly UI must be
   /// added here as well.
   static const Map<String, String> _zh = {
+    // Notifications (rewritten page, reports/issues removed)
+    'notif.title': '通知',
+    'notif.settingsTitle': '通知设置',
+    'notif.markAllRead': '全部标为已读',
+    'notif.noNotifications': '暂无通知',
+    'notif.allCaughtUp': '已全部看完',
+    'notif.read': '已读',
+    'notif.unread': '未读',
+    'notif.settingsTooltip': '通知设置',
+    'notif.settingsAttendance': '考勤',
+    'notif.settingsTaskOverdue': '任务逾期',
+    'notif.settingsTaskAssigned': '任务分配',
+    'notif.settingsEmail': '邮件',
+    'notif.settingsPush': '推送',
+    'notif.settingsLoadFallback': '无法读取已保存的设置，当前显示默认值。保存将覆盖原设置。',
+    'notif.settingsSaved': '通知设置已保存',
+    'notif.settingsSaveFailed': '保存失败',
     // Trade levels (four-level picker, see lib/constants/trade_levels.dart)
     'workers.tradeRole': '技能等级',
     'workers.tradeRoleHint': '选择 普工 / 半熟练工 / 熟练工 / 工头',
     'worker.register.trade': '技能等级',
     'worker.register.selectTrade': '选择你的技能等级',
     // Login / register
+    'login.email': '邮箱',
+    'login.password': '密码',
     'login.showPassword': '显示密码',
     'login.hidePassword': '隐藏密码',
     // Navigation
@@ -629,13 +648,11 @@ class AppStrings {
     'dash.insightsTitle': '更多洞察',
     'dash.insightsSub': '图表、项目趋势与即将到期',
     'dash.aiPredictionTitle': 'AI 进度预测',
-    'dash.aiEngine': 'AI 引擎',
     'dash.aiEngineOnline': '在线',
     'dash.aiEngineDegraded': '降级',
     'dash.aiEngineRuleOnly': '规则回退',
     'dash.aiPredictionSub': '可选功能 —— 只有点击「更新」才会调用',
     'dash.tapToExpand': '点击展开',
-    'dash.openIssues': '未解决问题',
     'dash.tasksTitle': '进行中任务',
     'dash.productivityTitle': '整体生产率',
     'dash.todayAttendanceRate': '今日出勤率',
@@ -681,6 +698,10 @@ class AppStrings {
     'workers.noWorkersFound': '没有找到工人',
     'workers.addWorker': '添加工人',
     'files.noFiles': '还没有文件',
+    'files.cat.dailySitePhoto': '现场每日照片',
+    'files.cat.drawings': '图纸',
+    'files.cat.deliveryOrder': '送货单',
+    'files.cat.requestForInspection': '检验申请',
     'common.retry': '重试',
 
     // ============ 加载失败态 ============
@@ -710,12 +731,9 @@ class AppStrings {
     'worker.todayThreeSub': '按顺序做完这三步，今天就算完成了。',
     'worker.thingTasks': '今日任务',
     'worker.thingCheckIn': '打卡上下班',
-    'worker.thingIssue': '异常/问题上报',
-    'worker.thingIssueSub': '安全隐患、质量问题或受阻情况，请立刻上报给主管。',
     'worker.noTaskToday': '暂时没有分配任务，主管分配后会显示在这里。',
     'worker.nextUp': '接下来',
     'worker.viewAll': '查看全部',
-    'worker.reportNow': '上报',
     'worker.kpiPending': '待完成',
     'worker.kpiHours': '今日工时',
     'worker.kpiStatus': '今日状态',
@@ -734,15 +752,23 @@ class AppStrings {
 
     'proj.tabOverview': '概览',
     'proj.tabTasks': '任务',
-    'proj.tabWorkers': '工人',
     'proj.tabAttendance': '考勤',
     'proj.tabCommonTasks': '固定任务',
     'proj.tabFiles': '文件',
     'proj.commonTemplates': '每日固定模板',
     'proj.commonTemplatesSub': '每个工地每天重复的三项工作',
     'proj.commonHistory': '每日完成记录',
-    'proj.emptyWorkersTitle': '还没有分配工人',
-    'proj.emptyWorkersDesc': '给本项目分配工人后，这里会显示工人清单。',
+    'proj.commonTaskFallback': '日常任务',
+    'proj.commonInspection': '检验申请',
+    'proj.inspectionRoster': '检验工头名单',
+    'proj.inspectionRosterSub': '已勾选的工头每天会收到一条“检验申请”任务',
+    'proj.inspectionManage': '管理',
+    'proj.inspectionRosterEmpty': '尚未指定工头',
+    'proj.inspectionSheetTitle': '检验工头名单',
+    'proj.inspectionNoForemen': '本项目暂无工头',
+    'proj.inspectionSave': '保存',
+    'proj.inspectionCancel': '取消',
+    'proj.inspectionSaved': '检验名单已保存',
     'proj.emptyAttendanceTitle': '今天还没有考勤记录',
     'proj.emptyAttendanceDesc': '工人到岗打卡后，记录会显示在这里。',
     'proj.emptyCommonTitle': '还没有固定任务记录',

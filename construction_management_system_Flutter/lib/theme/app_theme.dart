@@ -249,6 +249,21 @@ class AppColors {
   static const Color onAccentVeryFaint = Color(0x40FFFFFF);
   static const Color onAccentWash = Color(0x2EFFFFFF);
   static const Color onAccentFaint = Color(0x1FFFFFFF);
+  // Overlay tints for content painted on a navy / dark filled surface (hero
+  // headers, auth cards, dark chips). Screens must use these tokens instead of
+  // hard-coding white alpha values so the palette stays in one place.
+  static const Color onNavy = Color(0xFFFFFFFF);
+  static const Color onNavySecondary = Color(0xFFDBEAFE);
+  static const Color onNavySoft = Color(0xD9FFFFFF);
+  static const Color onNavyMuted = Color(0xBFFFFFFF);
+  static const Color onNavyWash = Color(0x26FFFFFF);
+  static const Color onNavyBorder = Color(0x3DFFFFFF);
+  static const Color onNavyButton = Color(0xF0FFFFFF);
+
+  // Light semantic tints that stay legible on a navy / dark fill.
+  static const Color successOnDark = Color(0xFF86EFAC);
+  static const Color warningOnDark = Color(0xFFFBBF24);
+
   static const Color ink = Color(0xFF000000);
   static const Color scrim = Color(0x4D000000);
   static const Color transparent = Color(0x00000000);

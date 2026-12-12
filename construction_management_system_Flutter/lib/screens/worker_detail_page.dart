@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../widgets/app_page_intro.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
@@ -8,6 +8,7 @@ import '../widgets/failure_state.dart';
 import '../services/api_service.dart';
 import '../constants/trade_levels.dart';
 import '../constants/specialties.dart';
+import '../services/app_settings.dart';
 import '../widgets/a11y.dart';
 
 /// Worker profile, opened by tapping a card on the Workers page.
@@ -66,8 +67,8 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
 
   String _specialtyText() {
     final raw = w?['specialties'];
-    if (raw is! List || raw.isEmpty) return 'Not recorded';
-    return raw.map((value) => Specialties.label('$value')).join(', ');
+    if (raw is! List || raw.isEmpty) return AppSettings.t('Not recorded', '未记录', 'Tiada rekod');
+    return raw.map((value) => Specialties.tr('$value')).join(', ');
   }
 
   Future<void> _editSpecialties() async {
@@ -85,13 +86,19 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('Worker specialties',
+              Text(
+                  AppSettings.t('Worker specialties', '工人工种',
+                      'Kepakaran pekerja'),
                   style: GoogleFonts.inter(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary)),
               const SizedBox(height: 6),
-              Text('Choose the work this person is qualified to do.',
+              Text(
+                  AppSettings.t(
+                      'Pick every trade this person can work on, or None.',
+                      '可多选该工人可从事的工种；也可选择“无”。',
+                      'Pilih semua kemahiran pekerja ini, atau Tiada.'),
                   textAlign: TextAlign.center,
                   style: GoogleFonts.inter(
                       fontSize: 13.5, color: AppColors.textSecondary)),
@@ -103,12 +110,11 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
                   runSpacing: 7,
                   children: Specialties.all
                       .map((specialty) => FilterChip(
-                            label: Text(Specialties.label(specialty)),
+                            label: Text(Specialties.tr(specialty)),
                             selected: selected.contains(specialty),
                             onSelected: (isSelected) => setSheetState(() {
-                              isSelected
-                                  ? selected.add(specialty)
-                                  : selected.remove(specialty);
+                              Specialties.toggle(
+                                  selected, specialty, isSelected);
                             }),
                           ))
                       .toList(),
@@ -120,7 +126,8 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
                 child: FilledButton.icon(
                   onPressed: () => Navigator.pop(sheetContext, selected.toList()),
                   icon: const Icon(Icons.save_rounded),
-                  label: const Text('Save specialties'),
+                  label: Text(AppSettings.t(
+                      'Save specialties', '保存工种', 'Simpan kepakaran')),
                 ),
               ),
             ]),
@@ -142,7 +149,8 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
       });
       if (!mounted) return;
       setState(() => w = updated);
-      toast('Worker specialties saved');
+      toast(AppSettings.t(
+          'Worker specialties saved', '工种已保存', 'Kepakaran disimpan'));
     } catch (e) {
       if (mounted) toast('Could not save specialties: $e');
     }

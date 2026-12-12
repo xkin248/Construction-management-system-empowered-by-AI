@@ -340,9 +340,10 @@ class ApiService {
 
   // ───────── Daily common tasks (briefing / toolbox / housekeeping) ─────────
 
-  /// The three jobs every site repeats daily. Reading this endpoint is also
-  /// what creates today's rows on the server (lazy generation, no scheduler),
-  /// so the worker always sees exactly three cards.
+  /// Today's common tasks. Reading this endpoint is also what creates the
+  /// day's rows on the server (lazy generation, no scheduler): the three
+  /// site-wide jobs every site repeats daily, plus one `inspection`
+  /// (Request for Inspection) row per foreman on the inspection roster.
   Future<Map> commonTasksToday({int? projectId, String? workDate}) async =>
       Map.from((await dio.get('/common-tasks/today', queryParameters: {
         if (projectId != null) 'project_id': projectId,
@@ -380,6 +381,40 @@ class ApiService {
   /// token, so pair it with [authHeaders] (or use the Dio client instead).
   String commonTaskPhotoUrl(int instanceId) =>
       '$baseUrl$p/common-tasks/$instanceId/photo';
+
+  // ───────── Request for Inspection roster (supervisor) ─────────
+
+  /// Foremen of a project that may be put on the inspection roster.
+  ///
+  /// The backend only returns workers whose `trade_level` is `foreman`, so the
+  /// picker can be filled straight from this list.
+  Future<List> inspectionForemen(int projectId) async =>
+      (await dio.get('/inspections/foremen',
+              queryParameters: {'project_id': projectId}))
+          .data as List;
+
+  /// The fixed foreman roster of a project (not a per-day selection).
+  Future<List> inspectionRoster(int projectId,
+          {bool includeInactive = false}) async =>
+      (await dio.get('/inspections/roster', queryParameters: {
+        'project_id': projectId,
+        'include_inactive': includeInactive,
+      }))
+          .data as List;
+
+  /// Replace the roster with exactly [workerIds] (the list is authoritative:
+  /// foremen left out are deactivated, not deleted).
+  Future<List> setInspectionRoster(int projectId, List<int> workerIds) async =>
+      (await dio.put('/inspections/roster',
+              queryParameters: {'project_id': projectId},
+              data: {'project_id': projectId, 'worker_ids': workerIds}))
+          .data as List;
+
+  /// Deactivate one foreman on the roster.
+  Future<void> deleteInspectionRosterMember(int projectId, int workerId) async {
+    await dio.delete('/inspections/roster/$workerId',
+        queryParameters: {'project_id': projectId});
+  }
 
   // ───────── Toolbox: tools out / tools back ─────────
 
@@ -602,17 +637,6 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
-  Future<List> getIssues({int? pid, String? status}) async =>
-      (await dio.get('/issues', queryParameters: {
-        if (pid != null) 'project_id': pid,
-        if (status != null) 'status': status,
-      }))
-          .data as List;
-  Future<Map> createIssue(Map d) async =>
-      Map.from((await dio.post('/issues', data: d)).data);
-  Future<Map> resolveIssue(int id) async =>
-      Map.from((await dio.put('/issues/$id/resolve')).data);
-
   Future<Map> getSettings() async =>
       Map.from((await dio.get('/settings')).data);
   Future<Map> updateSettings(Map d) async =>
@@ -623,27 +647,6 @@ class ApiService {
       Map.from((await dio.post('/users', data: d)).data);
   Future<Map> updateUserRole(int id, String role) async =>
       Map.from((await dio.put('/users/$id/role', data: {'role': role})).data);
-
-  Future<List> getReports(int pid) async =>
-      (await dio.get('/projects/$pid/reports')).data as List;
-  Future<Map> submitReport(Map d) async =>
-      Map.from((await dio.post('/daily-reports', data: d)).data);
-
-  Future<Map> reportSafety({
-    required String t,
-    required int w,
-    required int p,
-    required double lat,
-    required double lng,
-  }) async =>
-      Map.from((await dio.post('/safety/report', queryParameters: {
-        'incident_type': t,
-        'worker_id': w,
-        'project_id': p,
-        'gps_lat': lat,
-        'gps_lng': lng,
-      }))
-          .data);
 
   // ───────── Weekly Attendance Stats (Dashboard) ─────────
   Future<Map> getWeeklyAttendanceStats() async =>

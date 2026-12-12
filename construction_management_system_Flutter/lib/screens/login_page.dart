@@ -19,9 +19,13 @@ import 'worker_register_page.dart';
 /// Sign-in screen, rebuilt to the current UI reference sheet.
 ///
 /// Visual contract taken from the reference image: light canvas, orange brand
-/// tile, one white card, a Worker / Supervisor switch, two fields with a
-/// show/hide password toggle, one orange fill primary action, a quiet
-/// "Forgot Password?" link and a bordered register action.
+/// tile, one white card, two fields with a show/hide password toggle, one orange
+/// fill primary action, a quiet "Forgot Password?" link and a bordered register
+/// action.
+///
+/// One single sign-in entry point: there is no Worker / Supervisor switch any
+/// more. The backend keeps two account tables and returns the role, so the
+/// screen never asks the user to pick one.
 ///
 /// Behaviour contract taken from BuildSmart_Button_Click_UI_Specification.md §4:
 ///  - the Login button shows `Logging in…` while the request is in flight and
@@ -38,8 +42,6 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-enum _LoginRole { worker, supervisor }
-
 class _LoginPageState extends State<LoginPage> {
   final _email = TextEditingController();
   final _pwd = TextEditingController();
@@ -47,7 +49,6 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _busy = false;
   bool _obscure = true;
-  _LoginRole _role = _LoginRole.worker;
   String? _formError;
 
   @override
@@ -125,8 +126,8 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
 
-      // Route on what the backend says, not on the switch above — the switch is
-      // a signpost only, the account decides the role.
+      // Route on the role the backend returns: worker and supervisor accounts
+      // live in separate tables, so the response tells which shell to open.
       final isWorker = userType.toLowerCase() == 'worker' || role == 'worker';
       setState(() => _busy = false);
       Navigator.pushAndRemoveUntil(
@@ -153,47 +154,19 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  /* Legacy supervisor-only password-reset guidance, replaced by email OTP.
-  Future<void> _legacyForgotPasswordInfo() async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.rSheet),
-        title: Text(
-          AppSettings.t('Reset password', '重置密码', 'Set semula kata laluan'),
-          style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.navy),
-        ),
-        content: Text(
-          AppSettings.t(
-            'Site accounts are issued and reset by your supervisor or project admin. '
-            'Contact them to get a new password, then sign in again.',
-            '工地账号由监理或项目管理员发放与重置。请联系他们获取新密码后重新登录。',
-            'Akaun tapak dikeluarkan dan diset semula oleh penyelia atau pentadbir projek anda. '
-            'Hubungi mereka untuk kata laluan baharu, kemudian log masuk semula.',
-          ),
-          style: GoogleFonts.inter(
-              fontSize: 13.5, height: 1.45, color: AppColors.textSecondary),
-        ),
-        actions: [
-          AppButton(
-            label: AppSettings.t('Got it', '知道了', 'Faham'),
-            expand: false,
-            height: 44,
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── build ────────────────────────────────────────────────────────────────
-
-  */
-
   Future<void> _forgotPassword() async {
-    final email = TextEditingController(text: _email.text.trim());
+    // The reset dialog reuses the email typed on the sign-in form and keeps it
+    // read-only: a password reset can never be pointed at another mailbox.
+    final accountEmail = _email.text.trim();
+    if (accountEmail.isEmpty || !accountEmail.contains('@')) {
+      setState(() => _formError = AppSettings.t(
+            'Type your account email in the field above to reset the password.',
+            '请先在上方输入账号邮箱，再重置密码。',
+            'Taip e-mel akaun anda pada medan di atas untuk set semula kata laluan.',
+          ));
+      return;
+    }
+    final email = TextEditingController(text: accountEmail);
     final otp = TextEditingController();
     final password = TextEditingController();
     final confirmation = TextEditingController();
@@ -302,7 +275,10 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: email,
-                      enabled: !resetting,
+                      // Read-only on purpose: the address comes from the sign-in
+                      // form and must not be editable here.
+                      readOnly: true,
+                      enableInteractiveSelection: false,
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
                       decoration: _inputDeco(
@@ -310,6 +286,11 @@ class _LoginPageState extends State<LoginPage> {
                           .copyWith(
                         labelText: AppSettings.t(
                             'Account email', '账号邮箱', 'E-mel akaun'),
+                        helperText: AppSettings.t(
+                          'Locked to the email you signed in with',
+                          '固定为登录时使用的邮箱',
+                          'Dikunci kepada e-mel log masuk anda',
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -509,8 +490,6 @@ class _LoginPageState extends State<LoginPage> {
                 fontWeight: FontWeight.w900,
                 color: AppColors.textPrimary),
           ),
-          const SizedBox(height: 14),
-          _roleSwitch(),
           const SizedBox(height: 16),
           _label(AppSettings.t(
               'Email or Worker ID', '邮箱或工号', 'E-mel atau ID pekerja')),
@@ -527,9 +506,7 @@ class _LoginPageState extends State<LoginPage> {
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary),
             decoration: _inputDeco(
-              hint: _role == _LoginRole.worker
-                  ? 'e.g. 1001 or name@site.com'
-                  : 'name@site.com',
+              hint: 'e.g. 1001 or name@site.com',
               icon: Icons.badge_outlined,
             ),
           ),
@@ -634,77 +611,6 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _roleSwitch() {
-    Widget tab(_LoginRole r, String label, IconData icon) {
-      final active = _role == r;
-      return Expanded(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _busy ? null : () => setState(() => _role = r),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            height: 44,
-            decoration: BoxDecoration(
-              color: active ? AppColors.accentSolid : AppColors.transparent,
-              borderRadius: AppRadius.rBtn,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon,
-                    size: 17,
-                    color:
-                        active ? AppColors.onAccent : AppColors.textSecondary),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color:
-                        active ? AppColors.onAccent : AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: AppColors.bgMain,
-            borderRadius: AppRadius.rBtn,
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(children: [
-            tab(_LoginRole.worker, AppSettings.t('Worker', '工人', 'Pekerja'),
-                Icons.engineering_outlined),
-            tab(
-                _LoginRole.supervisor,
-                AppSettings.t('Supervisor', '监理', 'Penyelia'),
-                Icons.supervisor_account_outlined),
-          ]),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          AppSettings.t(
-            'Your account decides the role — this switch only labels the form.',
-            '实际角色由账号决定，此处仅用于标识登录身份。',
-            'Akaun anda menentukan peranan — suis ini hanya melabel borang.',
-          ),
-          style: GoogleFonts.inter(
-              fontSize: 11, height: 1.3, color: AppColors.textMuted),
-        ),
-      ],
     );
   }
 

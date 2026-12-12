@@ -1,4 +1,16 @@
+import '../l10n/app_strings.dart';
 import '../utils/date_helper.dart';
+
+/// Canonical file categories used by every storage folder (backend contract).
+const kFileCategories = <String>[
+  'daily_site_photo',
+  'drawings',
+  'delivery_order',
+  'request_for_inspection',
+];
+
+/// Backend default category (see `DEFAULT_CATEGORY` in file_categories.py).
+const kDefaultFileCategory = 'daily_site_photo';
 
 class FileItem {
   final int fileId;
@@ -35,7 +47,7 @@ class FileItem {
         storedName: json['stored_name'] ?? '',
         fileSize: json['file_size'] ?? 0,
         mimeType: json['mime_type'] ?? '',
-        fileCategory: json['file_category'] ?? 'documents',
+        fileCategory: json['file_category'] ?? kDefaultFileCategory,
         thumbnailPath: json['thumbnail_path'],
         projectId: json['project_id'] ?? 0,
         uploadedBy: json['uploaded_by'] ?? 0,
@@ -67,14 +79,20 @@ class FileItem {
 
   String get dateFormatted => DateHelper.formatShort(createdAt.toLocal());
 
+  /// Localised label for the backend file category. Categories mirror
+  /// `app/file_categories.py` on the backend.
   String get categoryLabel {
-    const map = {
-      'drawings': 'Drawing',
-      'documents': 'Document',
-      'photos': 'Photo',
-      'reports': 'Report',
-    };
-    return map[fileCategory] ?? fileCategory;
+    switch (fileCategory) {
+      case 'daily_site_photo':
+        return AppStrings.t('files.cat.dailySitePhoto');
+      case 'drawings':
+        return AppStrings.t('files.cat.drawings');
+      case 'delivery_order':
+        return AppStrings.t('files.cat.deliveryOrder');
+      case 'request_for_inspection':
+        return AppStrings.t('files.cat.requestForInspection');
+    }
+    return fileCategory;
   }
 
   String get fileExtension {

@@ -16,7 +16,6 @@ import 'workers_page.dart';
 import 'files_page.dart';
 import 'notifications_page.dart';
 import 'profile_page.dart';
-import 'settings_page.dart';
 import '../services/app_settings.dart';
 import '../l10n/app_strings.dart';
 import '../widgets/app_settings_actions.dart';
@@ -63,52 +62,44 @@ String _navT(String en) {
   return AppSettings.t(en, zh[en], ms[en]);
 }
 
-/// Bottom navigation is capped at 5 destinations for first-time users:
-/// 4 core pages + a "More" sheet that groups every secondary entry
-/// (Files / Attendance / Notifications / Profile). Nothing is unreachable.
-const _bottomNavItems = [
+/// Supervisor navigation holds exactly the four places daily work happens:
+/// Dashboard / Projects / Attendance / Profile. Every secondary screen
+/// (Tasks, Workers, Files, Notifications, Settings) is reached from inside
+/// those pages, so neither the sidebar nor the bottom bar needs extra slots.
+const _navItems = [
   _NavItem('Dashboard', Icons.grid_view_outlined, Icons.grid_view_rounded),
   _NavItem('Projects', Icons.apartment_outlined, Icons.apartment_rounded),
   _NavItem(
-      'Tasks', Icons.check_circle_outline_rounded, Icons.check_circle_rounded),
-  _NavItem('Workers', Icons.badge_outlined, Icons.badge_rounded),
-  _NavItem('More', Icons.widgets_outlined, Icons.widgets_rounded),
+      'Attendance', Icons.calendar_month_outlined, Icons.calendar_month_rounded),
+  _NavItem('Profile', Icons.person_outline_rounded, Icons.person_rounded),
 ];
 
-const _mainMenu = [
-  _NavItem('Dashboard', Icons.grid_view_rounded),
-  _NavItem('Projects', Icons.apartment_rounded),
-  _NavItem('Tasks', Icons.check_circle_outline_rounded),
-  _NavItem('Attendance', Icons.calendar_month_rounded),
-  _NavItem('Workers', Icons.badge_outlined),
-  _NavItem('Files', Icons.folder_outlined, Icons.folder_rounded),
-  _NavItem('Notifications', Icons.notifications_outlined,
-      Icons.notifications_rounded),
-  _NavItem('Settings', Icons.settings_outlined, Icons.settings_rounded),
-];
+/// Page index in [_pages] reached by each [_navItems] entry.
+/// `-1` means the destination is a pushed full-screen page (Profile), so it is
+/// never selected inside the IndexedStack.
+const _navPages = [0, 1, 3, -1];
 
 final _pages = <Widget>[
   const DashboardPage(), // 0 Dashboard
   const ProjectsPage(), // 1 Projects
-  const TasksPage(), // 2 Tasks
+  const TasksPage(), // 2 Tasks (pushed from Dashboard / Notifications)
   const AttendancePage(), // 3 Attendance
-  const WorkersPage(), // 4 Workers
-  const FilesPage(), // 5 Files
-  // Notifications(6) is opened as a full-screen page (push) from the shell,
+  const WorkersPage(), // 4 Workers (pushed from Notifications)
+  const FilesPage(), // 5 Files (Project detail -> Files tab)
+  // Notifications is opened as a full-screen page (push) from the shell AppBar,
   // so it keeps its own TabBar AppBar and never nests inside this Scaffold.
 ];
 
-final _titles = _mainMenu.map((e) => e.label).toList();
-
-/// Sidebar grouping: 4 core pages on top, everything else under "More tools".
-/// Page indices in [_mainMenu] are unchanged so navigation stays wired.
-const _coreMenuIdx = [0, 1, 2, 4]; // Dashboard / Projects / Tasks / Workers
-const _extraMenuIdx = [
-  5,
-  3,
-  6,
-  7
-]; // Files / Attendance / Notifications / Settings
+/// Top-bar titles, aligned with [_pages] (some pages are not navigation
+/// destinations but can still become the visible index).
+const _titles = [
+  'Dashboard',
+  'Projects',
+  'Tasks',
+  'Attendance',
+  'Workers',
+  'Files',
+];
 
 /// One-line explanation shown under each navigation label (new-user guidance).
 String? _navHint(String label) {
@@ -121,6 +112,7 @@ String? _navHint(String label) {
     'Files': 'nav.hint.files',
     'Notifications': 'nav.hint.notifications',
     'Settings': 'nav.hint.settings',
+    'Profile': 'nav.hint.profile',
   };
   final k = keys[label];
   return k == null ? null : AppStrings.t(k);
@@ -266,17 +258,10 @@ class _HomeShellState extends State<HomeShell> {
 
   void _go(int i, {bool fromDrawer = false}) {
     if (fromDrawer) Navigator.pop(context);
-    if (i == 6) {
-      // Notifications has its own TabBar AppBar -> open as full screen page
-      // instead of nesting inside this shell (avoids double app bar).
-      Navigator.push(context,
-          MaterialPageRoute(builder: (_) => const NotificationsPage()));
-      return;
-    }
-    if (i == 7) {
-      // Settings carries its own scaffold, so it opens full screen.
+    if (i < 0) {
+      // Profile carries its own scaffold, so it opens full screen.
       Navigator.push(
-          context, MaterialPageRoute(builder: (_) => const SettingsPage()));
+          context, MaterialPageRoute(builder: (_) => const ProfilePage()));
       return;
     }
     setState(() => idx = i);
@@ -392,130 +377,14 @@ class _NarrowLayout extends StatelessWidget {
     required this.onProjectChanged,
   });
 
-  /// Bottom nav index â†’ page index for the 4 core tabs.
-  /// Index 4 is the "More" sheet and never maps to a page.
-  static const _bottomPages = [0, 1, 2, 4];
+  /// Bottom nav slot -> page index in [_pages]. `-1` means Profile, which is
+  /// opened as a pushed full-screen page rather than an IndexedStack slot.
+  static const _bottomPages = [0, 1, 3, -1];
 
-  int _pageToBottomIdx(int pageIdx) {
-    if (pageIdx <= 2) return pageIdx; // Dashboard(0) / Projects(1) / Tasks(2)
-    if (pageIdx == 4) return 3; // Workers â†’ bottom nav index 3
-    // Files(5) / Attendance(3) are opened from "More", so that tab stays lit.
-    return 4;
-  }
+  /// Which bar slot stays lit for the visible page (-1 = none, e.g. Tasks or
+  /// Files, which are reached from inside Dashboard / Project detail).
+  int _pageToBottomIdx(int pageIdx) => _bottomPages.indexOf(pageIdx);
 
-  /// "More" sheet â€” groups every secondary entry so the bottom bar stays at 5.
-  void _openMoreSheet(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.transparent,
-      builder: (sheetCtx) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.80,
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.bgCard,
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const SizedBox(height: 10),
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                      color: AppColors.border, borderRadius: AppRadius.rPill),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(AppStrings.t('nav.moreTitle'),
-                                style: GoogleFonts.inter(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary)),
-                            const SizedBox(height: 2),
-                            Text(AppStrings.t('nav.moreSub'),
-                                style: GoogleFonts.inter(
-                                    fontSize: 12, color: AppColors.textMuted)),
-                          ]),
-                    ),
-                  ]),
-                ),
-                _MoreTile(
-                  icon: Icons.folder_outlined,
-                  label: _navT('Files'),
-                  hint: AppStrings.t('nav.hint.files'),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    onNav(5);
-                  },
-                ),
-                _MoreTile(
-                  icon: Icons.calendar_month_rounded,
-                  label: _navT('Attendance'),
-                  hint: AppStrings.t('nav.hint.attendance'),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    onNav(3);
-                  },
-                ),
-                _MoreTile(
-                  icon: Icons.notifications_outlined,
-                  label: _navT('Notifications'),
-                  hint: AppStrings.t('nav.hint.notifications'),
-                  showBadge: true,
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const NotificationsPage()));
-                  },
-                ),
-                _MoreTile(
-                  icon: Icons.person_outline_rounded,
-                  label: _navT('Profile'),
-                  hint: AppStrings.t('nav.hint.profile'),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => const ProfilePage()));
-                  },
-                ),
-                _MoreTile(
-                  icon: Icons.settings_outlined,
-                  label: AppSettings.t('Settings', '设置', 'Tetapan'),
-                  hint: AppSettings.t(
-                    'Language, theme, alerts and logout.',
-                    '语言、主题、通知与退出登录。',
-                    'Bahasa, tema, makluman dan log keluar.',
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const SettingsPage()));
-                  },
-                ),
-                const SizedBox(height: 8),
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -622,16 +491,14 @@ class _NarrowLayout extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 62),
               child: Row(
-                children: List.generate(_bottomNavItems.length, (i) {
-                  final item = _bottomNavItems[i];
+                children: List.generate(_navItems.length, (i) {
+                  final item = _navItems[i];
                   final isSelected = _pageToBottomIdx(idx) == i;
                   return Expanded(
                     child: _BottomNavBtn(
                       item: item,
                       selected: isSelected,
-                      onTap: () => i == _bottomPages.length
-                          ? _openMoreSheet(context)
-                          : onNav(_bottomPages[i]),
+                      onTap: () => onNav(_bottomPages[i]),
                     ),
                   );
                 }),
@@ -795,21 +662,15 @@ class _SidebarContent extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
                 _sectionLabel(AppStrings.t('nav.groupMain')),
-                ..._coreMenuIdx.map((i) => _NavTile(
-                      item: _mainMenu[i],
-                      selected: i == idx,
-                      hint: _navHint(_mainMenu[i].label),
-                      onTap: () => onNav(i),
-                    )),
-                _sectionLabel(AppStrings.t('nav.groupMore')),
-                ..._extraMenuIdx.map((i) => _NavTile(
-                      item: _mainMenu[i],
-                      selected: i == idx,
-                      hint: _navHint(_mainMenu[i].label),
-                      onTap: () => onNav(i),
-                      showNotificationBadge:
-                          _mainMenu[i].label == 'Notifications',
-                    )),
+                ...List.generate(_navItems.length, (i) {
+                  final dest = _navPages[i];
+                  return _NavTile(
+                    item: _navItems[i],
+                    selected: dest == idx,
+                    hint: _navHint(_navItems[i].label),
+                    onTap: () => onNav(dest),
+                  );
+                }),
               ],
             ),
           ),
@@ -864,7 +725,6 @@ class _NavTile extends StatelessWidget {
   final _NavItem item;
   final bool selected;
   final VoidCallback onTap;
-  final bool showNotificationBadge;
 
   /// Optional one-line explanation for first-time users.
   final String? hint;
@@ -873,7 +733,6 @@ class _NavTile extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.onTap,
-    this.showNotificationBadge = false,
     this.hint,
   });
 
@@ -925,14 +784,6 @@ class _NavTile extends StatelessWidget {
                                     fontSize: 11)),
                         ]),
                   ),
-                  if (showNotificationBadge)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      margin: const EdgeInsets.only(left: 4),
-                      decoration: BoxDecoration(
-                          color: AppColors.red, shape: BoxShape.circle),
-                    ),
                 ]),
               ),
             ),
@@ -1109,82 +960,5 @@ class _ProjectChip extends StatelessWidget {
         ]),
       ),
     );
-  }
-}
-
-// ──────────────── "More" sheet row ────────────────
-class _MoreTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String hint;
-  final VoidCallback onTap;
-  final bool showBadge;
-
-  const _MoreTile({
-    required this.icon,
-    required this.label,
-    required this.hint,
-    required this.onTap,
-    this.showBadge = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return semanticTapTarget(
-        label: '$label. $hint',
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-          child: Material(
-            color: AppColors.transparent,
-            borderRadius: AppRadius.rSm,
-            child: InkWell(
-              borderRadius: AppRadius.rSm,
-              onTap: onTap,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                child: Row(children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: AppColors.accentLight,
-                      borderRadius: AppRadius.rSm,
-                    ),
-                    child: Icon(icon, size: 19, color: AppColors.accent),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(label,
-                              style: GoogleFonts.inter(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary)),
-                          const SizedBox(height: 2),
-                          Text(hint,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                  fontSize: 11.5, color: AppColors.textMuted)),
-                        ]),
-                  ),
-                  if (showBadge)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      margin: const EdgeInsets.only(right: 6),
-                      decoration: BoxDecoration(
-                          color: AppColors.red, shape: BoxShape.circle),
-                    ),
-                  Icon(Icons.chevron_right_rounded,
-                      size: 18, color: AppColors.textMuted),
-                ]),
-              ),
-            ),
-          ),
-        ));
   }
 }

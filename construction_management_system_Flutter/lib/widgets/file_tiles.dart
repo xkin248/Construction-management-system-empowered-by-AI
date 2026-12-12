@@ -15,8 +15,10 @@ IconData fileTypeIcon(FileItem file) {
   switch (file.fileCategory) {
     case 'drawings':
       return Icons.architecture_rounded;
-    case 'reports':
-      return Icons.assessment_rounded;
+    case 'delivery_order':
+      return Icons.local_shipping_rounded;
+    case 'request_for_inspection':
+      return Icons.fact_check_rounded;
     default:
       return Icons.description_rounded;
   }
@@ -28,8 +30,10 @@ Color fileTypeColor(FileItem file) {
   switch (file.fileCategory) {
     case 'drawings':
       return AppColors.blue;
-    case 'reports':
+    case 'delivery_order':
       return AppColors.green;
+    case 'request_for_inspection':
+      return AppColors.yellow;
     default:
       return AppColors.accent;
   }
@@ -39,10 +43,12 @@ Color fileCategoryBg(String cat) {
   switch (cat) {
     case 'drawings':
       return AppColors.blueLight;
-    case 'photos':
+    case 'daily_site_photo':
       return AppColors.purpleLight;
-    case 'reports':
+    case 'delivery_order':
       return AppColors.greenLight;
+    case 'request_for_inspection':
+      return AppColors.yellowLight;
     default:
       return AppColors.accentLight;
   }

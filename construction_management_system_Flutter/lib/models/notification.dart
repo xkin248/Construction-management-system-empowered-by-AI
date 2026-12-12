@@ -54,9 +54,6 @@ class NotificationSettings {
   bool notifAttendance;
   bool notifTaskOverdue;
   bool notifTaskAssigned;
-  bool notifIssue;
-  bool notifSafety;
-  bool notifDailyReport;
   bool notifEmail;
   bool notifPush;
 
@@ -65,9 +62,6 @@ class NotificationSettings {
     this.notifAttendance = true,
     this.notifTaskOverdue = true,
     this.notifTaskAssigned = true,
-    this.notifIssue = true,
-    this.notifSafety = true,
-    this.notifDailyReport = true,
     this.notifEmail = false,
     this.notifPush = true,
   });
@@ -78,9 +72,6 @@ class NotificationSettings {
         notifAttendance: json['notif_attendance'] == true,
         notifTaskOverdue: json['notif_task_overdue'] == true,
         notifTaskAssigned: json['notif_task_assigned'] == true,
-        notifIssue: json['notif_issue'] == true,
-        notifSafety: json['notif_safety'] == true,
-        notifDailyReport: json['notif_daily_report'] == true,
         notifEmail: json['notif_email'] == true,
         notifPush: json['notif_push'] == true,
       );
@@ -89,9 +80,6 @@ class NotificationSettings {
         'notif_attendance': notifAttendance,
         'notif_task_overdue': notifTaskOverdue,
         'notif_task_assigned': notifTaskAssigned,
-        'notif_issue': notifIssue,
-        'notif_safety': notifSafety,
-        'notif_daily_report': notifDailyReport,
         'notif_email': notifEmail,
         'notif_push': notifPush,
       };
