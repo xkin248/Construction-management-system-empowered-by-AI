@@ -22,19 +22,24 @@ jobs:
         uses: actions/checkout@v4
 
       # ── Java Setup ────────────────────────────────────────────
-      - name: ☕ Set up Java 17
+      # AGP 9.3.1 / Gradle 9.5 lint crashes on JDK 17 (JavaDocParser NoSuchMethodError),
+      # so CI must match the local toolchain (Temurin 21).
+      - name: ☕ Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      # ── Install Android API 35 ────────────────────────────────
-      # ubuntu-latest already ships with Android SDK; we just need platform 35
-      - name: Install Android API 35
+      # ── Install Android SDK platforms ─────────────────────────
+      # ubuntu-latest already ships with Android SDK; AGP 9 requires compileSdk 36
+      # (app module via flutter.compileSdkVersion, plugins raised in root build.gradle.kts)
+      - name: Install Android SDK platforms
         run: |
           echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
             "platforms;android-35" \
             "build-tools;35.0.0" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
             --sdk_root=$ANDROID_HOME
 
       # ── Flutter Setup ─────────────────────────────────────────
