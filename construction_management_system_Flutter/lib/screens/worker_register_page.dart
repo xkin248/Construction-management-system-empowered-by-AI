@@ -196,21 +196,11 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: AppColors.darkBg,
+        backgroundColor: AppColors.bgMain,
         body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.authBgTop,
-                AppColors.authBgMid,
-                AppColors.authBgBottom
-              ],
-            ),
-          ),
+          decoration: BoxDecoration(color: AppColors.bgMain),
           child: SafeArea(
             child: Stack(
               children: [
@@ -258,23 +248,23 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                     style: GoogleFonts.inter(
                                         fontSize: 24,
                                         fontWeight: FontWeight.w800,
-                                        color: AppColors.onAccent)),
+                                        color: AppColors.navy)),
                                 const SizedBox(height: 4),
                                 Text(AppStrings.t('worker.register.subtitle'),
                                     textAlign: TextAlign.center,
                                     style: GoogleFonts.inter(
                                         fontSize: 13,
-                                        color: AppColors.darkTextMuted)),
+                                        color: AppColors.textMuted)),
                                 const SizedBox(height: 24),
 
                                 // ── Card ──
                                 Container(
                                   padding: EdgeInsets.all(cardPad),
                                   decoration: BoxDecoration(
-                                    color: AppColors.darkSurface,
+                                    color: AppColors.bgCard,
                                     borderRadius: AppRadius.rMd,
                                     border:
-                                        Border.all(color: AppColors.darkBorder),
+                                        Border.all(color: AppColors.border),
                                     boxShadow: [
                                       BoxShadow(
                                         color: AppColors.scrim,
@@ -673,7 +663,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                     text: TextSpan(
                                       style: GoogleFonts.inter(
                                           fontSize: 14,
-                                          color: AppColors.darkTextMuted),
+                                          color: AppColors.textMuted),
                                       children: [
                                         TextSpan(
                                             text: AppStrings.t(
@@ -694,7 +684,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                     textAlign: TextAlign.center,
                                     style: GoogleFonts.inter(
                                         fontSize: 12,
-                                        color: AppColors.darkTextMuted)),
+                                        color: AppColors.textMuted)),
                                 const SizedBox(height: 8),
                               ],
                             ),
@@ -731,7 +721,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
       inputFormatters: inputFormatters,
       textInputAction: textInputAction,
       onSubmitted: onSubmitted,
-      style: GoogleFonts.inter(fontSize: 14, color: AppColors.onAccent),
+      style: GoogleFonts.inter(fontSize: 14, color: AppColors.textPrimary),
       decoration: _inputDecoration(hint),
     );
   }
@@ -754,13 +744,13 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
       onSubmitted: nextFocus != null
           ? (_) => FocusScope.of(context).requestFocus(nextFocus)
           : null,
-      style: GoogleFonts.inter(fontSize: 14, color: AppColors.onAccent),
+      style: GoogleFonts.inter(fontSize: 14, color: AppColors.textPrimary),
       decoration: _inputDecoration(hint).copyWith(
         suffixIcon: IconButton(
           icon: Icon(
             obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
             size: 18,
-            color: AppColors.darkTextMuted,
+            color: AppColors.textMuted,
           ),
           tooltip: obscure
               ? AppStrings.t('login.showPassword')
@@ -779,7 +769,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
         DropdownButtonFormField<String>(
           initialValue: _selectedSkill,
           isExpanded: true,
-          dropdownColor: AppColors.darkSurface,
+          dropdownColor: AppColors.bgCard,
           decoration: _inputDecoration(AppSettings.t(
             'Select your skill level',
             '请选择技能等级',
@@ -787,16 +777,16 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
           )),
           style: GoogleFonts.inter(
               fontSize: 14,
-              color: AppColors.onAccent,
+              color: AppColors.textPrimary,
               fontWeight: FontWeight.w600),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              color: AppColors.darkTextMuted),
+          icon: Icon(Icons.keyboard_arrow_down_rounded,
+              color: AppColors.textMuted),
           items: _skillOptions
               .map((l) => DropdownMenuItem(
                     value: l.value,
                     child: Text(l.label,
                         style: GoogleFonts.inter(
-                            fontSize: 14, color: AppColors.onAccent)),
+                            fontSize: 14, color: AppColors.textPrimary)),
                   ))
               .toList(),
           onChanged: (v) => setState(() => _selectedSkill = v),
@@ -806,7 +796,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
           Text(
             TradeLevels.hint(_selectedSkill!),
             style:
-                GoogleFonts.inter(fontSize: 12, color: AppColors.darkTextMuted),
+                GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ],
@@ -827,15 +817,15 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                     selected: _specialties.contains(value),
                     onSelected: (selected) =>
                         setState(() => Specialties.toggle(_specialties, value, selected)),
-                    backgroundColor: AppColors.darkSurface,
+                    backgroundColor: AppColors.bgCard,
                     selectedColor: AppColors.green.withValues(alpha: 0.22),
                     checkmarkColor: AppColors.green,
                     labelStyle: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.onAccent,
+                      color: AppColors.textPrimary,
                     ),
-                    side: const BorderSide(color: AppColors.darkBorder),
+                    side: BorderSide(color: AppColors.border),
                   ))
               .toList(),
         ),
@@ -846,7 +836,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
             '可选：可多选你能从事的工种，也可选择“无”。',
             'Pilihan: pilih semua kemahiran anda, atau Tiada.',
           ),
-          style: GoogleFonts.inter(fontSize: 12, color: AppColors.darkTextMuted),
+          style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
         ),
       ],
     );
@@ -856,18 +846,18 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
     return InputDecoration(
       hintText: hint,
       hintStyle:
-          GoogleFonts.inter(fontSize: 15, color: AppColors.darkTextMuted),
+          GoogleFonts.inter(fontSize: 15, color: AppColors.textMuted),
       filled: true,
-      fillColor: AppColors.darkBg,
+      fillColor: AppColors.bgMain,
       // Baseline: worker-facing inputs must stay >= 52px tall, so no isDense
       // here — 18px vertical padding around a 15px hint lands at ~54px.
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
       border: OutlineInputBorder(
           borderRadius: AppRadius.rMd,
-          borderSide: const BorderSide(color: AppColors.darkBorder)),
+          borderSide: BorderSide(color: AppColors.border)),
       enabledBorder: OutlineInputBorder(
           borderRadius: AppRadius.rMd,
-          borderSide: const BorderSide(color: AppColors.darkBorder)),
+          borderSide: BorderSide(color: AppColors.border)),
       focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.rMd,
           borderSide: BorderSide(color: AppColors.green, width: 1.5)),
@@ -879,5 +869,5 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
           fontSize: 12.5,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.2,
-          color: AppColors.darkTextMuted));
+          color: AppColors.textMuted));
 }
