@@ -1,15 +1,18 @@
 import asyncio
+import logging
 from typing import Optional, List
 from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.models import Notification, NotificationSetting, Supervisor, WorkerNotificationSetting
 
+logger = logging.getLogger(__name__)
+
 
 def _push_websocket(supervisor_id: int, notification: Notification) -> None:
     """Best-effort delivery to a supervisor that currently has the
     ``/ws/notifications`` socket open. The in-app row is already committed at
-    this point, so any failure here must stay silent."""
+    this point, so a failure here must never propagate - it is only logged."""
     try:
         from app.routers import notifications as notif_router
 
@@ -27,8 +30,11 @@ def _push_websocket(supervisor_id: int, notification: Notification) -> None:
         asyncio.run_coroutine_threadsafe(
             notif_router.notify_user(supervisor_id, payload), loop
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "WebSocket push failed for supervisor %s (notification %s): %s",
+            supervisor_id, getattr(notification, "notification_id", "?"), exc,
+        )
 
 
 def get_or_create_worker_settings(db: Session, worker_id: int) -> WorkerNotificationSetting:

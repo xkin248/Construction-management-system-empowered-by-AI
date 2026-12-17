@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
@@ -501,7 +501,13 @@ def list_tasks(
 
 @router.get("/tasks")
 def list_supervisor_tasks(
+    response: Response,
     project_id: Optional[int] = Query(default=None),
+    limit: Optional[int] = Query(
+        default=None, ge=1, le=500,
+        description="Page size. Omit to keep returning every matching task.",
+    ),
+    offset: int = Query(default=0, ge=0, description="Rows to skip before paging."),
     user: CurrentUser = Depends(require_site_supervisor),
     db: Session = Depends(get_db),
 ):
@@ -515,7 +521,16 @@ def list_supervisor_tasks(
     if project_id is not None:
         project_for_user(db, user, project_id, supervisor_only=True)
         query = query.filter(Task.project_id == project_id)
-    tasks = query.order_by(Task.task_id.desc()).all()
+    # Counting the filtered query (before limit/offset) lets the client show a
+    # cursor or "N tasks" without a second round trip; the body stays a plain list
+    # so existing callers are unaffected.
+    response.headers["X-Total-Count"] = str(query.order_by(None).count())
+    query = query.order_by(Task.task_id.desc())
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    tasks = query.all()
     return [_serialize_task(task) for task in tasks]
 
 

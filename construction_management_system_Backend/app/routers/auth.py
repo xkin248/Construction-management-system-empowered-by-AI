@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from jose import jwt
@@ -24,6 +24,7 @@ from app.schemas import (
     CurrentUser, OtpRequest, OtpRequestOut, PasswordReset,
 )
 from app.supabase_auth import send_supabase_email_otp, verify_supabase_email_otp
+from app import rate_limit
 
 router = APIRouter(prefix="/auth", tags=["🔐 Auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -206,9 +207,21 @@ async def get_current_user_ws(token: str, db: Session):
     response_model=OtpRequestOut,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def request_registration_otp(d: OtpRequest, db: Session = Depends(get_db)):
+def request_registration_otp(
+    d: OtpRequest, request: Request, db: Session = Depends(get_db)
+):
     """Send a code needed to complete public worker registration."""
     email = _normalise_email(str(d.email))
+    # Every call makes Supabase send an email, so the address and the caller's
+    # address are both capped before anything is sent.
+    rate_limit.check(
+        rate_limit.otp_request_ip, rate_limit.client_ip(request),
+        detail="Too many verification codes requested. Please try again later.",
+    )
+    rate_limit.enforce(
+        rate_limit.otp_request_email, email,
+        detail="Too many verification codes requested for this email. Please try again later.",
+    )
     if db.query(Worker).filter(Worker.email == email).first() or db.query(Supervisor).filter(
         Supervisor.email == email
     ).first():
@@ -225,13 +238,25 @@ def request_registration_otp(d: OtpRequest, db: Session = Depends(get_db)):
     response_model=OtpRequestOut,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def request_password_reset_otp(d: OtpRequest, db: Session = Depends(get_db)):
+def request_password_reset_otp(
+    d: OtpRequest, request: Request, db: Session = Depends(get_db)
+):
     """Send a reset code when the email belongs to an active account.
 
     The response intentionally remains the same when it does not, so this
     public endpoint cannot be used to enumerate accounts.
     """
     email = _normalise_email(str(d.email))
+    # Throttled like the registration OTP: the response never reveals whether the
+    # account exists, so the rate limit is applied before that check.
+    rate_limit.check(
+        rate_limit.password_reset_ip, rate_limit.client_ip(request),
+        detail="Too many reset codes requested. Please try again later.",
+    )
+    rate_limit.enforce(
+        rate_limit.otp_request_email, email,
+        detail="Too many reset codes requested for this email. Please try again later.",
+    )
     account = db.query(Worker).filter(Worker.email == email).first() or db.query(
         Supervisor
     ).filter(Supervisor.email == email).first()
@@ -246,9 +271,19 @@ def request_password_reset_otp(d: OtpRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/password/reset")
-def reset_password(d: PasswordReset, db: Session = Depends(get_db)):
+def reset_password(d: PasswordReset, request: Request, db: Session = Depends(get_db)):
     """Set a new password only after a valid, single-use reset OTP."""
     email = _normalise_email(str(d.email))
+    # A six-digit code must not be brute-forceable: attempts are capped per caller
+    # and per email before the code is handed to Supabase for verification.
+    rate_limit.check(
+        rate_limit.password_reset_ip, rate_limit.client_ip(request),
+        detail="Too many password reset attempts. Please try again later.",
+    )
+    rate_limit.enforce(
+        rate_limit.password_reset_verify_email, email,
+        detail="Too many verification attempts for this email. Please try again later.",
+    )
     account = db.query(Worker).filter(Worker.email == email).first() or db.query(
         Supervisor
     ).filter(Supervisor.email == email).first()
@@ -271,6 +306,7 @@ def reset_password(d: PasswordReset, db: Session = Depends(get_db)):
 @router.post("/register/worker", response_model=WorkerAuthOut)
 def register_worker(
     d: WorkerAuthCreate,
+    request: Request,
     user: Optional[CurrentUser] = Depends(optional_current_user),
     db: Session = Depends(get_db),
 ):
@@ -294,6 +330,12 @@ def register_worker(
         supervisor_creating_account = bool(user and user.role == "site_supervisor")
         invited_project = None
         if not supervisor_creating_account:
+            # Public registration creates an account with no invitation from a
+            # signed-in user, so it is the only branch that needs throttling.
+            rate_limit.enforce(
+                rate_limit.registration_ip, rate_limit.client_ip(request),
+                detail="Too many registration attempts. Please try again later.",
+            )
             if d.project_id is not None:
                 raise HTTPException(400, "Public registration must use a project invitation code")
             invite_code = _normalise_invite_code(d.invite_code or "")
@@ -364,11 +406,23 @@ def reg(d: SupervisorCreate, db=Depends(get_db)):
 
 # ────────────────── Unified Login (Worker + Site Supervisor) ──────────────────
 @router.post("/login")
-def login(f: OAuth2PasswordRequestForm=Depends(), db=Depends(get_db)):
+def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(get_db)):
     """Login endpoint — ONLY allows 'worker' and 'site_supervisor' roles.
     Other roles are rejected. The system auto-detects the account type."""
     try:
         e = f.username.strip().lower()
+        ip = rate_limit.client_ip(request)
+
+        # Once either window is exhausted the request is rejected before any
+        # password work happens, so a guessing loop stays cheap and bounded.
+        rate_limit.check(
+            rate_limit.login_failure_ip, ip,
+            detail="Too many failed sign-in attempts. Please wait and try again.",
+        )
+        rate_limit.check(
+            rate_limit.login_failure_email, e,
+            detail="Too many failed sign-in attempts for this account. Please wait and try again.",
+        )
 
         sup = db.query(Supervisor).filter(Supervisor.email == e).first()
         wrk = db.query(Worker).filter(Worker.email == e).first()
@@ -384,7 +438,13 @@ def login(f: OAuth2PasswordRequestForm=Depends(), db=Depends(get_db)):
             user_type = "worker"
 
         if not user_obj:
+            # Only failures count towards the limit, so a successful sign-in does
+            # not consume the budget of the account or the network it came from.
+            rate_limit.record(rate_limit.login_failure_ip, ip)
+            rate_limit.record(rate_limit.login_failure_email, e)
             raise HTTPException(401, "Incorrect email or password")
+
+        rate_limit.login_failure_email.clear(e)
 
         role = (user_obj.role or ("site_supervisor" if user_type == "supervisor" else "worker")).strip().lower()
 

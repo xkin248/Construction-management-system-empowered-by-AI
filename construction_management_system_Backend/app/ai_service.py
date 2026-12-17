@@ -904,7 +904,10 @@ def get_gemini_model():
         return None
     try:
         return genai.GenerativeModel(_ACTIVE_MODEL or GEMINI_MODEL)
-    except Exception:
+    except Exception as exc:
+        # Falls back to the rule engine; the reason is logged so a broken SDK or
+        # model name does not look like "the AI just answered poorly".
+        logger.warning("Gemini model could not be constructed: %s", exc)
         return None
 
 
@@ -1648,8 +1651,10 @@ def _worker_metrics(db, worker: Worker) -> Dict[str, Any]:
     for a in att:
         try:
             present_days.add(a.check_in_time.date())
-        except Exception:
-            pass
+        except Exception as exc:
+            # A row with an unusable check-in timestamp is skipped rather than
+            # failing the whole prediction; recorded at debug level.
+            logger.debug("Skipping attendance row with bad timestamp: %s", exc)
 
     tasks = db.query(Task).filter(Task.assigned_worker_id == worker.worker_id).all()
     active_tasks = [t for t in tasks if not is_terminal_task_status(t.status)]
@@ -1785,8 +1790,9 @@ def recommend_workers_for_task(
                        "assignable": base_for_trades.get("assignable", True)}
                 _copy_decision_meta(out, base_for_trades)
                 return out
-        except Exception:
-            pass
+        except Exception as exc:
+            # Any problem in the semantic path degrades to the rule engine below.
+            logger.warning("Semantic worker matching failed, using rules: %s", exc)
 
     base = analyze_task(
         db, task_info, project_id,
@@ -2327,8 +2333,10 @@ Output format (strict JSON):
                 if predicted_date_str:
                     try:
                         ai_predicted_date = date.fromisoformat(str(predicted_date_str))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # The model returned a non-ISO date; keep the rule-based
+                        # date instead of failing the whole forecast.
+                        logger.debug("Ignoring unparsable predicted date %r: %s", predicted_date_str, exc)
                 if parsed.get("risk_factors"):
                     ai_risk_factors = [str(r) for r in parsed["risk_factors"]]
                 if parsed.get("recommendations"):

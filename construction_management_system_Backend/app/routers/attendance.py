@@ -4,6 +4,9 @@ from sqlalchemy.orm import Session
 from datetime import datetime, date, time, timezone, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
+import logging
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.models import AttendanceLog, Worker, Project, Settings
@@ -495,8 +498,13 @@ def worker_self_check_out(
                 kind="out",
                 taken_at=datetime.utcnow(),
             )
-        except PhotoError:
-            pass
+        except PhotoError as exc:
+            # Optional evidence: the check-out still succeeds, but the dropped
+            # photo is logged so a "missing check-out photo" report is traceable.
+            logger.warning(
+                "Worker check-out photo rejected (worker %s, attendance %s): %s",
+                user.id, attendance.attendance_id, exc,
+            )
     attendance.status = "checked_out"
 
     if d.device_info:
@@ -761,8 +769,11 @@ def supervisor_self_check_out(
                 kind="out",
                 taken_at=datetime.utcnow(),
             )
-        except PhotoError:
-            pass
+        except PhotoError as exc:
+            logger.warning(
+                "Supervisor check-out photo rejected (supervisor %s, attendance %s): %s",
+                user.id, attendance.attendance_id, exc,
+            )
     attendance.status = "checked_out"
 
     if d.device_info:

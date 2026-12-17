@@ -1,9 +1,12 @@
+import logging
 import os
 import uuid
 from datetime import datetime
 from typing import Optional, Tuple
 from PIL import Image
 from fastapi import UploadFile, HTTPException
+
+logger = logging.getLogger(__name__)
 
 # Configuration
 UPLOAD_DIR = "uploads"
@@ -84,7 +87,10 @@ def create_thumbnail(file_path: str, stored_name: str, mime_type: str) -> Option
             img.save(thumb_path, "JPEG", quality=85)
 
         return thumb_path
-    except Exception:
+    except Exception as exc:
+        # A missing thumbnail degrades the preview, it must not fail the upload.
+        # Logged so "the grid shows no preview" has a cause in the server log.
+        logger.warning("Thumbnail generation failed for %s: %s", stored_name, exc)
         return None
 
 

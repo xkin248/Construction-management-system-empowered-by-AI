@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
@@ -134,8 +134,14 @@ async def upload_file(
 
 @router.get("/files", response_model=List[FileOut])
 def list_files(
+    response: Response,
     project_id: Optional[int] = None,
     file_category: Optional[str] = None,
+    limit: Optional[int] = Query(
+        default=None, ge=1, le=500,
+        description="Page size. Omit to keep returning every matching file.",
+    ),
+    offset: int = Query(default=0, ge=0, description="Rows to skip before paging."),
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_site_supervisor)
 ):
@@ -160,7 +166,16 @@ def list_files(
         if wanted:
             query = query.filter(DBFile.file_category == wanted)
 
-    return query.order_by(DBFile.created_at.desc()).all()
+    # The total is exposed as a header instead of changing the response body, so
+    # the current clients keep working while a caller that pages can size itself.
+    response.headers["X-Total-Count"] = str(query.order_by(None).count())
+
+    query = query.order_by(DBFile.created_at.desc())
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    return query.all()
 
 
 @router.get("/files/{file_id}/download")

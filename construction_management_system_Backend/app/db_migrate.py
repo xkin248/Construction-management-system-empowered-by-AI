@@ -617,3 +617,59 @@ def ensure_file_categories(engine) -> list:
     if unknown:
         applied.append("UNMAPPED (left untouched): " + ", ".join(unknown))
     return applied
+
+
+# ────────────────── Performance indexes ──────────────────
+# Composite indexes behind the list endpoints that filter on an ownership/scope
+# column and then sort by time. ``create_all`` only creates indexes for tables it
+# creates itself, so a pre-existing database never receives a new one; these are
+# added explicitly. Every entry is (table, index name, columns) and is skipped
+# when the table or a column is missing, so the helper is safe on an old schema.
+_PERFORMANCE_INDEXES = (
+    ("tasks", "ix_tasks_project_status", ("project_id", "status")),
+    ("tasks", "ix_tasks_worker_status", ("assigned_worker_id", "status")),
+    ("tasks", "ix_tasks_project_due_date", ("project_id", "due_date")),
+    ("task_workers", "ix_task_workers_worker", ("worker_id",)),
+    ("task_progress_logs", "ix_task_progress_logs_task_log", ("task_id", "log_id")),
+    ("attendance_logs", "ix_attendance_logs_project_check_in", ("project_id", "check_in_time")),
+    ("attendance_logs", "ix_attendance_logs_worker_check_in", ("worker_id", "check_in_time")),
+    ("files", "ix_files_project_category", ("project_id", "file_category")),
+    ("files", "ix_files_project_created", ("project_id", "created_at")),
+    ("notifications", "ix_notifications_supervisor_created", ("supervisor_id", "created_at")),
+    ("notifications", "ix_notifications_supervisor_unread", ("supervisor_id", "is_read")),
+    ("worker_notifications", "ix_worker_notifications_worker_created", ("worker_id", "created_at")),
+    ("worker_notifications", "ix_worker_notifications_worker_unread", ("worker_id", "is_read")),
+    ("common_task_instances", "ix_common_task_project_date_kind", ("project_id", "work_date", "task_kind")),
+)
+
+
+def ensure_performance_indexes(engine) -> list:
+    """Create the missing read-path indexes; returns the names that were added.
+
+    Only indexes are touched - no column, row or constraint is modified - and the
+    statement uses ``CREATE INDEX IF NOT EXISTS`` (supported by SQLite and
+    PostgreSQL) so a repeated or concurrent startup cannot fail.
+    """
+    created = []
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    cache = {}
+    for table, name, columns in _PERFORMANCE_INDEXES:
+        if table not in tables:
+            continue
+        if table not in cache:
+            cache[table] = {
+                column["name"] for column in inspector.get_columns(table)
+            }
+        if not set(columns).issubset(cache[table]):
+            # An older schema without the column: leave it to the column helpers.
+            continue
+        if name in {index.get("name") for index in inspector.get_indexes(table)}:
+            continue
+        column_sql = ", ".join(columns)
+        with engine.begin() as conn:
+            conn.execute(
+                text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({column_sql})")
+            )
+        created.append(name)
+    return created

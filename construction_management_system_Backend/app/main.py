@@ -2,14 +2,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from contextlib import asynccontextmanager
+from sqlalchemy import text
 import logging
 import os
+import time
 
 from app.database import (
     engine, Base, SessionLocal, settings, validate_production_settings,
 )
 from app import models
 from app import storage_service
+from app.http_layer import install_http_layer
 from app.db_migrate import (
     ensure_settings_columns, ensure_fcm_columns, ensure_attendance_columns,
     ensure_task_timestamp_columns, ensure_task_progress_columns,
@@ -17,9 +21,19 @@ from app.db_migrate import (
     ensure_task_progress_log_audit_columns, ensure_common_task_tables,
     ensure_specialty_columns, ensure_project_invite_columns,
     ensure_inspection_schema, ensure_file_categories,
+    ensure_performance_indexes,
 )
 
 logger = logging.getLogger("buildsmart.startup")
+
+# Single source of truth for the version reported by ``/``, ``/health`` and the
+# generated OpenAPI document (they used to disagree with each other).
+API_VERSION = os.getenv("APP_VERSION", "1.28.0")
+API_DESCRIPTION = (
+    "BuildSmart — construction site management API (attendance, tasks, "
+    "inspection, files, reporting). Every data route requires a Supabase-issued "
+    "credential or a JWT obtained from /api/auth/login."
+)
 
 # Do this before the service accepts requests. A Render deployment without a
 # real JWT signing key or an explicit Web origin must fail closed, not quietly
@@ -69,6 +83,11 @@ def _bootstrap_database() -> None:
         ensure_inspection_schema(engine)
         # Files: fold the legacy file_category values into the four folders.
         ensure_file_categories(engine)
+        # Read-path composite indexes for the list endpoints (create-only, no
+        # row or column is touched). Logged so a slow boot is explicable.
+        added_indexes = ensure_performance_indexes(engine)
+        if added_indexes:
+            logger.info("Created %d performance index(es): %s", len(added_indexes), ", ".join(added_indexes))
         # Ensure the single-row settings table exists with default values on startup.
         with SessionLocal() as db:
             if db.query(models.Settings).count() == 0:
@@ -102,15 +121,7 @@ except Exception as _exc:  # never block boot on the model check
         f"{type(_exc).__name__}: {_exc}".splitlines()[0],
     )
 
-app = FastAPI(title="Construction Management System API", version="1.0.0")
-app.add_middleware(
-    CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
-    allow_methods=["*"], allow_headers=["*"],
-)
-
-
-@app.on_event("startup")
-def _start_background_sweeper():
+def _start_background_sweeper() -> None:
     """Kick off the time-driven notification sweep (task overdue).
     Disable with ENABLE_NOTIFY_SCHEDULER=0."""
     try:
@@ -124,29 +135,69 @@ def _start_background_sweeper():
         )
 
 
-@app.on_event("shutdown")
-def _stop_background_sweeper():
+def _stop_background_sweeper() -> None:
     try:
         from app.scheduler import stop_scheduler
 
         stop_scheduler()
     except Exception:
-        pass
+        logger.exception("notification scheduler failed to stop cleanly")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Own the startup/shutdown work (replaces the deprecated ``on_event`` hooks).
+
+    The database bootstrap deliberately stays at import time: it must run before
+    uvicorn binds the port so an unreachable database is reported on /health
+    instead of failing the platform's port scan.
+    """
+    _start_background_sweeper()
+    try:
+        yield
+    finally:
+        _stop_background_sweeper()
+
+
+app = FastAPI(
+    title="BuildSmart Construction Management API",
+    description=API_DESCRIPTION,
+    version=API_VERSION,
+    lifespan=lifespan,
+)
+# Security headers + request id + timing/error handling for every route.
+install_http_layer(app)
+app.add_middleware(
+    CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
+    allow_methods=["*"], allow_headers=["*"],
+)
 
 # ✅ Mount backend static HTML → accessible at /html/index.html
 _STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "static_html")
 os.makedirs(_STATIC, exist_ok=True)
 app.mount("/html", StaticFiles(directory=_STATIC, html=True), name="static_html")
 
-@app.get("/")
+
+def _database_latency_ms() -> float | None:
+    """Round-trip time of a trivial query, so a degrading database is visible."""
+    started = time.perf_counter()
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:
+        return None
+    return round((time.perf_counter() - started) * 1000, 1)
+
+
+@app.get("/", tags=["🏠 System"], summary="Service banner")
 def root():
     return {
         "status": "✅ BuildSmart API is running",
-        "version": "1.0.0",
+        "version": API_VERSION,
         "docs": "/docs",
     }
 
-@app.get("/health")
+@app.get("/health", tags=["🏠 System"], summary="Liveness and readiness probe")
 def health():
     # Expose the semantic-model state: a silently degraded classifier (missing or
     # version-skewed artefact) is otherwise indistinguishable from a healthy API.
@@ -160,9 +211,11 @@ def health():
     storage = storage_service.status()
     payload = {
         "status": "ok",
+        "version": API_VERSION,
         "revision": BUILD_REVISION,
         "database": "ok" if DB_READY else "unavailable",
         "database_error": DB_BOOTSTRAP_ERROR or None,
+        "database_latency_ms": _database_latency_ms() if DB_READY else None,
         "models": models,
         "models_ok": bool(models.get("all_loaded"))
         and not models.get("version_mismatch"),

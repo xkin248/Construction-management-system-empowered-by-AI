@@ -77,5 +77,14 @@ Base = declarative_base()
 
 def get_db():
     db = SessionLocal()
-    try: yield db
-    finally: db.close()
+    try:
+        yield db
+    except Exception:
+        # An exception raised inside a request leaves an open transaction on the
+        # session. Returning it to the pool without a rollback would hand that
+        # dirty session (and the locks it holds) to the next request that borrows
+        # the same connection, so the rollback happens before the close.
+        db.rollback()
+        raise
+    finally:
+        db.close()

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
@@ -14,6 +15,8 @@ from app.routers.auth import cu, require_any_authorized, require_site_supervisor
 from app.notification_service import get_or_create_settings, get_or_create_worker_settings
 
 router = APIRouter(tags=["🔔 Notifications"])
+
+logger = logging.getLogger(__name__)
 
 active_connections: Dict[int, List[WebSocket]] = {}
 
@@ -319,8 +322,10 @@ async def websocket_endpoint(
 
 async def notify_user(user_id: int, message: Dict[str, Any]):
     if user_id in active_connections:
-        for websocket in active_connections[user_id]:
+        for websocket in list(active_connections[user_id]):
             try:
                 await websocket.send_json(message)
-            except Exception:
-                pass
+            except Exception as exc:
+                # A socket that cannot be written to is already gone; log at
+                # debug level and let the read loop drop it from the registry.
+                logger.debug("Dropping websocket for user %s: %s", user_id, exc)
