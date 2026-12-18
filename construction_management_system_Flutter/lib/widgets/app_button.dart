@@ -224,6 +224,85 @@ Future<bool> confirmDestructive(
   return ok ?? false;
 }
 
+/// Confirmation step for a *reversible* change (e.g. moving a worker one step
+/// up or down the skill ladder).
+///
+/// Same dialog vocabulary as [confirmDestructive] — the record being touched is
+/// always named — but without the "cannot be undone" warning, because this
+/// action is meant to be undoable by the opposite step.
+Future<bool> confirmAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String? recordName,
+  required String confirmLabel,
+  String? cancelLabel,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.bgCard,
+      shape: RoundedRectangleBorder(borderRadius: AppRadius.rSheet),
+      title: Text(
+        title,
+        style: GoogleFonts.inter(
+            fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (recordName != null && recordName.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.bgMain,
+                borderRadius: AppRadius.rMd,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                recordName,
+                style: GoogleFonts.inter(
+                    fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            message,
+            style: GoogleFonts.inter(
+                fontSize: 13.5, height: 1.4, color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      actions: [
+        Row(children: [
+          Expanded(
+            child: AppButton(
+              label: cancelLabel ?? AppSettings.t('Cancel', '取消', 'Batal'),
+              tone: AppButtonTone.secondary,
+              height: 46,
+              onPressed: () => Navigator.of(ctx).pop(false),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: AppButton(
+              label: confirmLabel,
+              tone: AppButtonTone.primary,
+              height: 46,
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+          ),
+        ]),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
 /// One readable sentence for any failure, never a raw stack trace or a raw
 /// HTTP body. Login failures deliberately do NOT reveal whether the email
 /// exists (spec §4 error states).

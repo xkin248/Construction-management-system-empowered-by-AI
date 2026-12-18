@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -6,6 +7,7 @@ import '../../services/app_settings.dart';
 import '../../services/api_service.dart';
 import '../../theme/app_theme.dart';
 import '../a11y.dart';
+import '../app_button.dart';
 import 'attendance_photo_viewer.dart';
 import 'demo_badge.dart';
 
@@ -28,6 +30,7 @@ class AttendanceLogCard extends StatefulWidget {
     this.showProject = true,
     this.inGrid = false,
     this.detail,
+    this.onSkillLevelChanged,
   });
 
   /// Row from `AttendanceSummary.rows` (worker + `today_status`).
@@ -42,6 +45,11 @@ class AttendanceLogCard extends StatefulWidget {
   /// fetched it. When null the card fetches it itself.
   final Map? detail;
 
+  /// Called with the level returned by the backend after a promote / demote,
+  /// so the parent list can keep its cached `rows` in sync instead of showing
+  /// the old level again on the next rebuild.
+  final void Function(int workerId, String trade)? onSkillLevelChanged;
+
   @override
   State<AttendanceLogCard> createState() => _AttendanceLogCardState();
 }
@@ -50,11 +58,34 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
   Map? _detail;
   bool _loadingDetail = false;
 
+  /// Current stored level of the worker (`general worker` … `foreman`), seeded
+  /// from the row and replaced by the backend answer after every change.
+  String? _trade;
+
+  /// Which step is in flight (`promote` / `demote`), so exactly one of the two
+  /// buttons shows a spinner and neither can be tapped twice.
+  String? _busyDirection;
+
+  bool get _busy => _busyDirection != null;
+
   @override
   void initState() {
     super.initState();
+    _trade = widget.row['trade'] as String?;
     _detail = widget.detail;
     if (_detail == null && _hasLog) _fetchDetail();
+  }
+
+  @override
+  void didUpdateWidget(covariant AttendanceLogCard old) {
+    super.didUpdateWidget(old);
+    // Adopt a level that changed elsewhere (pull-to-refresh, another device),
+    // but never while our own PATCH is still on the wire.
+    if (_busy) return;
+    final incoming = widget.row['trade'] as String?;
+    if (TradeLevels.normalise(incoming) != TradeLevels.normalise(_trade)) {
+      _trade = incoming;
+    }
   }
 
   bool get _hasLog => (widget.row['status'] ?? widget.row['today_status'] ?? 'absent') != 'absent';
@@ -74,6 +105,176 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
       if (!mounted) return;
       setState(() => _loadingDetail = false);
     }
+  }
+
+  String get _levelLabel => TradeLevels.strict(_trade) ?? '—';
+
+  /// Index of the current level on the four-step ladder, `-1` when the stored
+  /// value is not one of the four levels (dirty data) — nothing can be stepped
+  /// from there until it is fixed in the Workers screen.
+  int get _levelIndex {
+    final level = TradeLevels.normalise(_trade);
+    return level == null ? -1 : TradeLevels.values.indexOf(level);
+  }
+
+  /// Promotes are blocked on `foreman` (top), demotes on `general worker`
+  /// (bottom); both are blocked while another step is running or the level is
+  /// unreadable.
+  bool _stepBlocked({required bool up}) {
+    if (_busy) return true;
+    final idx = _levelIndex;
+    if (idx < 0) return true;
+    return up ? idx >= TradeLevels.values.length - 1 : idx <= 0;
+  }
+
+  /// Confirms, calls `PATCH /supervisor/workers/{id}/skill-level`, then shows
+  /// the level the backend returned — never the level we predicted.
+  Future<void> _changeLevel(String direction) async {
+    final wid = widget.row['worker_id'];
+    if (wid is! int || _busy) return;
+    final up = direction == 'promote';
+    if (_stepBlocked(up: up)) return;
+
+    final idx = _levelIndex;
+    final targetIdx = up ? idx + 1 : idx - 1;
+    if (targetIdx < 0 || targetIdx >= TradeLevels.values.length) return;
+    final target = TradeLevels.all[targetIdx];
+    final name = (widget.row['name'] ?? '?').toString();
+
+    final ok = await confirmAction(
+      context,
+      title: up
+          ? AppSettings.t('Promote skill level?', '提升技能等级？', 'Naik taraf kemahiran?')
+          : AppSettings.t('Demote skill level?', '降低技能等级？', 'Turun taraf kemahiran?'),
+      recordName: '$name · $_levelLabel → ${target.label}',
+      message: up
+          ? AppSettings.t(
+              'The worker moves one step up the ladder. You can demote them again if this was a mistake.',
+              '该工人将在等级阶梯上升一级；若操作有误可再降回。',
+              'Pekerja naik satu tahap. Anda boleh turunkan semula jika tersilap.',
+            )
+          : AppSettings.t(
+              'The worker moves one step down the ladder. You can promote them again if this was a mistake.',
+              '该工人将在等级阶梯下降一级；若操作有误可再升回。',
+              'Pekerja turun satu tahap. Anda boleh naikkan semula jika tersilap.',
+            ),
+      confirmLabel: up
+          ? AppSettings.t('Promote', '提升', 'Naik taraf')
+          : AppSettings.t('Demote', '降低', 'Turun taraf'),
+    );
+    if (!ok || !mounted) return;
+
+    setState(() => _busyDirection = direction);
+    try {
+      final resp = await ApiService().changeWorkerSkillLevel(wid, direction);
+      final newTrade = (resp['trade'] as String?) ?? target.value;
+      if (!mounted) return;
+      setState(() {
+        _trade = newTrade;
+        _busyDirection = null;
+      });
+      final label = TradeLevels.strict(newTrade) ?? target.label;
+      toast(AppSettings.t(
+        '$name is now $label.',
+        '$name 已调整为 $label。',
+        '$name kini $label.',
+      ));
+      widget.onSkillLevelChanged?.call(wid, newTrade);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyDirection = null);
+      toast(_skillLevelError(e));
+    }
+  }
+
+  /// Readable reason for a failed step: 403 = not this supervisor's worker,
+  /// 404 = worker gone, 422 = out of bounds on the ladder or invalid direction.
+  String _skillLevelError(Object e) {
+    if (e is DioException) {
+      switch (e.response?.statusCode) {
+        case 403:
+          return AppSettings.t(
+            'This worker is not on one of your projects, so you cannot change the level.',
+            '该工人不属于你的项目，无法调整等级。',
+            'Pekerja ini bukan dalam projek anda, tahap tidak boleh diubah.',
+          );
+        case 404:
+          return AppSettings.t(
+            'This worker no longer exists. Refresh the list and try again.',
+            '该工人已不存在，请刷新列表后重试。',
+            'Pekerja ini tidak lagi wujud. Muat semula senarai dan cuba lagi.',
+          );
+        case 422:
+          return AppSettings.t(
+            'This change is not allowed at the current skill level. Refresh and try again.',
+            '当前技能等级不允许该调整，请刷新后重试。',
+            'Perubahan ini tidak dibenarkan pada tahap semasa. Muat semula dan cuba lagi.',
+          );
+      }
+    }
+    return readableError(e);
+  }
+
+  /// One compact step button (up = promote, down = demote). Greyed out — but
+  /// still laid out — at the ends of the ladder, so the ladder stays readable.
+  Widget _stepButton({required bool up}) {
+    final blocked = _stepBlocked(up: up);
+    final action = up
+        ? AppSettings.t('Promote', '提升', 'Naik taraf')
+        : AppSettings.t('Demote', '降低', 'Turun taraf');
+    final hint = _levelIndex < 0
+        ? AppSettings.t(
+            'Skill level is not set. Fix it in Workers first.',
+            '技能等级未设置，请先在工人管理中修正。',
+            'Tahap kemahiran belum ditetapkan. Betulkan dalam Pekerja dahulu.',
+          )
+        : blocked
+            ? (up
+                ? AppSettings.t('Already the highest level', '已是最高等级', 'Sudah tahap tertinggi')
+                : AppSettings.t('Already the lowest level', '已是最低等级', 'Sudah tahap terendah'))
+            : action;
+    final fg = blocked
+        ? AppColors.textMuted.withValues(alpha: 0.45)
+        : (up ? AppColors.blue : AppColors.textSecondary);
+    final loading = _busyDirection == (up ? 'promote' : 'demote');
+
+    return Tooltip(
+      message: hint,
+      child: Semantics(
+        button: true,
+        enabled: !blocked,
+        label: '$action · $_levelLabel',
+        child: Material(
+          color: AppColors.bgMain,
+          borderRadius: AppRadius.rSm,
+          child: InkWell(
+            borderRadius: AppRadius.rSm,
+            onTap: blocked ? null : () => _changeLevel(up ? 'promote' : 'demote'),
+            child: Container(
+              height: 24,
+              width: 26,
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.rSm,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: loading
+                  ? Center(
+                      child: SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.blue),
+                      ),
+                    )
+                  : Icon(
+                      up ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                      size: 14,
+                      color: fg,
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   String _fmtTime(Object? raw) {
@@ -97,7 +298,6 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
     final row = widget.row;
     final status = (row['status'] ?? row['today_status'] ?? 'absent') as String;
     final name = (row['name'] ?? '?') as String;
-    final trade = TradeLevels.label(row['trade'] as String?);
     final projectName = row['project'] is Map
         ? (row['project']['project_name'] as String? ?? '—')
         : (row['project_name'] as String? ?? '—');
@@ -134,7 +334,19 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
                 ),
                 demoBadgeFor(row, const ['name', 'email']),
               ]),
-              Text(trade, style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted)),
+              Row(children: [
+                Flexible(
+                  child: Text(
+                    _levelLabel,
+                    style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _stepButton(up: true),
+                const SizedBox(width: 4),
+                _stepButton(up: false),
+              ]),
             ]),
           ),
           semanticStatus(statusPill(status), status),

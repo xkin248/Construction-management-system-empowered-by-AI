@@ -33,6 +33,7 @@ from app.trade_levels import (
     TRADE_LEVEL_RANK,
     level_label,
     level_rank,
+    normalise_trade,
     trade_level,
 )
 from app.specialties import normalise_specialty, normalise_specialties
@@ -50,6 +51,24 @@ STATUS_TO_PROGRESS = {
     "completed": 100,
     "rejected": 99,
 }
+
+
+def _trade_from_payload(payload: Dict[str, Any]) -> Optional[str]:
+    """Validate ``payload["trade"]`` exactly like ``schemas.TradeLevel``.
+
+    The task endpoints below accept a free-form ``Dict[str, Any]`` body instead
+    of ``TaskCreate``, so Pydantic never sees the trade field and a raw string
+    used to be written straight into ``tasks.trade`` (this is how the unusable
+    value ``426788`` ended up in production). Every write now goes through
+    ``normalise_trade``: empty stays ``None``, legacy fine-grained trades and
+    their aliases collapse to one of the four levels, and anything else is
+    rejected with 422 - the same contract ``WorkerCreate`` / ``TaskCreate`` /
+    ``WorkerAuthCreate`` enforce on the schema-based endpoints.
+    """
+    try:
+        return normalise_trade(payload.get("trade"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
 
 
 def _authorize_task_access(db: Session, task: Task, user: CurrentUser) -> None:
@@ -561,7 +580,7 @@ def create_task(
         project_id=project.project_id,
         priority=str(payload.get("priority") or "medium").strip().lower(),
         status=status,
-        trade=str(payload.get("trade") or "").strip() or None,
+        trade=_trade_from_payload(payload),
         due_date=_parse_date(payload.get("due_date") or payload.get("due")),
         # Planned start of the work window (supervisor form). Optional: when it
         # is omitted the column stays empty and is stamped automatically the
@@ -921,8 +940,10 @@ def update_task(
             _recalc_project_status(db, task.project_id)
 
     if "trade" in payload:
+        # Validated first, so an unusable value is rejected before the column is
+        # touched (the four-level contract is identical to POST /tasks).
+        new_trade = _trade_from_payload(payload)
         previous_trade = task.trade
-        new_trade = str(payload.get("trade") or "").strip() or None
         task.trade = new_trade
         # A supervisor hand-editing the trade is the ground truth for the AI
         # decision that produced the old value: flag the latest decision row so

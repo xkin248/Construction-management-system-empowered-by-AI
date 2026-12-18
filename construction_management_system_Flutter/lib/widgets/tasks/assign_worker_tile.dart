@@ -22,7 +22,7 @@ class WorkerTile extends StatelessWidget {
     final rawTrade = worker['trade'] as String?;
     final trade = (rawTrade == null || rawTrade.trim().isEmpty)
         ? AppStrings.t('tasks.generalWorker')
-        : TradeLevels.label(rawTrade);
+        : TradeLevels.strict(rawTrade) ?? '—';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),

@@ -553,8 +553,9 @@ class TaskCardState extends State<TaskCard> {
                         _MetaChip(
                           icon: Icons.engineering_rounded,
                           label: widget.task['trade'] != null
-                              ? TradeLevels.label(
-                                  widget.task['trade'] as String)
+                              ? (TradeLevels.strict(
+                                        widget.task['trade'] as String) ??
+                                    '—')
                               : AppStrings.t('tasks.generalWorker'),
                           fg: AppColors.accent,
                           bg: AppColors.accent.withValues(alpha: 0.10),

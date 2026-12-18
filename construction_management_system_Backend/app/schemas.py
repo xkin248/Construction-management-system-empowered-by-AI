@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict, EmailStr, BeforeValidator
-from typing import Annotated, Optional, List, Dict, Any
+from typing import Annotated, Optional, List, Dict, Any, Literal
 from datetime import date, datetime
 
 from app.trade_levels import normalise_trade
@@ -68,6 +68,22 @@ class WorkerCreate(WorkerBase):
     # WorkerOut inherits it and must still read historical fine-grained values.
     trade: TradeLevel = None
     specialties: SpecialtyList = Field(default_factory=list)
+class SkillLevelChangeIn(BaseModel):
+    """Body of PATCH /supervisor/workers/{worker_id}/skill-level.
+
+    ``direction`` is the only accepted field and it is a closed vocabulary:
+    anything else is rejected by FastAPI/Pydantic with 422 before the handler
+    runs, which is the documented contract for illegal input.
+    """
+    direction: Literal["promote", "demote"]
+
+class SkillLevelChangeOut(BaseModel):
+    """Result of a one-step skill level change (both values are four-level)."""
+    worker_id: int
+    name: str
+    trade: str
+    previous_trade: str
+
 class WorkerOut(WorkerBase):
     worker_id: int; project: Optional[ProjectOut] = None
     email: Optional[str] = None
@@ -81,6 +97,9 @@ class WorkerAuthBase(BaseModel):
     email: EmailStr
     phone: Optional[str] = Field(None, max_length=50)
     ic_number: Optional[str] = Field(None, max_length=50)
+    # Deliberately unvalidated here: WorkerAuthOut inherits this base and must
+    # keep reading historical rows (e.g. the old fine-grained trades). The write
+    # path re-declares the field with TradeLevel in WorkerAuthCreate below.
     trade: Optional[str] = Field(None, max_length=100)
     specialties: List[str] = Field(default_factory=list)
     project_id: Optional[int] = None
@@ -224,6 +243,8 @@ class TaskBase(BaseModel):
     project_id: int
     priority: Optional[str] = "medium"
     status: Optional[str] = "pending"
+    # Deliberately unvalidated here: TaskOut inherits this base and must keep
+    # reading historical rows; TaskCreate re-declares the field with TradeLevel.
     trade: Optional[str] = None  # canonical trade selected by the user (optional)
     required_specialty: Optional[str] = None
     due_date: Optional[date] = None

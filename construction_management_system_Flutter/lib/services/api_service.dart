@@ -619,6 +619,20 @@ class ApiService {
   Future<Map> updateWorker(int wid, Map d) async =>
       Map.from((await dio.put('/workers/$wid', data: d)).data);
 
+  /// Moves a worker exactly one step up or down the four-level skill ladder
+  /// (`general worker → semi skilled worker → skilled worker → foreman`).
+  ///
+  /// Contract fixed by the backend — do not rename the path or the body key:
+  /// `PATCH /supervisor/workers/{worker_id}/skill-level` with
+  /// `{"direction": "promote" | "demote"}`. Success returns
+  /// `{worker_id, name, trade, previous_trade}`. Failures: 403 when the worker
+  /// is not on one of this supervisor's projects, 404 when the worker does not
+  /// exist, 422 when the step is out of bounds or the direction is invalid.
+  Future<Map> changeWorkerSkillLevel(int workerId, String direction) async =>
+      Map.from((await dio.patch('/supervisor/workers/$workerId/skill-level',
+              data: {'direction': direction}))
+          .data);
+
   Future<Map> attendanceToday({int? pid}) async =>
       Map.from((await dio.get('/attendance/today',
               queryParameters: pid != null ? {'project_id': pid} : null))

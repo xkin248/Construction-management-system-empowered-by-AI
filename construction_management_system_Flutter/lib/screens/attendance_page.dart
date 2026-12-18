@@ -163,6 +163,17 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
     }
   }
 
+  /// Keeps the cached `/attendance/today` rows in step with a promote/demote
+  /// done on one card, so searching, filtering or refreshing does not put the
+  /// old skill level back on screen.
+  void _onSkillLevelChanged(int workerId, String trade) {
+    final rows = (summary['rows'] as List?) ?? const [];
+    for (final r in rows) {
+      if (r is Map && r['worker_id'] == workerId) r['trade'] = trade;
+    }
+    if (mounted) setState(() {});
+  }
+
   // ------------------------------- Helpers ----------------------------------
   int _asInt(Object? v) {
     if (v is int) return v;
@@ -613,13 +624,16 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
                 crossAxisCount: 2,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                mainAxisExtent: 300,
+                // Slightly taller than the old 300: the card now carries the
+                // skill-level step buttons under the worker name.
+                mainAxisExtent: 322,
               ),
               delegate: SliverChildBuilderDelegate(
                 (context, i) => AttendanceLogCard(
                   row: filtered[i],
                   fenceRadiusM: _fenceRadiusFor(filtered[i]),
                   inGrid: true,
+                  onSkillLevelChanged: _onSkillLevelChanged,
                 ),
                 childCount: filtered.length,
               ),
@@ -632,6 +646,7 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
               row: filtered[i],
               fenceRadiusM: _fenceRadiusFor(filtered[i]),
               showProject: true,
+              onSkillLevelChanged: _onSkillLevelChanged,
             ),
           );
         },

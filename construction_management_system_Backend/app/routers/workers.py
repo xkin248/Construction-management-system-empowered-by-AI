@@ -7,8 +7,9 @@ from app.database import get_db
 from app.models import Worker, AttendanceLog, Project
 from app.worker_pool import get_project_workers
 from app.schemas import WorkerCreate, WorkerOut, WorkerWithStatus
-from app.schemas import CurrentUser
+from app.schemas import CurrentUser, SkillLevelChangeIn, SkillLevelChangeOut
 from app.routers.auth import project_for_user, require_any_authorized, require_site_supervisor
+from app.trade_levels import TRADE_LEVELS, trade_level
 
 router = APIRouter(tags=["👷 Workers"])
 
@@ -136,3 +137,57 @@ def delete_worker(
     db.delete(w)
     db.commit()
     return {"status": "ok", "msg": "Deleted successfully"}
+
+
+# ────────────────── Skill level (promote / demote) ──────────────────
+# The supervisor's Attendance page moves a worker exactly one level along the
+# four-level ladder. The ladder itself lives in app/trade_levels.py so this
+# endpoint cannot drift from the AI matcher / validation vocabulary, and the
+# path is fixed because the Flutter build was written against it.
+@router.patch(
+    "/supervisor/workers/{worker_id}/skill-level",
+    response_model=SkillLevelChangeOut,
+)
+def change_worker_skill_level(
+    worker_id: int,
+    d: SkillLevelChangeIn,
+    user: CurrentUser = Depends(require_site_supervisor),
+    db: Session = Depends(get_db),
+):
+    w = db.query(Worker).get(worker_id)
+    if not w:
+        raise HTTPException(404, "Worker does not exist")
+    # Same project boundary as every other supervisor worker action: a worker
+    # that belongs to no project of this supervisor is not reachable at all.
+    if w.project_id is None:
+        raise HTTPException(403, "This worker is not assigned to one of your projects")
+    project_for_user(db, user, w.project_id, supervisor_only=True)
+
+    current_level = trade_level(w.trade)
+    if current_level is None:
+        raise HTTPException(
+            422,
+            "Worker skill level is not set to one of the four levels "
+            f"({', '.join(TRADE_LEVELS)}), so it cannot be changed",
+        )
+    index = TRADE_LEVELS.index(current_level)
+    step = 1 if d.direction == "promote" else -1
+    target = index + step
+    if target >= len(TRADE_LEVELS):
+        raise HTTPException(
+            422, "Foreman is already the highest skill level and cannot be promoted"
+        )
+    if target < 0:
+        raise HTTPException(
+            422, "General worker is already the lowest skill level and cannot be demoted"
+        )
+
+    w.trade = TRADE_LEVELS[target]
+    db.commit()
+    db.refresh(w)
+    return SkillLevelChangeOut(
+        worker_id=w.worker_id,
+        name=w.name,
+        trade=w.trade,
+        previous_trade=current_level,
+    )

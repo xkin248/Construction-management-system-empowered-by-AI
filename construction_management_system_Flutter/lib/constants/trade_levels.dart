@@ -169,4 +169,16 @@ class TradeLevels {
     if (level == null) return null;
     return all.firstWhere((e) => e.value == level);
   }
+
+  /// Strict display label: a real level label only when the value resolves,
+  /// otherwise `null`.
+  ///
+  /// Unlike [label] this never echoes an unrecognised stored value back to the
+  /// screen, so dirty data such as `426788` can be replaced by a placeholder
+  /// ([notSetLabel] or `—`) at the call site.
+  static String? strict(String? value) => of(value)?.label;
+
+  /// Localised "not set" placeholder for a level that cannot be resolved.
+  static String get notSetLabel =>
+      AppSettings.t('Not set', '未设置', 'Belum ditetapkan');
 }
