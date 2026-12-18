@@ -335,7 +335,10 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
                 demoBadgeFor(row, const ['name', 'email']),
               ]),
               Row(children: [
-                Flexible(
+                // Expanded (not Flexible) so the level text always takes the
+                // remaining width and the ↑/↓ buttons stay pinned to the right
+                // edge, instead of drifting with the label length.
+                Expanded(
                   child: Text(
                     _levelLabel,
                     style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted),
