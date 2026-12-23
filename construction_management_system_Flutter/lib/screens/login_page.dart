@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../services/api_service.dart';
@@ -12,6 +11,7 @@ import '../services/token_storage.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import '../widgets/app_button.dart';
+import 'forgot_password_page.dart';
 import 'home_shell.dart';
 import 'worker_home_shell.dart';
 import 'worker_register_page.dart';
@@ -155,248 +155,23 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _forgotPassword() async {
-    // The reset dialog reuses the email typed on the sign-in form and keeps it
-    // read-only: a password reset can never be pointed at another mailbox.
-    final accountEmail = _email.text.trim();
-    if (accountEmail.isEmpty || !accountEmail.contains('@')) {
-      setState(() => _formError = AppSettings.t(
-            'Type your account email in the field above to reset the password.',
-            '请先在上方输入账号邮箱，再重置密码。',
-            'Taip e-mel akaun anda pada medan di atas untuk set semula kata laluan.',
-          ));
-      return;
-    }
-    final email = TextEditingController(text: accountEmail);
-    final otp = TextEditingController();
-    final password = TextEditingController();
-    final confirmation = TextEditingController();
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) {
-          var sending = false;
-          var resetting = false;
-          var codeSent = false;
-          var obscure = true;
-          return StatefulBuilder(builder: (ctx, setDialogState) {
-            Future<void> sendOtp() async {
-              if (email.text.trim().isEmpty) {
-                toast(AppSettings.t('Enter your account email first',
-                    '请先输入账号邮箱', 'Masukkan e-mel akaun dahulu'));
-                return;
-              }
-              setDialogState(() => sending = true);
-              try {
-                await ApiService().requestPasswordResetOtp(email.text);
-                if (!ctx.mounted) return;
-                setDialogState(() => codeSent = true);
-                toast(AppSettings.t(
-                  'If this email is registered, a code has been sent.',
-                  '如果该邮箱已注册，验证码已发送。',
-                  'Jika e-mel ini didaftarkan, kod telah dihantar.',
-                ));
-              } on DioException catch (e) {
-                toast(e.message ??
-                    AppSettings.t('Unable to send verification code', '无法发送验证码',
-                        'Tidak dapat menghantar kod pengesahan'));
-              } finally {
-                if (ctx.mounted) setDialogState(() => sending = false);
-              }
-            }
-
-            Future<void> reset() async {
-              if (!codeSent || otp.text.length != 6) {
-                toast(AppSettings.t('Enter the 6-digit verification code',
-                    '请输入 6 位验证码', 'Masukkan kod pengesahan 6 digit'));
-                return;
-              }
-              if (password.text.length < 6) {
-                toast(AppSettings.t(
-                    'New password must be at least 6 characters',
-                    '新密码至少需要 6 个字符',
-                    'Kata laluan baharu mesti sekurang-kurangnya 6 aksara'));
-                return;
-              }
-              if (password.text != confirmation.text) {
-                toast(AppSettings.t('Passwords do not match', '两次密码不一致',
-                    'Kata laluan tidak sepadan'));
-                return;
-              }
-              setDialogState(() => resetting = true);
-              try {
-                await ApiService().resetPassword(
-                  email: email.text,
-                  otpCode: otp.text,
-                  password: password.text,
-                );
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-                toast(AppSettings.t(
-                  'Password reset. You can now sign in.',
-                  '密码已重置，现在可以登录。',
-                  'Kata laluan telah ditetapkan semula. Anda kini boleh log masuk.',
-                ));
-              } on DioException catch (e) {
-                toast(e.message ??
-                    AppSettings.t('Unable to reset password', '无法重置密码',
-                        'Tidak dapat menetapkan semula kata laluan'));
-              } finally {
-                if (ctx.mounted) setDialogState(() => resetting = false);
-              }
-            }
-
-            return AlertDialog(
-              backgroundColor: AppColors.bgCard,
-              shape: RoundedRectangleBorder(borderRadius: AppRadius.rSheet),
-              title: Text(
-                AppSettings.t(
-                    'Reset password', '重置密码', 'Set semula kata laluan'),
-                style: GoogleFonts.inter(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.navy),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      AppSettings.t(
-                        'Request a one-time code by email, then use it to choose a new password.',
-                        '先通过邮箱申请一次性验证码，再用它设置新密码。',
-                        'Minta kod sekali guna melalui e-mel, kemudian gunakannya untuk kata laluan baharu.',
-                      ),
-                      style: GoogleFonts.inter(
-                          fontSize: 13.5,
-                          height: 1.45,
-                          color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: email,
-                      // Read-only on purpose: the address comes from the sign-in
-                      // form and must not be editable here.
-                      readOnly: true,
-                      enableInteractiveSelection: false,
-                      keyboardType: TextInputType.emailAddress,
-                      autocorrect: false,
-                      decoration: _inputDeco(
-                              hint: 'name@site.com', icon: Icons.email_outlined)
-                          .copyWith(
-                        labelText: AppSettings.t(
-                            'Account email', '账号邮箱', 'E-mel akaun'),
-                        helperText: AppSettings.t(
-                          'Locked to the email you signed in with',
-                          '固定为登录时使用的邮箱',
-                          'Dikunci kepada e-mel log masuk anda',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: (sending || resetting) ? null : sendOtp,
-                      icon: sending
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.mark_email_read_outlined,
-                              size: 18),
-                      label: Text(AppSettings.t(
-                        codeSent ? 'Resend code' : 'Send verification code',
-                        codeSent ? '重新发送验证码' : '发送验证码',
-                        codeSent
-                            ? 'Hantar semula kod'
-                            : 'Hantar kod pengesahan',
-                      )),
-                    ),
-                    if (codeSent) ...[
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: otp,
-                        enabled: !resetting,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6)
-                        ],
-                        decoration: _inputDeco(
-                                hint: '6-digit code',
-                                icon: Icons.password_outlined)
-                            .copyWith(
-                          labelText: AppSettings.t(
-                              'Verification code', '验证码', 'Kod pengesahan'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: password,
-                        enabled: !resetting,
-                        obscureText: obscure,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        decoration: _inputDeco(
-                                hint: '••••••••',
-                                icon: Icons.lock_outline_rounded)
-                            .copyWith(
-                          labelText: AppSettings.t(
-                              'New password', '新密码', 'Kata laluan baharu'),
-                          suffix: IconButton(
-                            onPressed: () =>
-                                setDialogState(() => obscure = !obscure),
-                            icon: Icon(obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: confirmation,
-                        enabled: !resetting,
-                        obscureText: obscure,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        decoration: _inputDeco(
-                                hint: '••••••••',
-                                icon: Icons.lock_outline_rounded)
-                            .copyWith(
-                          labelText: AppSettings.t('Confirm new password',
-                              '确认新密码', 'Sahkan kata laluan baharu'),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: resetting ? null : () => Navigator.of(ctx).pop(),
-                  child: Text(AppSettings.t('Cancel', '取消', 'Batal')),
-                ),
-                if (codeSent)
-                  AppButton(
-                    label: AppSettings.t(
-                        'Reset password', '重置密码', 'Set semula kata laluan'),
-                    loadingLabel: AppSettings.t(
-                        'Resetting...', '重置中...', 'Menetapkan semula...'),
-                    loading: resetting,
-                    expand: false,
-                    height: 44,
-                    onPressed: reset,
-                  ),
-              ],
-            );
-          });
-        },
-      );
-    } finally {
-      email.dispose();
-      otp.dispose();
-      password.dispose();
-      confirmation.dispose();
-    }
+    // Recovery is a two-screen flow of its own: step 1 asks for the account
+    // email and requests the one-time code, step 2 takes that code plus the new
+    // password twice. The email typed here is only a starting value the user can
+    // correct on step 1.
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordPage(initialEmail: _email.text.trim()),
+      ),
+    );
+    if (!mounted || email == null || email.isEmpty) return;
+    // The reset just invalidated the old password, so the form is primed with
+    // the account that was just recovered.
+    setState(() {
+      _email.text = email;
+      _pwd.clear();
+      _formError = null;
+    });
   }
 
   @override
