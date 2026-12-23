@@ -1,7 +1,7 @@
-name: buildsmart
+﻿name: buildsmart
 description: AI Construction Management System
 publish_to: 'none'
-version: 1.27.0+137
+version: 1.27.0+138
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
