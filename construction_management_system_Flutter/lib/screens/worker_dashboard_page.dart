@@ -73,6 +73,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   List<Map<String, dynamic>> _commonTasks = [];
   bool _loadingCommonTasks = true;
   Object? _commonTasksError;
+  bool _commonTasksNeedProjectAssignment = false;
 
   /// Collapse state for the secondary blocks (attendance detail, task list).
 
@@ -156,15 +157,35 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       setState(() {
         _commonTasks = list;
         _commonTasksError = null;
+        _commonTasksNeedProjectAssignment = false;
         _loadingCommonTasks = false;
       });
     } catch (e) {
       if (!mounted) return;
+      final needsProjectAssignment = _isProjectAssignmentRequired(e);
       setState(() {
-        _commonTasksError = e;
+        if (needsProjectAssignment) _commonTasks = [];
+        _commonTasksError = needsProjectAssignment ? null : e;
+        _commonTasksNeedProjectAssignment = needsProjectAssignment;
         _loadingCommonTasks = false;
       });
     }
+  }
+
+  /// A new self-registered worker may exist before a manager assigns a
+  /// project. The API deliberately refuses site-wide daily jobs in that case;
+  /// it is an expected account state, not an offline failure.
+  bool _isProjectAssignmentRequired(Object error) {
+    if (error is! DioException || error.response?.statusCode != 400) {
+      return false;
+    }
+    final data = error.response?.data;
+    final detail = data is Map ? data['detail'] : data;
+    return detail
+            ?.toString()
+            .toLowerCase()
+            .contains('not assigned to a project') ??
+        false;
   }
 
   bool _isCommonDone(Map<String, dynamic> t) {
@@ -827,6 +848,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(child: CircularProgressIndicator()),
           )
+        else if (_commonTasksNeedProjectAssignment)
+          _projectAssignmentHint()
         else if (_commonTasks.isEmpty)
           WErrorHint(
             title: wT(en: 'NO JOBS', ms: 'TIADA KERJA', zh: '暂无任务'),
@@ -853,6 +876,55 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             const SizedBox(height: 10),
           ],
       ],
+    );
+  }
+
+  Widget _projectAssignmentHint() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.navyWash,
+        borderRadius: AppRadius.rMd,
+        border: Border.all(color: AppColors.navyBorder),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.business_center_outlined,
+            size: 30, color: AppColors.navyText),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                wT(
+                  en: 'WAITING FOR PROJECT ASSIGNMENT',
+                  ms: 'MENUNGGU TUGASAN PROJEK',
+                  zh: '等待分配项目',
+                ),
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                wT(
+                  en: 'Your account is ready. Ask your manager to assign you to a project.',
+                  ms: 'Akaun anda sedia. Minta pengurus menugaskan anda ke projek.',
+                  zh: '帐号已创建，请联系 manager 将您分配到项目。',
+                ),
+                style: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
     );
   }
 
