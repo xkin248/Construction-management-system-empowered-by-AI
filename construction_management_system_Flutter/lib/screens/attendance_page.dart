@@ -14,7 +14,7 @@ import '../widgets/charts.dart';
 import '../widgets/failure_state.dart';
 import '../widgets/guided_empty_state.dart';
 import '../widgets/loading_skeleton.dart';
-import '../widgets/supervisor/attendance_log_card.dart';
+import '../widgets/manager/attendance_log_card.dart';
 
 class AttendancePage extends StatefulWidget {
   const AttendancePage({super.key});
@@ -31,7 +31,7 @@ class _AttendancePageState extends State<AttendancePage> {
 }
 
 // ---------------------------------------------------------------------------
-// Team attendance monitor (supervisor)
+// Team attendance monitor (manager)
 // ---------------------------------------------------------------------------
 class _TeamAttendanceTab extends StatefulWidget {
   const _TeamAttendanceTab();
@@ -382,7 +382,7 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
     );
   }
 
-  /// One line that tells the supervisor exactly which slice of data is shown.
+  /// One line that tells the manager exactly which slice of data is shown.
   Widget _rangeCaption() {
     final now = DateTime.now();
     final String window;

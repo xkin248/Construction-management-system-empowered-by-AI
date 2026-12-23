@@ -7,7 +7,7 @@ import '../theme/app_theme.dart';
 /// One recognisable introduction for every BuildSmart work area.
 ///
 /// It never reads the API or stores state. Consequently it is safe to use in
-/// supervisor and worker pages, including pages embedded in a shell. Copy is
+/// manager and worker pages, including pages embedded in a shell. Copy is
 /// supplied in all three supported languages by the screen that owns it.
 class AppPageIntro extends StatelessWidget {
   final IconData icon;

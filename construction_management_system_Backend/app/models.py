@@ -3,21 +3,21 @@ from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import relationship
 from app.database import Base
 
-class Supervisor(Base):
-    __tablename__ = "supervisors"
-    supervisor_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+class Manager(Base):
+    __tablename__ = "managers"
+    manager_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     full_name = Column(String(100), nullable=False)
     email = Column(String(100), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
     phone = Column(String(50), nullable=True)
-    role = Column(String(50), default="site_supervisor")
+    role = Column(String(50), default="site_manager")
     # Incremented to invalidate every JWT issued for this account (password
     # reset, forced logout). Tokens carry the version they were minted with and
     # the auth dependency rejects a mismatch, so a leaked token cannot outlive
     # the account state that produced it.
     token_version = Column(Integer, nullable=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-    projects = relationship("Project", back_populates="supervisor")
+    projects = relationship("Project", back_populates="manager")
 
 class Project(Base):
     __tablename__ = "projects"
@@ -28,12 +28,12 @@ class Project(Base):
     end_date = Column(Date, nullable=True)
     status = Column(String(50), default="planning")
     progress = Column(Float, default=0.0)
-    supervisor_id = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=True)
+    manager_id = Column(Integer, ForeignKey("managers.manager_id"), nullable=True)
     # ✅ GPS geofence (used for check-in)
     center_lat = Column(Float, nullable=False, server_default="3.1390")
     center_lng = Column(Float, nullable=False, server_default="101.6869")
     fence_radius = Column(Float, nullable=False, server_default="5000.0")  # unit: meters
-    supervisor = relationship("Supervisor", back_populates="projects")
+    manager = relationship("Manager", back_populates="projects")
     workers = relationship("Worker", back_populates="project")
     tasks = relationship("Task", back_populates="project")
 
@@ -51,7 +51,7 @@ class Worker(Base):
     email = Column(String(100), unique=True, nullable=True)
     password_hash = Column(String(255), nullable=True)
     role = Column(String(50), default="worker")
-    # Same revocation counter as supervisors: removing a worker (or resetting
+    # Same revocation counter as managers: removing a worker (or resetting
     # the password) bumps this and every previously issued JWT stops working.
     token_version = Column(Integer, nullable=False, server_default="0")
     fcm_token = Column(String(500), nullable=True)  # FCM push token (optional, gitignored creds)
@@ -65,7 +65,7 @@ class AttendanceLog(Base):
     __tablename__ = "attendance_logs"
     attendance_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     worker_id = Column(Integer, ForeignKey("workers.worker_id"), nullable=True)
-    supervisor_id = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=True)
+    manager_id = Column(Integer, ForeignKey("managers.manager_id"), nullable=True)
     project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=False)
     check_in_time = Column(DateTime(timezone=True), server_default=func.now())
     check_out_time = Column(DateTime(timezone=True), nullable=True)
@@ -91,7 +91,7 @@ class AttendanceLog(Base):
     device_id = Column(String(255), nullable=True)     # Unique device identifier
     ip_address = Column(String(100), nullable=True)    # Client IP address at check-in
     # On-site selfie evidence, mandatory at check-in for both workers and site
-    # supervisors. Path is relative to UPLOAD_DIR (see app/attendance_photo.py)
+    # managers. Path is relative to UPLOAD_DIR (see app/attendance_photo.py)
     # so the row survives a change of storage root and the photo can always be
     # replayed for review (anti proxy check-in).
     in_photo_path = Column(String(500), nullable=True)
@@ -113,7 +113,7 @@ class Task(Base):
     ai_confidence = Column(Float, nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=True)  # first time the task entered in_progress
     completed_at = Column(DateTime(timezone=True), nullable=True)  # time the task was marked completed
-    progress = Column(Integer, nullable=True)  # supervisor-set 0-100 progress; None falls back to status-derived value
+    progress = Column(Integer, nullable=True)  # manager-set 0-100 progress; None falls back to status-derived value
     completion_note = Column(Text, nullable=True)  # mandatory note captured when the task is completed
     # Completion evidence: a site photo the worker must take before the task can
     # be marked completed. The path is relative to UPLOAD_DIR (see task_photo.py).
@@ -180,11 +180,11 @@ class File(Base):
     # daily_site_photo | drawings | delivery_order | request_for_inspection
     file_category = Column(String(50), nullable=False, default="daily_site_photo")
     thumbnail_path = Column(String(1000), nullable=True)
-    uploaded_by = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=False)
+    uploaded_by = Column(Integer, ForeignKey("managers.manager_id"), nullable=False)
     project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    uploader = relationship("Supervisor")
+    uploader = relationship("Manager")
     project = relationship("Project")
     links = relationship("FileLink", back_populates="file", cascade="all, delete-orphan")
 
@@ -202,7 +202,7 @@ class FileLink(Base):
 class Notification(Base):
     __tablename__ = "notifications"
     notification_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    supervisor_id = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=False)
+    manager_id = Column(Integer, ForeignKey("managers.manager_id"), nullable=False)
     notification_type = Column(String(50), nullable=False)
     title = Column(String(200), nullable=False)
     content = Column(Text, nullable=False)
@@ -217,7 +217,7 @@ class Notification(Base):
     # the unique index instead of sending again. Both SQLite and PostgreSQL
     # allow many NULLs inside a unique index, so legacy rows stay valid.
     dedupe_key = Column(String(200), nullable=True)
-    supervisor = relationship("Supervisor")
+    manager = relationship("Manager")
 
     __table_args__ = (
         Index("ix_notifications_dedupe_key", "dedupe_key", unique=True),
@@ -227,19 +227,19 @@ class Notification(Base):
 class NotificationSetting(Base):
     __tablename__ = "notification_settings"
     setting_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    supervisor_id = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=False, unique=True)
+    manager_id = Column(Integer, ForeignKey("managers.manager_id"), nullable=False, unique=True)
     notif_attendance = Column(Boolean, nullable=False, server_default="1")
     notif_task_overdue = Column(Boolean, nullable=False, server_default="1")
     notif_task_assigned = Column(Boolean, nullable=False, server_default="1")
     notif_email = Column(Boolean, nullable=False, server_default="0")
     notif_push = Column(Boolean, nullable=False, server_default="0")
-    supervisor = relationship("Supervisor")
+    manager = relationship("Manager")
 
 
 class WorkerNotificationSetting(Base):
     """Per-worker notification preferences.
 
-    ``notification_settings`` is keyed on ``supervisor_id`` only, so a worker
+    ``notification_settings`` is keyed on ``manager_id`` only, so a worker
     account had no row to read or write (the endpoint raised 500 / 422 and the
     app's Save button appeared dead). Worker preferences live in their own
     table instead, which ``create_all`` adds to existing databases without a
@@ -296,10 +296,10 @@ class TaskProgressLog(Base):
     note = Column(Text, nullable=True)
     # What produced this entry: "status", "progress" or "reopen".
     action = Column(String(30), nullable=True)
-    # Actor of a privileged move (supervisor). Nullable: automatic entries have
+    # Actor of a privileged move (manager). Nullable: automatic entries have
     # no actor, and the name is denormalised so the audit line survives a
-    # supervisor account being deleted later.
-    changed_by_id = Column(Integer, ForeignKey("supervisors.supervisor_id"), nullable=True)
+    # manager account being deleted later.
+    changed_by_id = Column(Integer, ForeignKey("managers.manager_id"), nullable=True)
     changed_by_name = Column(String(255), nullable=True)
     # Free-text justification supplied by the actor (mandatory for reopen).
     reason = Column(Text, nullable=True)
@@ -336,7 +336,7 @@ class AIDecisionLog(Base):
       semantic matcher, Gemini fallback or a skip).
     * ``auto_assign`` - the final per-task outcome of an auto-assign run.
 
-    ``was_overridden`` is back-filled when a supervisor later edits the task's
+    ``was_overridden`` is back-filled when a manager later edits the task's
     trade by hand, which turns every row into a labelled sample
     (prediction vs. ground truth). Logging is best-effort: a write failure must
     never block the assignment pipeline.
@@ -378,7 +378,7 @@ class AIDecisionLog(Base):
 class WorkerNotification(Base):
     """In-app notification for workers (FCM push is mirrored here).
 
-    The legacy ``notifications`` table is supervisor-only (supervisor_id NOT
+    The legacy ``notifications`` table is manager-only (manager_id NOT
     NULL FK), so worker-facing notifications live in their own table. Rows are
     written when a task is assigned/created for the worker; the FCM push itself
     is best-effort and may be absent when no token is registered.
@@ -454,7 +454,7 @@ class CommonTaskInstance(Base):
 
 
 class InspectionWorker(Base):
-    """The fixed roster of foremen a supervisor ticks for daily inspection.
+    """The fixed roster of foremen a manager ticks for daily inspection.
 
     Only ``trade_level == foreman`` workers can be on it (validated on write, see
     ``app.inspection_service``). Rows are deactivated rather than deleted so the
@@ -472,9 +472,9 @@ class InspectionWorker(Base):
     worker_id = Column(
         Integer, ForeignKey("workers.worker_id"), nullable=False, index=True
     )
-    # Supervisor account that put the worker on the roster.
+    # Manager account that put the worker on the roster.
     assigned_by = Column(
-        Integer, ForeignKey("supervisors.supervisor_id"), nullable=True
+        Integer, ForeignKey("managers.manager_id"), nullable=True
     )
     is_active = Column(Boolean, nullable=False, server_default="1", index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

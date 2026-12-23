@@ -1,12 +1,12 @@
 """Notification write-path tests.
 
-The supervisor notification feed used to be read-only in practice: the
+The manager notification feed used to be read-only in practice: the
 ``Notification`` table had readers (list / unread-count / mark-read) but the
 ``notify_*`` helpers in ``app.notification_service`` were never called, and the
 ``/ws/notifications`` socket had no producer. These tests pin the two triggers
 that still exist after the Issue / DailyReport retirement:
 
-1. a check-in outside the geofence -> attendance alert for the supervisor
+1. a check-in outside the geofence -> attendance alert for the manager
 2. the background sweeper -> ``task_overdue`` rows, deduped to one per subject
    per day
 """
@@ -21,7 +21,7 @@ from app.models import (
     Notification,
     NotificationSetting,
     Project,
-    Supervisor,
+    Manager,
     Task,
     Worker,
 )
@@ -32,19 +32,19 @@ from app import scheduler
 
 # ── seed helpers ────────────────────────────────────────────────────────────
 
-def make_supervisor(db, email="boss@buildsmart.com"):
-    s = Supervisor(full_name="Boss", email=email, password_hash="x", role="site_supervisor")
+def make_manager(db, email="boss@buildsmart.com"):
+    s = Manager(full_name="Boss", email=email, password_hash="x", role="site_manager")
     db.add(s)
     db.commit()
     db.refresh(s)
     return s
 
 
-def make_project(db, supervisor_id, name="Project A", lat=3.1390, lng=101.6869, radius=500.0):
+def make_project(db, manager_id, name="Project A", lat=3.1390, lng=101.6869, radius=500.0):
     p = Project(
         project_name=name,
         location_address="123 Jalan Test",
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
         center_lat=lat,
         center_lng=lng,
         fence_radius=radius,
@@ -90,9 +90,9 @@ def api(session_factory):
 
 # ── 1. attendance alert on a geofence rejection ─────────────────────────────
 
-def test_check_in_outside_geofence_alerts_supervisor(db, api):
-    sup = make_supervisor(db)
-    project = make_project(db, sup.supervisor_id, radius=100.0)
+def test_check_in_outside_geofence_alerts_manager(db, api):
+    sup = make_manager(db)
+    project = make_project(db, sup.manager_id, radius=100.0)
     worker = make_worker(db, project.project_id)
 
     headers = {"Authorization": f"Bearer {mk_tok('ali@site.com', 'worker')}"}
@@ -114,14 +114,14 @@ def test_check_in_outside_geofence_alerts_supervisor(db, api):
 
     rows = db.query(Notification).filter(Notification.notification_type == "attendance").all()
     assert len(rows) == 1
-    assert rows[0].supervisor_id == sup.supervisor_id
+    assert rows[0].manager_id == sup.manager_id
     assert worker.name in rows[0].content
     assert rows[0].related_entity_id == worker.worker_id
 
 
 def test_check_in_inside_geofence_sends_no_alert(db, api):
-    sup = make_supervisor(db)
-    project = make_project(db, sup.supervisor_id, radius=5000.0)
+    sup = make_manager(db)
+    project = make_project(db, sup.manager_id, radius=5000.0)
     make_worker(db, project.project_id)
 
     headers = {"Authorization": f"Bearer {mk_tok('ali@site.com', 'worker')}"}
@@ -142,8 +142,8 @@ def test_check_in_inside_geofence_sends_no_alert(db, api):
 # ── 2. sweeper: overdue tasks ───────────────────────────────────────────────
 
 def test_sweeper_flags_overdue_task_once_per_day(db):
-    sup = make_supervisor(db)
-    project = make_project(db, sup.supervisor_id)
+    sup = make_manager(db)
+    project = make_project(db, sup.manager_id)
     task = Task(
         task_name="Pour slab",
         project_id=project.project_id,
@@ -166,8 +166,8 @@ def test_sweeper_flags_overdue_task_once_per_day(db):
 
 
 def test_sweeper_ignores_completed_and_future_tasks(db):
-    sup = make_supervisor(db)
-    project = make_project(db, sup.supervisor_id)
+    sup = make_manager(db)
+    project = make_project(db, sup.manager_id)
     db.add_all([
         Task(
             task_name="Done already",
@@ -191,8 +191,8 @@ def test_sweeper_ignores_completed_and_future_tasks(db):
 # ── 3. settings switch actually suppresses the write ────────────────────────
 
 def test_disabled_switch_suppresses_notification(db):
-    sup = make_supervisor(db)
-    project = make_project(db, sup.supervisor_id)
+    sup = make_manager(db)
+    project = make_project(db, sup.manager_id)
     task = Task(
         task_name="Pump test",
         project_id=project.project_id,
@@ -200,7 +200,7 @@ def test_disabled_switch_suppresses_notification(db):
         due_date=dt.date.today() - dt.timedelta(days=1),
     )
     db.add(task)
-    db.add(NotificationSetting(supervisor_id=sup.supervisor_id, notif_task_overdue=False))
+    db.add(NotificationSetting(manager_id=sup.manager_id, notif_task_overdue=False))
     db.commit()
 
     assert scheduler.sweep_overdue_tasks(db) == 0

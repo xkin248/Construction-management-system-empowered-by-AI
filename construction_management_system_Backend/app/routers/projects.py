@@ -10,7 +10,7 @@ from app.schemas import CurrentUser
 from app.routers.auth import (
     project_for_user,
     require_any_authorized,
-    require_site_supervisor,
+    require_site_manager,
 )
 from app.task_status import TERMINAL_TASK_STATUSES
 
@@ -62,8 +62,8 @@ def _derived_project_progress(project) -> float:
 @router.get("/projects", response_model=List[ProjectOut])
 def lp(user: CurrentUser = Depends(require_any_authorized), db=Depends(get_db)):
     query = db.query(Project)
-    if user.user_type == "supervisor":
-        query = query.filter(Project.supervisor_id == user.id)
+    if user.user_type == "manager":
+        query = query.filter(Project.manager_id == user.id)
     else:
         worker = db.get(Worker, user.id)
         if not worker or worker.project_id is None:
@@ -71,7 +71,7 @@ def lp(user: CurrentUser = Depends(require_any_authorized), db=Depends(get_db)):
         query = query.filter(Project.project_id == worker.project_id)
     projects = query.order_by(Project.project_id.desc()).all()
     # Compute actual work progress. Submitted evidence counts as work done while
-    # the status remains in-progress until a supervisor approves it.
+    # the status remains in-progress until a manager approves it.
     for p in projects:
         p.progress = _derived_project_progress(p)
         p.status = _derived_project_status(p)  # read-derived, not written back
@@ -80,16 +80,16 @@ def lp(user: CurrentUser = Depends(require_any_authorized), db=Depends(get_db)):
 @router.post("/projects", response_model=ProjectOut)
 def cp(
     d: ProjectCreate,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db=Depends(get_db),
 ):
     p = Project(project_name=d.project_name.strip(), location_address=d.location_address.strip(),
                 start_date=d.start_date, end_date=d.end_date,
                 status=(d.status or "planning").strip().lower(),
                 progress=min(max(d.progress or 0.0, 0.0), 100.0),
-                # The authenticated supervisor owns new projects; accepting a
+                # The authenticated manager owns new projects; accepting a
                 # client-supplied id would allow cross-account project writes.
-                supervisor_id=user.id,
+                manager_id=user.id,
                 center_lat=d.center_lat, center_lng=d.center_lng,
                 fence_radius=max(d.fence_radius or 5000.0, 50.0))
     db.add(p); db.commit(); db.refresh(p); return p
@@ -105,10 +105,10 @@ def gp(pid: int, user: CurrentUser = Depends(require_any_authorized), db=Depends
 def up(
     pid: int,
     d: ProjectCreate,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db=Depends(get_db),
 ):
-    p = project_for_user(db, user, pid, supervisor_only=True)
+    p = project_for_user(db, user, pid, manager_only=True)
     p.project_name=d.project_name.strip(); p.location_address=d.location_address.strip()
     p.start_date=d.start_date; p.end_date=d.end_date
     p.status=(d.status or p.status).strip().lower()
@@ -122,22 +122,22 @@ def up(
 @router.delete("/projects/{pid}")
 def dp(
     pid: int,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db=Depends(get_db),
 ):
-    p = project_for_user(db, user, pid, supervisor_only=True)
+    p = project_for_user(db, user, pid, manager_only=True)
     db.delete(p); db.commit(); return {"status":"ok","msg":"Deleted successfully"}
 
 @router.get("/dashboard/kpi", response_model=DashboardKPI)
-def kpi(user: CurrentUser = Depends(require_site_supervisor), db=Depends(get_db)):
+def kpi(user: CurrentUser = Depends(require_site_manager), db=Depends(get_db)):
     start = datetime.combine(date.today(), dtime.min)
     project_ids = [pid for (pid,) in db.query(Project.project_id).filter(
-        Project.supervisor_id == user.id
+        Project.manager_id == user.id
     ).all()]
     return DashboardKPI(
         total_projects=len(project_ids),
-        ongoing_projects=db.query(Project).filter(Project.supervisor_id == user.id, Project.status=="in_progress").count(),
-        completed_projects=db.query(Project).filter(Project.supervisor_id == user.id, Project.status=="completed").count(),
+        ongoing_projects=db.query(Project).filter(Project.manager_id == user.id, Project.status=="in_progress").count(),
+        completed_projects=db.query(Project).filter(Project.manager_id == user.id, Project.status=="completed").count(),
         total_workers=db.query(Worker).filter(Worker.project_id.in_(project_ids)).count(),
         today_attendance=db.query(AttendanceLog).filter(AttendanceLog.project_id.in_(project_ids), AttendanceLog.check_in_time>=start).count(),
         pending_tasks=db.query(Task).filter(Task.project_id.in_(project_ids), Task.status.in_(["pending","in_progress"])).count(),

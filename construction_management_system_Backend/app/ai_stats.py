@@ -23,7 +23,7 @@ Terms used below
     ``final_trade IS NOT NULL`` decides adoption, so a low-confidence Gemini
     verdict that was thrown away is counted as triggered-but-not-adopted.
 ``was_overridden``
-    Back-filled by ``mark_decision_overridden`` when a supervisor hand-edits the
+    Back-filled by ``mark_decision_overridden`` when a manager hand-edits the
     trade afterwards. Those rows are the (prediction, ground truth) pairs that
     can be fed back into training.
 """

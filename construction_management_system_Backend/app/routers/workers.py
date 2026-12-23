@@ -8,7 +8,7 @@ from app.models import Worker, AttendanceLog, Project
 from app.worker_pool import get_project_workers
 from app.schemas import WorkerCreate, WorkerOut, WorkerWithStatus
 from app.schemas import CurrentUser, SkillLevelChangeIn, SkillLevelChangeOut
-from app.routers.auth import project_for_user, require_any_authorized, require_site_supervisor
+from app.routers.auth import project_for_user, require_any_authorized, require_site_manager
 from app.trade_levels import TRADE_LEVELS, trade_level
 
 router = APIRouter(tags=["👷 Workers"])
@@ -46,15 +46,15 @@ def _with_status(w: Worker, db: Session) -> WorkerWithStatus:
 @router.get("/workers", response_model=List[WorkerWithStatus])
 def list_workers(
     project_id: Optional[int] = None,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     if project_id:
-        project_for_user(db, user, project_id, supervisor_only=True)
+        project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
     else:
         workers = db.query(Worker).join(Project).filter(
-            Project.supervisor_id == user.id
+            Project.manager_id == user.id
         ).order_by(Worker.worker_id.desc()).all()
     return [_with_status(w, db) for w in workers]
 
@@ -62,16 +62,16 @@ def list_workers(
 @router.post("/workers", response_model=WorkerOut)
 def create_worker(
     d: WorkerCreate,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     if d.project_id:
-        project_for_user(db, user, d.project_id, supervisor_only=True)
+        project_for_user(db, user, d.project_id, manager_only=True)
     data = d.model_dump()
     # Auto-assign project when none was chosen: fall back to the first project.
     if data.get("project_id") is None:
         first_p = db.query(Project).filter(
-            Project.supervisor_id == user.id
+            Project.manager_id == user.id
         ).order_by(Project.project_id.asc()).first()
         data["project_id"] = first_p.project_id if first_p else None
     w = Worker(**data)
@@ -96,7 +96,7 @@ def get_worker(
     elif w.project_id is None:
         raise HTTPException(403, "This worker is not assigned to one of your projects")
     else:
-        project_for_user(db, user, w.project_id, supervisor_only=True)
+        project_for_user(db, user, w.project_id, manager_only=True)
     return _with_status(w, db)
 
 
@@ -104,7 +104,7 @@ def get_worker(
 def update_worker(
     wid: int,
     d: WorkerCreate,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     w = db.query(Worker).get(wid)
@@ -112,9 +112,9 @@ def update_worker(
         raise HTTPException(404, "Worker does not exist")
     if w.project_id is None:
         raise HTTPException(403, "This worker is not assigned to one of your projects")
-    project_for_user(db, user, w.project_id, supervisor_only=True)
+    project_for_user(db, user, w.project_id, manager_only=True)
     if d.project_id:
-        project_for_user(db, user, d.project_id, supervisor_only=True)
+        project_for_user(db, user, d.project_id, manager_only=True)
     for k, v in d.model_dump().items():
         setattr(w, k, v)
     db.commit()
@@ -125,7 +125,7 @@ def update_worker(
 @router.delete("/workers/{wid}")
 def delete_worker(
     wid: int,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     w = db.query(Worker).get(wid)
@@ -133,7 +133,7 @@ def delete_worker(
         raise HTTPException(404, "Worker does not exist")
     if w.project_id is None:
         raise HTTPException(403, "This worker is not assigned to one of your projects")
-    project_for_user(db, user, w.project_id, supervisor_only=True)
+    project_for_user(db, user, w.project_id, manager_only=True)
     # Ending a worker's access must also end their sessions. The counter is bumped
     # (and flushed) before the row disappears, so any token already handed out is
     # rejected by the auth dependency instead of staying valid until it expires.
@@ -148,28 +148,28 @@ def delete_worker(
 
 
 # ────────────────── Skill level (promote / demote) ──────────────────
-# The supervisor's Attendance page moves a worker exactly one level along the
+# The manager's Attendance page moves a worker exactly one level along the
 # four-level ladder. The ladder itself lives in app/trade_levels.py so this
 # endpoint cannot drift from the AI matcher / validation vocabulary, and the
 # path is fixed because the Flutter build was written against it.
 @router.patch(
-    "/supervisor/workers/{worker_id}/skill-level",
+    "/manager/workers/{worker_id}/skill-level",
     response_model=SkillLevelChangeOut,
 )
 def change_worker_skill_level(
     worker_id: int,
     d: SkillLevelChangeIn,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     w = db.query(Worker).get(worker_id)
     if not w:
         raise HTTPException(404, "Worker does not exist")
-    # Same project boundary as every other supervisor worker action: a worker
-    # that belongs to no project of this supervisor is not reachable at all.
+    # Same project boundary as every other manager worker action: a worker
+    # that belongs to no project of this manager is not reachable at all.
     if w.project_id is None:
         raise HTTPException(403, "This worker is not assigned to one of your projects")
-    project_for_user(db, user, w.project_id, supervisor_only=True)
+    project_for_user(db, user, w.project_id, manager_only=True)
 
     current_level = trade_level(w.trade)
     if current_level is None:

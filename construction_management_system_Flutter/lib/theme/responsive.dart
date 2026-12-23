@@ -12,7 +12,7 @@ class AppBreakpoints {
   /// Upper bound of tablet screens (>= phone is tablet, > tablet is desktop).
   static const double tablet = 1024;
 
-  /// Navigation switch point shared by supervisor & worker shells:
+  /// Navigation switch point shared by manager & worker shells:
   /// >= 700 uses the wide (sidebar) layout, < 700 uses the narrow (bottom nav).
   static const double navigation = 700;
 

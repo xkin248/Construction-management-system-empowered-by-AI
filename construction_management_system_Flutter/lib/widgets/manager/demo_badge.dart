@@ -4,7 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_theme.dart';
 
 /// Small "Demo Data" marker (spec PART F: sample records must be labelled so a
-/// supervisor never mistakes them for real site data).
+/// manager never mistakes them for real site data).
 ///
 /// The backend seed distinguishes its sample rows only by their names, so the
 /// badge is driven by [isDemoValue] rather than by a database flag.

@@ -23,7 +23,7 @@ class TokenStorage {
   static const _kUserType   = 'user_type';
   static const _kUserRole   = 'user_role';
   static const _kWorkerId   = 'worker_id';
-  static const _kSupervisor = 'supervisor_id';
+  static const _kManager = 'manager_id';
   static const _kProject    = 'project_id';
 
   // ── JWT token (secure on mobile/desktop, SharedPreferences on web) ─────────
@@ -62,8 +62,8 @@ class TokenStorage {
   static Future<int?> getWorkerId() async =>
       (await _sp).getInt(_kWorkerId);
 
-  static Future<int?> getSupervisorId() async =>
-      (await _sp).getInt(_kSupervisor);
+  static Future<int?> getManagerId() async =>
+      (await _sp).getInt(_kManager);
 
   static Future<int?> getProjectId() async =>
       (await _sp).getInt(_kProject);
@@ -73,14 +73,14 @@ class TokenStorage {
     required String userType,
     required String role,
     int? workerId,
-    int? supervisorId,
+    int? managerId,
     int? projectId,
   }) async {
     final sp = await _sp;
     await sp.setString(_kUserType, userType);
     await sp.setString(_kUserRole, role);
     if (workerId     != null) await sp.setInt(_kWorkerId,   workerId);
-    if (supervisorId != null) await sp.setInt(_kSupervisor, supervisorId);
+    if (managerId != null) await sp.setInt(_kManager, managerId);
     if (projectId    != null) await sp.setInt(_kProject,    projectId);
   }
 
@@ -100,7 +100,7 @@ class TokenStorage {
     await sp.remove(_kUserType);
     await sp.remove(_kUserRole);
     await sp.remove(_kWorkerId);
-    await sp.remove(_kSupervisor);
+    await sp.remove(_kManager);
     await sp.remove(_kProject);
   }
 

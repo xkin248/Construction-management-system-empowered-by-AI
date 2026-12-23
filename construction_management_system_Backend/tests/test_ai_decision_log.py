@@ -3,7 +3,7 @@
 Covers:
 * ``ai_decision_log`` rows written by ``analyze_task`` (trade_resolution) and
   ``auto_assign_tasks`` (auto_assign, skipped on dry runs),
-* back-filling ``was_overridden`` when a supervisor edits the trade,
+* back-filling ``was_overridden`` when a manager edits the trade,
 * the Gemini fallback in ``_resolve_detected_trades``: confident verdict wins,
   low-confidence verdict skips, and every degradation path (no key, exception,
   unparsable answer) keeps the previous rule/semantic behaviour.

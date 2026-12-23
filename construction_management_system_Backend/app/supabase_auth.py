@@ -1,6 +1,6 @@
 """Small server-side adapter for Supabase Auth email OTPs.
 
-BuildSmart continues to own its worker/supervisor records and application JWTs.
+BuildSmart continues to own its worker/manager records and application JWTs.
 Supabase Auth is used only as the email-code authority, so neither Supabase
 session tokens nor its project keys are ever returned to the Flutter client.
 """

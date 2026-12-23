@@ -5,7 +5,7 @@ Completion evidence follows the same rules as the attendance selfie (see
 byte sniffing, size cap and a directory outside the code tree. The two flows
 stay apart on disk (``uploads/task_completion`` vs ``uploads/attendance``) so
 retention or review policies can differ, and because a task photo is owned by
-the task — not by a worker or a supervisor row.
+the task — not by a worker or a manager row.
 
 The path stored on ``Task.completion_photo_path`` is always relative to
 ``UPLOAD_DIR`` so it can be replayed through an authenticated endpoint.

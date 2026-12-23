@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// The supervisor's active project scope.
+/// The manager's active project scope.
 ///
 /// It intentionally lives above individual pages: selecting a project in the
 /// shell must filter Tasks, Workers and Files consistently rather than only

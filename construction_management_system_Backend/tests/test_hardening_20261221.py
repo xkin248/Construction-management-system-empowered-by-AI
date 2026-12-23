@@ -43,7 +43,7 @@ from app.models import (
     File as DBFile,
     Notification,
     Project,
-    Supervisor,
+    Manager,
     Worker,
 )
 from app.notification_service import send_notification
@@ -90,12 +90,12 @@ def api_client(session_factory):
 
 
 @pytest.fixture()
-def supervisor(db):
-    row = Supervisor(
+def manager(db):
+    row = Manager(
         full_name="Site Boss",
         email="boss@example.com",
         password_hash=hpw("secret123"),
-        role="site_supervisor",
+        role="site_manager",
     )
     db.add(row)
     db.commit()
@@ -104,7 +104,7 @@ def supervisor(db):
 
 
 @pytest.fixture()
-def worker(db, supervisor):
+def worker(db, manager):
     row = Worker(
         name="Ah Kow",
         email="worker@example.com",
@@ -119,11 +119,11 @@ def worker(db, supervisor):
 
 
 @pytest.fixture()
-def project(db, supervisor):
+def project(db, manager):
     row = Project(
         project_name="Hardening Site",
         location_address="1 Test Road",
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
         center_lat=3.1390,
         center_lng=101.6869,
         fence_radius=5000.0,
@@ -163,7 +163,7 @@ def _upload(content: bytes, filename: str, content_type: str, size=None) -> Uplo
 
 
 # ─────────────── 1) file category validation on PUT /files/{id} ───────────────
-def _db_file(db, supervisor, category="daily_site_photo") -> DBFile:
+def _db_file(db, manager, category="daily_site_photo") -> DBFile:
     row = DBFile(
         original_name="site.jpg",
         stored_name="site.jpg",
@@ -171,7 +171,7 @@ def _db_file(db, supervisor, category="daily_site_photo") -> DBFile:
         file_size=1234,
         mime_type="image/jpeg",
         file_category=category,
-        uploaded_by=supervisor.supervisor_id,
+        uploaded_by=manager.manager_id,
         project_id=None,
     )
     db.add(row)
@@ -181,10 +181,10 @@ def _db_file(db, supervisor, category="daily_site_photo") -> DBFile:
 
 
 def test_update_file_rejects_unknown_category_and_lists_allowed_values(
-    api_client, db, supervisor
+    api_client, db, manager
 ):
-    row = _db_file(db, supervisor)
-    token = mk_tok(supervisor.email, "supervisor", tv=0)
+    row = _db_file(db, manager)
+    token = mk_tok(manager.email, "manager", tv=0)
 
     resp = api_client.put(
         f"{API}/files/{row.file_id}",
@@ -203,9 +203,9 @@ def test_update_file_rejects_unknown_category_and_lists_allowed_values(
     assert db.query(DBFile).get(row.file_id).file_category == "daily_site_photo"
 
 
-def test_update_file_accepts_legacy_value_and_normalises_it(api_client, db, supervisor):
-    row = _db_file(db, supervisor)
-    token = mk_tok(supervisor.email, "supervisor", tv=0)
+def test_update_file_accepts_legacy_value_and_normalises_it(api_client, db, manager):
+    row = _db_file(db, manager)
+    token = mk_tok(manager.email, "manager", tv=0)
 
     resp = api_client.put(
         f"{API}/files/{row.file_id}",
@@ -325,10 +325,10 @@ def test_save_upload_file_rejects_declared_oversized_without_temp_file(upload_ro
 
 
 # ─────────────────────────── 3) notification dedupe ───────────────────────────
-def test_send_notification_deduplicates_identical_key(db, supervisor):
+def test_send_notification_deduplicates_identical_key(db, manager):
     first = send_notification(
         db,
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
         notification_type="task_overdue",
         title="Task overdue",
         content="Task 7 is overdue",
@@ -336,7 +336,7 @@ def test_send_notification_deduplicates_identical_key(db, supervisor):
     )
     second = send_notification(
         db,
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
         notification_type="task_overdue",
         title="Task overdue",
         content="Task 7 is overdue",
@@ -348,12 +348,12 @@ def test_send_notification_deduplicates_identical_key(db, supervisor):
     assert db.query(Notification).count() == 1
 
 
-def test_send_notification_without_dedupe_key_writes_every_call(db, supervisor):
+def test_send_notification_without_dedupe_key_writes_every_call(db, manager):
     for _ in range(2):
         assert (
             send_notification(
                 db,
-                supervisor_id=supervisor.supervisor_id,
+                manager_id=manager.manager_id,
                 notification_type="task_overdue",
                 title="Task overdue",
                 content="Task 7 is overdue",
@@ -442,14 +442,14 @@ def _login(api_client, email: str, password: str) -> str:
     return resp.json()["access_token"]
 
 
-def test_old_token_rejected_after_token_version_bump(api_client, db, supervisor):
-    old_token = _login(api_client, supervisor.email, "secret123")
+def test_old_token_rejected_after_token_version_bump(api_client, db, manager):
+    old_token = _login(api_client, manager.email, "secret123")
     headers = {"Authorization": f"Bearer {old_token}"}
     assert api_client.get(f"{API}/auth/me", headers=headers).status_code == 200
 
-    db.query(Supervisor).filter(
-        Supervisor.supervisor_id == supervisor.supervisor_id
-    ).update({Supervisor.token_version: 1})
+    db.query(Manager).filter(
+        Manager.manager_id == manager.manager_id
+    ).update({Manager.token_version: 1})
     db.commit()
 
     denied = api_client.get(f"{API}/auth/me", headers=headers)
@@ -457,16 +457,16 @@ def test_old_token_rejected_after_token_version_bump(api_client, db, supervisor)
 
     fresh = api_client.get(
         f"{API}/auth/me",
-        headers={"Authorization": f"Bearer {mk_tok(supervisor.email, 'supervisor', tv=1)}"},
+        headers={"Authorization": f"Bearer {mk_tok(manager.email, 'manager', tv=1)}"},
     )
     assert fresh.status_code == 200, fresh.text
 
 
-def test_token_without_tv_claim_works_until_a_bump(api_client, db, supervisor):
+def test_token_without_tv_claim_works_until_a_bump(api_client, db, manager):
     """Legacy tokens carry no ``tv``; they must keep working for tv == 0 accounts."""
     payload = {
-        "sub": supervisor.email,
-        "user_type": "supervisor",
+        "sub": manager.email,
+        "user_type": "manager",
         "exp": datetime.utcnow() + timedelta(minutes=30),
     }
     legacy_token = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
@@ -474,9 +474,9 @@ def test_token_without_tv_claim_works_until_a_bump(api_client, db, supervisor):
 
     assert api_client.get(f"{API}/auth/me", headers=headers).status_code == 200
 
-    db.query(Supervisor).filter(
-        Supervisor.supervisor_id == supervisor.supervisor_id
-    ).update({Supervisor.token_version: 1})
+    db.query(Manager).filter(
+        Manager.manager_id == manager.manager_id
+    ).update({Manager.token_version: 1})
     db.commit()
 
     assert api_client.get(f"{API}/auth/me", headers=headers).status_code == 401
@@ -484,7 +484,7 @@ def test_token_without_tv_claim_works_until_a_bump(api_client, db, supervisor):
 
 # ─────────────────── 6) password reset OTP rate limiting ───────────────────
 def test_password_reset_blocks_email_after_repeated_bad_otp(
-    api_client, db, monkeypatch, supervisor
+    api_client, db, monkeypatch, manager
 ):
     def _reject_otp(*, email: str, code: str):
         raise HTTPException(400, "Invalid verification code")
@@ -496,13 +496,13 @@ def test_password_reset_blocks_email_after_repeated_bad_otp(
     # Keep the per-IP window out of the way so the email dimension is isolated.
     monkeypatch.setattr(rate_limit.password_reset_ip, "limit", 100)
 
-    body = {"email": supervisor.email, "otp_code": "000000", "password": "NewSecret123"}
+    body = {"email": manager.email, "otp_code": "000000", "password": "NewSecret123"}
     for attempt in range(per_email_limit):
         resp = api_client.post(f"{API}/auth/password/reset", json=body)
         assert resp.status_code == 400, f"attempt {attempt}: {resp.text}"
 
     assert (
-        rate_limit.password_reset_verify_email.current(supervisor.email)
+        rate_limit.password_reset_verify_email.current(manager.email)
         == per_email_limit
     )
 
@@ -512,7 +512,7 @@ def test_password_reset_blocks_email_after_repeated_bad_otp(
     assert "verification attempts for this email" in blocked.json()["detail"]
     # A blocked guess must not have reset the password.
     db.expire_all()
-    row = db.query(Supervisor).filter(Supervisor.email == supervisor.email).first()
+    row = db.query(Manager).filter(Manager.email == manager.email).first()
     assert row.token_version == 0
 
 

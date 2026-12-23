@@ -134,7 +134,7 @@ class ApiService {
     if (m['access_token'] != null) ut(m['access_token']);
     return {
       'access_token': m['access_token'] ?? '',
-      'user_type': m['user_type'] ?? 'supervisor',
+      'user_type': m['user_type'] ?? 'manager',
       'user': Map.from(m['user'] ?? {}),
     };
   }
@@ -278,8 +278,8 @@ class ApiService {
   Future<Map> workerTodayAttendance() async =>
       Map.from((await dio.get('/attendance/worker/today')).data);
 
-  // ───────── Supervisor Authenticated Attendance ─────────
-  Future<Map> supervisorCheckIn({
+  // ───────── Manager Authenticated Attendance ─────────
+  Future<Map> managerCheckIn({
     required int projectId,
     required double lat,
     required double lng,
@@ -292,7 +292,7 @@ class ApiService {
     bool? isMockLocation,
     String? photoTakenAt,
   }) async =>
-      Map.from((await dio.post('/attendance/supervisor/check-in', data: {
+      Map.from((await dio.post('/attendance/manager/check-in', data: {
         'project_id': projectId,
         'lat': lat,
         'lng': lng,
@@ -307,7 +307,7 @@ class ApiService {
       }))
           .data);
 
-  Future<Map> supervisorCheckOut({
+  Future<Map> managerCheckOut({
     required double lat,
     required double lng,
     String? deviceInfo,
@@ -318,7 +318,7 @@ class ApiService {
     bool? isMockLocation,
     String? photoTakenAt,
   }) async =>
-      Map.from((await dio.post('/attendance/supervisor/check-out', data: {
+      Map.from((await dio.post('/attendance/manager/check-out', data: {
         'lat': lat,
         'lng': lng,
         if (deviceInfo != null) 'device_info': deviceInfo,
@@ -331,8 +331,8 @@ class ApiService {
       }))
           .data);
 
-  Future<Map> supervisorTodayAttendance() async =>
-      Map.from((await dio.get('/attendance/supervisor/today')).data);
+  Future<Map> managerTodayAttendance() async =>
+      Map.from((await dio.get('/attendance/manager/today')).data);
 
   Future<Map> workerHeartbeat({
     required int attendanceId,
@@ -374,7 +374,7 @@ class ApiService {
 
   /// Daily-record history of the three common tasks, newest date first.
   ///
-  /// Read-only helper for the supervisor project detail tab: the same endpoint
+  /// Read-only helper for the manager project detail tab: the same endpoint
   /// the worker app uses, only widened to a number of days.
   Future<List> commonTaskHistory({int? projectId, int days = 7}) async =>
       (await dio.get('/common-tasks', queryParameters: {
@@ -403,7 +403,7 @@ class ApiService {
   String commonTaskPhotoUrl(int instanceId) =>
       '$baseUrl$p/common-tasks/$instanceId/photo';
 
-  // ───────── Request for Inspection roster (supervisor) ─────────
+  // ───────── Request for Inspection roster (manager) ─────────
 
   /// Foremen of a project that may be put on the inspection roster.
   ///
@@ -527,7 +527,7 @@ class ApiService {
 
   Future<List> getTasks(int pid) async =>
       (await dio.get('/projects/$pid/tasks')).data as List;
-  Future<List> getSupervisorTasks({int? pid}) async => (await dio.get('/tasks',
+  Future<List> getManagerTasks({int? pid}) async => (await dio.get('/tasks',
           queryParameters: pid == null ? null : {'project_id': pid}))
       .data as List;
   Future<Map> getTask(int taskId) async =>
@@ -560,7 +560,7 @@ class ApiService {
   Future<List> getTaskLogs(int taskId) async =>
       (await dio.get('/tasks/$taskId/logs')).data as List;
 
-  /// Reopen a completed task (supervisor only).
+  /// Reopen a completed task (manager only).
   ///
   /// Deliberately not routed through [updateTask]: the backend rejects backward
   /// transitions on PUT, and a reopen is privileged and must carry a written
@@ -572,7 +572,7 @@ class ApiService {
               data: {'status': targetStatus, 'reason': reason}))
           .data);
 
-  /// Supervisor-only evidence decision.  Completion is deliberately a second
+  /// Manager-only evidence decision.  Completion is deliberately a second
   /// step: a worker submission is not counted as an approved task until this
   /// endpoint records the review.
   Future<Map> reviewTask(int taskId, String decision, {String? reason}) async =>
@@ -640,13 +640,13 @@ class ApiService {
   /// (`general worker → semi skilled worker → skilled worker → foreman`).
   ///
   /// Contract fixed by the backend — do not rename the path or the body key:
-  /// `PATCH /supervisor/workers/{worker_id}/skill-level` with
+  /// `PATCH /manager/workers/{worker_id}/skill-level` with
   /// `{"direction": "promote" | "demote"}`. Success returns
   /// `{worker_id, name, trade, previous_trade}`. Failures: 403 when the worker
-  /// is not on one of this supervisor's projects, 404 when the worker does not
+  /// is not on one of this manager's projects, 404 when the worker does not
   /// exist, 422 when the step is out of bounds or the direction is invalid.
   Future<Map> changeWorkerSkillLevel(int workerId, String direction) async =>
-      Map.from((await dio.patch('/supervisor/workers/$workerId/skill-level',
+      Map.from((await dio.patch('/manager/workers/$workerId/skill-level',
               data: {'direction': direction}))
           .data);
 
@@ -658,7 +658,7 @@ class ApiService {
   /// Today's log of a single worker, including the selfie URLs and the GPS
   /// distance recorded at check-in / check-out.
   ///
-  /// `/attendance/today` only reports a summary row, so the supervisor screens
+  /// `/attendance/today` only reports a summary row, so the manager screens
   /// fetch this detail on demand to prove the on-site selfie and the fence
   /// distance (spec PART B8). Returns `null` when the worker has no log today.
   Future<Map?> attendanceWorkerToday(int workerId) async {

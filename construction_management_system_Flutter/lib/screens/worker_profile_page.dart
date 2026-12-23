@@ -227,7 +227,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(
-              wT(en: 'Not set — ask your supervisor', ms: 'Belum ditetapkan', zh: '未设置，请联系监理'),
+              wT(en: 'Not set — ask your manager', ms: 'Belum ditetapkan', zh: '未设置，请联系监理'),
               style: GoogleFonts.inter(fontSize: 13.5, color: AppColors.textMuted),
             ),
           ),
@@ -267,7 +267,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
     );
   }
 
-  /// A worker may see the skill level assigned by a supervisor, but cannot
+  /// A worker may see the skill level assigned by a manager, but cannot
   /// mistake the profile for a self-service level selector.
   Widget _lockedTradeCard() {
     // Only whitelisted levels ([TradeLevels]) are ever displayed; a dirty
@@ -294,9 +294,9 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
         const SizedBox(height: 6),
         Text(
           wT(
-            en: 'Your supervisor assigns this level.',
-            ms: 'Tahap ini ditetapkan oleh penyelia.',
-            zh: '此等级由主管设定。',
+            en: 'Your manager assigns this level.',
+            ms: 'Tahap ini ditetapkan oleh pengurus.',
+            zh: '此等级由经理设定。',
           ),
           style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted),
         ),

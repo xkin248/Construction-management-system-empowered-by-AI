@@ -18,8 +18,8 @@
 | 范围 | 命令/方式 | 结果 |
 |---|---|---|
 | 后端完整测试 | `python -m pytest -q -rA` | PASS — 无失败案例 |
-| 新增考勤权限回归 | 未登入、工人、主管访问 attendance summary / weekly stats | PASS |
-| 文件跨主管隔离 | 第二名主管列出、下载、编辑、删除他人项目文件 | PASS — 已拒绝 |
+| 新增考勤权限回归 | 未登入、工人、经理访问 attendance summary / weekly stats | PASS |
+| 文件跨经理隔离 | 第二名经理列出、下载、编辑、删除他人项目文件 | PASS — 已拒绝 |
 | Approved 任务状态 | Worker task board、完成统计、同步更新时间 | PASS |
 | Python 编译检查 | `python -m compileall app` | PASS |
 | Flutter 静态分析 | `flutter analyze` | PASS |
@@ -30,8 +30,8 @@
 
 | ID | 修复内容 | 验证方式 |
 |---|---|---|
-| FIX-01 | 考勤 Today、指定工人 Today、Weekly Stats 需要登入，并限制到主管自己的项目 | 自动权限回归测试 |
-| FIX-02 | 文件 upload/list/download/update/delete 按当前主管所属项目限制 | 自动跨主管文件测试 |
+| FIX-01 | 考勤 Today、指定工人 Today、Weekly Stats 需要登入，并限制到经理自己的项目 | 自动权限回归测试 |
+| FIX-02 | 文件 upload/list/download/update/delete 按当前经理所属项目限制 | 自动跨经理文件测试 |
 | FIX-03 | `approved` 与旧 `completed` 一律视为任务完成 | 自动 worker task board 测试 + 后端回归 |
 | FIX-04 | Approved 任务不会进入 AI Auto-Assign 的可重新派工清单 | 后端状态逻辑测试 |
 | FIX-05 | 工人完成照片使用认证请求读取 | Flutter 静态检查；需人工打开图片确认 |
@@ -43,9 +43,9 @@
 
 请使用 [MANUAL_UAT_CHECKLIST_ZH.md](MANUAL_UAT_CHECKLIST_ZH.md) 逐项勾选。以下为上线前优先项：
 
-- [ ] **R01** 工人提交照片 → 主管 Approve → 工人任务进入 Completed。
+- [ ] **R01** 工人提交照片 → 经理 Approve → 工人任务进入 Completed。
 - [ ] **R02** Approved 任务在 Dashboard、项目详情、AI prediction 显示正确。
-- [ ] **R03** 主管与工人都能打开完成照片。
+- [ ] **R03** 经理与工人都能打开完成照片。
 - [ ] **R04** Reject 不填写理由时被阻止。
 - [ ] **R05** 无痕/登出后不能查看考勤资料。
 - [ ] **R06** 切换 Project A/B 时 Tasks、Workers、Attendance、Files 同步。
@@ -67,7 +67,7 @@
 1. R01–R08 全部通过；
 2. GPS 围栏内/外与相机自拍通过；
 3. 文件上传、预览、下载、跨项目权限通过；
-4. 至少以两名主管、两名工人完成一次权限隔离测试。
+4. 至少以两名经理、两名工人完成一次权限隔离测试。
 
 ## 7. 问题回报格式
 
@@ -75,7 +75,7 @@
 案例编号：例如 R03
 严重性：P0 / P1 / P2
 环境：网页 / Android；本地 / 线上；设备与浏览器版本
-帐号角色：主管 / 工人（不要写密码）
+帐号角色：经理 / 工人（不要写密码）
 项目、任务或文件 ID：
 操作步骤：
 预期结果：
@@ -85,10 +85,10 @@
 是否可重复：每次 / 偶尔 / 一次
 ```
 
-## 8. 增量验证：trade 治理与 supervisor 升降级（2026-12-18 至 2026-12-19）
+## 8. 增量验证：trade 治理与 manager 升降级（2026-12-18 至 2026-12-19）
 
 **验证期间：** 2026-12-18 至 2026-12-19（Asia/Singapore）
-**后端版本：** GitHub commit `ba8a406`（`feat(trade): guard trade writes and add supervisor skill-level endpoint`）
+**后端版本：** GitHub commit `ba8a406`（`feat(trade): guard trade writes and add manager skill-level endpoint`）
 **前端样式修正：** commit `f891196`（考勤卡片等级行按钮右对齐）
 **线上 `/health` revision：** `ba8a40680c36e66b34f220cbaaa655d07b9f8095`，version 1.28.0，database ok
 
@@ -117,7 +117,7 @@
 
 | 文件 | 位置 | 改动 | 结果 |
 |---|---|---|---|
-| `lib/widgets/supervisor/attendance_log_card.dart` | 等级行 | `TradeLevels.label` 改为 `TradeLevels.strict(...) ?? '—'` | PASS |
+| `lib/widgets/manager/attendance_log_card.dart` | 等级行 | `TradeLevels.label` 改为 `TradeLevels.strict(...) ?? '—'` | PASS |
 | `lib/widgets/tasks/assign_worker_tile.dart` | 第 25 行 | 同上 | PASS |
 | `lib/widgets/tasks/task_card.dart` | 第 556 行 | 同上 | PASS |
 
@@ -128,14 +128,14 @@
 
 | 项目 | 内容 |
 |---|---|
-| 接口 | `PATCH /api/supervisor/workers/{worker_id}/skill-level` |
+| 接口 | `PATCH /api/manager/workers/{worker_id}/skill-level` |
 | 请求体 | `{"direction": "promote" \| "demote"}` |
 | 成功响应 | `worker_id`、`name`、`trade`、`previous_trade` |
-| 鉴权 | 沿用 supervisor 登录态，并校验所属 project 范围 |
-| 用例文件 | `tests/test_supervisor_skill_level.py`（新增 17 个用例，`--collect-only` 采集到 17 个） |
+| 鉴权 | 沿用 manager 登录态，并校验所属 project 范围 |
+| 用例文件 | `tests/test_manager_skill_level.py`（新增 17 个用例，`--collect-only` 采集到 17 个） |
 | 全量回归 | `pytest tests -q` → 256 passed |
 
-错误分支覆盖：非法 `direction` 由 Pydantic 返回 422；foreman 再升级 / general worker 再降级返回 422；未知 worker 返回 404；跨 project、无 project、非 supervisor 返回 403；匿名返回 401。
+错误分支覆盖：非法 `direction` 由 Pydantic 返回 422；foreman 再升级 / general worker 再降级返回 422；未知 worker 返回 404；跨 project、无 project、非 manager 返回 403；匿名返回 401。
 
 ### 8.4 线上部署与接口实测
 
@@ -143,12 +143,12 @@
 |---|---|
 | 推送远端 main | PASS — 远端 main = `ba8a406` |
 | Render 部署 | PASS — `/health` revision = `ba8a40680c36e66b34f220cbaaa655d07b9f8095`，version 1.28.0，database ok |
-| OpenAPI 路由 | PASS — 78 paths，包含 `/api/supervisor/workers/{worker_id}/skill-level` |
-| 主管账号登入 | 200，`user_type` = supervisor |
+| OpenAPI 路由 | PASS — 78 paths，包含 `/api/manager/workers/{worker_id}/skill-level` |
+| 经理账号登入 | 200，`user_type` = manager |
 | promote 实测 | 200 — `worker_id=12` 由 `semi skilled worker` → `skilled worker` |
 | demote 实测 | 200 — 由 `skilled worker` → `semi skilled worker` |
 | 数据复原 | 已复核，worker 12 恢复原值 |
-| 工人账号越权 | 403 — `This feature is only available to Site Supervisor accounts` |
+| 工人账号越权 | 403 — `This feature is only available to Site Manager accounts` |
 
 ### 8.5 客户端验收（模拟器）
 
@@ -159,7 +159,7 @@
 | 修改时间 | 2026-12-19 01:18:01 |
 | SHA-256 | `93AD7A8107F906400188A78005DFE1F11AEDE63DF1A5B4783CEF3D817A6D2020` |
 | 模拟器环境 | AVD Pixel_7 / `emulator-5554` / Android 14 |
-| 往返验证 | PASS — 以 `BuildSmart_Test` 项目完成一次主管端往返操作 |
+| 往返验证 | PASS — 以 `BuildSmart_Test` 项目完成一次经理端往返操作 |
 | 布局告警 | 0 条 `RenderFlex overflowed` |
 
 说明：本项为人工在模拟器上完成的操作验证，未纳入自动回归脚本。

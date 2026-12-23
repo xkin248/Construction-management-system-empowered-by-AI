@@ -3,9 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/app_settings.dart';
 import '../../theme/app_theme.dart';
-import '../supervisor/demo_badge.dart';
+import '../manager/demo_badge.dart';
 
-/// Live blocks of the supervisor dashboard (spec PART B3):
+/// Live blocks of the manager dashboard (spec PART B3):
 /// Live Project Status, Live Attendance, Today's Common Tasks and Alerts.
 ///
 /// All four share the same shell so the dashboard reads as one grid on wide

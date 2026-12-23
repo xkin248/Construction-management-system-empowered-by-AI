@@ -14,7 +14,7 @@ backend modules include `app/routers/ai_task.py`, `attendance.py`,
 - Map the current allowed state transitions before changing one. Both
   `approved` and legacy `completed` are terminal task states; preserve their
   downstream KPI/report behavior unless requirements explicitly change it.
-- Keep task completion evidence, supervisor review/reopen actions, progress
+- Keep task completion evidence, manager review/reopen actions, progress
   logs, actor identity, timestamps, and required reasons internally coherent.
   A privileged reopen must not erase the prior evidence trail.
 - Preserve project and worker ownership when assigning or completing tasks.

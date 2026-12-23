@@ -290,7 +290,7 @@ class TaskCardState extends State<TaskCard> {
     }
   }
 
-  /// Reopen an approved task through the dedicated supervisor endpoint.
+  /// Reopen an approved task through the dedicated manager endpoint.
   ///
   /// `completed` is forward-only for [ApiService.updateTask] (the backend
   /// rejects the backward edge on PUT so a stray edit cannot undo a sign-off),
@@ -397,10 +397,10 @@ class TaskCardState extends State<TaskCard> {
       TaskStatusNotifier.notify();
       toast(AppStrings.t('tasks.reopenDone'));
     } on DioException catch (e) {
-      // 403 = not a supervisor; the backend is the authority here, so surface
+      // 403 = not a manager; the backend is the authority here, so surface
       // the reason instead of a generic failure.
       toast(e.response?.statusCode == 403
-          ? AppStrings.t('tasks.reopenSupervisorOnly')
+          ? AppStrings.t('tasks.reopenManagerOnly')
           : AppStrings.t('tasks.reopenFailed'));
     } catch (e) {
       toast(AppStrings.t('tasks.reopenFailed'));

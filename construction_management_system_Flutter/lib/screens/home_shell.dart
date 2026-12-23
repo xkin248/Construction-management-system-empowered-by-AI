@@ -62,7 +62,7 @@ String _navT(String en) {
   return AppSettings.t(en, zh[en], ms[en]);
 }
 
-/// Supervisor navigation holds exactly the four places daily work happens:
+/// Manager navigation holds exactly the four places daily work happens:
 /// Dashboard / Projects / Attendance / Profile. Every secondary screen
 /// (Tasks, Workers, Files, Notifications, Settings) is reached from inside
 /// those pages, so neither the sidebar nor the bottom bar needs extra slots.
@@ -162,7 +162,7 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  /// Role guard: worker accounts must never enter the supervisor HomeShell.
+  /// Role guard: worker accounts must never enter the manager HomeShell.
   /// Redirects immediately to WorkerHomeShell and fixes stale cached role.
   Future<void> _guardWorkerEntry() async {
     try {
@@ -210,7 +210,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// The top-bar selector must only ever show projects returned for the
-  /// signed-in supervisor. It is intentionally a display/scope affordance;
+  /// signed-in manager. It is intentionally a display/scope affordance;
   /// individual screens keep their existing API-backed filters.
   Future<void> _loadProjects() async {
     try {
@@ -220,7 +220,7 @@ class _HomeShellState extends State<HomeShell> {
         _syncProjectScopeLabel();
       }
     } catch (_) {
-      // A failed optional selector must not block the supervisor shell.
+      // A failed optional selector must not block the manager shell.
     }
   }
 

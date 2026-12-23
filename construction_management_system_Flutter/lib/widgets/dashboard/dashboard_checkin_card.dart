@@ -3,16 +3,16 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_theme.dart';
 import '../../l10n/app_strings.dart';
 
-/// Supervisor quick check-in card. Fully controlled by the page: the location
+/// Manager quick check-in card. Fully controlled by the page: the location
 /// lookup, API calls and permission flow all stay in the screen.
-class SupervisorCheckInCard extends StatelessWidget {
+class ManagerCheckInCard extends StatelessWidget {
   final bool checkedIn;
   final bool loading;
   final String message;
   final VoidCallback onCheckIn;
   final VoidCallback onCheckOut;
 
-  const SupervisorCheckInCard({
+  const ManagerCheckInCard({
     super.key,
     required this.checkedIn,
     required this.loading,

@@ -17,7 +17,7 @@ from app.routers.auth import (
     project_for_user,
     require_worker,
     require_any_authorized,
-    require_site_supervisor,
+    require_site_manager,
 )
 from app.task_photo import (
     PhotoError,
@@ -43,7 +43,7 @@ router = APIRouter(tags=["🤖 Tasks & AI Assignment"])
 STATUS_TO_PROGRESS = {
     "pending": 0,
     "in_progress": 50,
-    # A worker has supplied the final evidence, but a supervisor still has to
+    # A worker has supplied the final evidence, but a manager still has to
     # accept or reject it.  It is intentionally 100% work-progress while not
     # being a completed/approved task for reporting purposes.
     "submitted": 100,
@@ -73,8 +73,8 @@ def _trade_from_payload(payload: Dict[str, Any]) -> Optional[str]:
 
 def _authorize_task_access(db: Session, task: Task, user: CurrentUser) -> None:
     """Enforce ownership before exposing or changing a task."""
-    if user.user_type == "supervisor":
-        project_for_user(db, user, task.project_id, supervisor_only=True)
+    if user.user_type == "manager":
+        project_for_user(db, user, task.project_id, manager_only=True)
         return
 
     assigned = task.assigned_worker_id == user.id or any(
@@ -89,13 +89,13 @@ def _authorize_task_access(db: Session, task: Task, user: CurrentUser) -> None:
 #
 # The completed -> in_progress / pending edges are listed here as the single
 # source of truth, but they are *reopen-only*: the generic update endpoint still
-# rejects them (see _validate_status_transition), and only the supervisor-only
+# rejects them (see _validate_status_transition), and only the manager-only
 # reopen endpoint may use them, together with an audit entry. Keeping one map
 # means the front-end status picker can render every legal edge from the same
 # definition the API validates against.
 TASK_STATUS_TRANSITIONS = {
     "pending": {"in_progress"},
-    # ``completed`` remains a legacy supervisor-only compatibility state.
+    # ``completed`` remains a legacy manager-only compatibility state.
     # Field workers submit evidence through /complete, which lands at
     # ``submitted`` and therefore cannot silently bypass review.
     "in_progress": {"submitted", "completed", "pending"},
@@ -139,7 +139,7 @@ def _validate_status_transition(old_status: str, new_status: str, allow_reopen: 
             400,
             f"Invalid task status transition: {old_status} -> {new_status}. "
             "A completed task can only be reopened through the reopen endpoint "
-            "(supervisor only, reason required).",
+            "(manager only, reason required).",
         )
 
 
@@ -236,7 +236,7 @@ def _parse_date(value: Any) -> Optional[date]:
 def _parse_datetime(value: Any) -> Optional[datetime]:
     """Parse a planned start (date or ISO datetime) coming from the client.
 
-    The supervisor form sends the planned start of the work window; the column
+    The manager form sends the planned start of the work window; the column
     (``Task.started_at``) already exists, so this only widens what the API
     accepts instead of adding a migration. Empty / unusable values fall back to
     None, which keeps the automatic "stamped on first in_progress" behaviour.
@@ -362,14 +362,14 @@ def _notify_task_review(
     decision: str,
     reason: Optional[str] = None,
 ) -> None:
-    """Write a durable worker notification for a supervisor review decision."""
+    """Write a durable worker notification for a manager review decision."""
     from app.models import WorkerNotification
     from app.services.fcm import send_to_device
 
     approved = decision == "approved"
     title = "Task approved" if approved else "Task needs rework"
     if approved:
-        content = f'Your task "{task.task_name}" was approved by the supervisor.'
+        content = f'Your task "{task.task_name}" was approved by the manager.'
     else:
         suffix = f" Reason: {reason}" if reason else ""
         content = f'Your task "{task.task_name}" needs rework.{suffix}'
@@ -393,15 +393,15 @@ def _notify_task_review(
             })
 
 
-def _notify_supervisor_submission(db: Session, task: Task) -> None:
-    """Put a task-review action in the owning supervisor's notification inbox."""
+def _notify_manager_submission(db: Session, task: Task) -> None:
+    """Put a task-review action in the owning manager's notification inbox."""
     from app.models import Notification
 
     project = task.project or db.get(Project, task.project_id)
-    if not project or not project.supervisor_id:
+    if not project or not project.manager_id:
         return
     db.add(Notification(
-        supervisor_id=project.supervisor_id,
+        manager_id=project.manager_id,
         notification_type="task_review",
         title="Task evidence awaiting review",
         content=f'"{task.task_name}" has been submitted with photo evidence.',
@@ -424,7 +424,7 @@ def _task_load_options():
 def _serialize_task(task: Task) -> Dict[str, Any]:
     data = TaskOut.model_validate(task).model_dump(mode="json")
     data["ok"] = True
-    # Supervisor-set progress wins; fall back to the status-derived value so
+    # Manager-set progress wins; fall back to the status-derived value so
     # tasks without an explicit progress still display a sensible percentage.
     data["progress"] = (
         task.progress
@@ -433,7 +433,7 @@ def _serialize_task(task: Task) -> Dict[str, Any]:
     )
     data["project_name"] = task.project.project_name if task.project else None
     # Completion evidence: expose the review URL (never the raw storage path) so
-    # the worker and the supervisor can open the photo but cannot guess at other
+    # the worker and the manager can open the photo but cannot guess at other
     # tasks' files on disk.
     data["completion_photo_url"] = task_photo_url(task.task_id, task.completion_photo_path)
     data["completion_photo_at"] = (
@@ -447,7 +447,7 @@ def _attach_completion_photo(task: Task, payload: Dict[str, Any], *, worker_id: 
 
     A task may only reach ``completed`` with photographic evidence: either this
     request carries one, or the task already has one stored (the normal case
-    when a worker closed the task and a supervisor is only touching metadata).
+    when a worker closed the task and a manager is only touching metadata).
     This is the backend half of the rule the worker app enforces in its UI, so
     the rule cannot be skipped by calling the API directly.
 
@@ -501,12 +501,12 @@ def list_tasks(
     db: Session = Depends(get_db),
 ):
     # Serialised through _serialize_task (not TaskOut) so the list carries the
-    # completion evidence fields too — the supervisor opens the task detail page
+    # completion evidence fields too — the manager opens the task detail page
     # straight from a list row, and would otherwise land on a card without the
     # photo URL until it refetched.
     query = db.query(Task).options(*_task_load_options()).filter(Task.project_id == pid)
-    if user.user_type == "supervisor":
-        project_for_user(db, user, pid, supervisor_only=True)
+    if user.user_type == "manager":
+        project_for_user(db, user, pid, manager_only=True)
     else:
         query = query.filter(
             or_(
@@ -519,7 +519,7 @@ def list_tasks(
 
 
 @router.get("/tasks")
-def list_supervisor_tasks(
+def list_manager_tasks(
     response: Response,
     project_id: Optional[int] = Query(default=None),
     limit: Optional[int] = Query(
@@ -527,18 +527,18 @@ def list_supervisor_tasks(
         description="Page size. Omit to keep returning every matching task.",
     ),
     offset: int = Query(default=0, ge=0, description="Rows to skip before paging."),
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Return one supervisor-scoped task board without one request per project."""
+    """Return one manager-scoped task board without one request per project."""
     query = (
         db.query(Task)
         .options(*_task_load_options())
         .join(Project, Task.project_id == Project.project_id)
-        .filter(Project.supervisor_id == user.id)
+        .filter(Project.manager_id == user.id)
     )
     if project_id is not None:
-        project_for_user(db, user, project_id, supervisor_only=True)
+        project_for_user(db, user, project_id, manager_only=True)
         query = query.filter(Task.project_id == project_id)
     # Counting the filtered query (before limit/offset) lets the client show a
     # cursor or "N tasks" without a second round trip; the body stays a plain list
@@ -556,11 +556,11 @@ def list_supervisor_tasks(
 @router.post("/tasks")
 def create_task(
     payload: Dict[str, Any],
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     project = _project_from_payload(payload, db)
-    project_for_user(db, user, project.project_id, supervisor_only=True)
+    project_for_user(db, user, project.project_id, manager_only=True)
     task_name = str(payload.get("task_name") or payload.get("title") or "").strip()
     if not task_name:
         raise HTTPException(400, "Task name is required")
@@ -582,7 +582,7 @@ def create_task(
         status=status,
         trade=_trade_from_payload(payload),
         due_date=_parse_date(payload.get("due_date") or payload.get("due")),
-        # Planned start of the work window (supervisor form). Optional: when it
+        # Planned start of the work window (manager form). Optional: when it
         # is omitted the column stays empty and is stamped automatically the
         # first time the task moves to in_progress.
         started_at=_parse_datetime(payload.get("started_at") or payload.get("start_date")),
@@ -671,7 +671,7 @@ def complete_task_with_photo(
         note=(f"Resubmitted completion evidence: {note}" if is_resubmission else note),
         action="submit",
     ))
-    _notify_supervisor_submission(db, task)
+    _notify_manager_submission(db, task)
     db.flush()
     _recalc_project_progress(db, task.project_id)
     _recalc_project_status(db, task.project_id)
@@ -685,7 +685,7 @@ def complete_task_with_photo(
 def review_submitted_task(
     task_id: int,
     payload: Dict[str, Any] = Body(default_factory=dict),
-    current_user: CurrentUser = Depends(require_site_supervisor),
+    current_user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     """Approve or reject a worker submission with an auditable decision."""
@@ -711,7 +711,7 @@ def review_submitted_task(
         task_id=task.task_id,
         from_status=old_status,
         to_status=decision,
-        note=reason or "Evidence approved by supervisor",
+        note=reason or "Evidence approved by manager",
         action="approve" if decision == "approved" else "reject",
         changed_by_id=current_user.id,
         changed_by_name=current_user.name,
@@ -735,7 +735,7 @@ def get_task_completion_photo(
 ):
     """Serve the stored completion photo to any authorised account.
 
-    Workers may only open photos of tasks assigned to them; supervisors can
+    Workers may only open photos of tasks assigned to them; managers can
     review every task of the projects they own (the assignment itself is already
     project-scoped by the task API). Paths are re-validated here so a tampered
     database value cannot escape ``uploads/task_completion`` or reach another
@@ -761,11 +761,11 @@ def get_task_completion_photo(
         )
         if not assigned:
             raise HTTPException(403, "This task is not assigned to you")
-    elif getattr(user, "user_type", None) == "supervisor":
-        # A supervisor may review evidence only for tasks of the projects they
-        # own; otherwise every supervisor account could open every site photo.
+    elif getattr(user, "user_type", None) == "manager":
+        # A manager may review evidence only for tasks of the projects they
+        # own; otherwise every manager account could open every site photo.
         project = task.project or db.query(Project).get(task.project_id)
-        if project is None or project.supervisor_id != user.id:
+        if project is None or project.manager_id != user.id:
             raise HTTPException(
                 403, "This task does not belong to one of your projects"
             )
@@ -807,7 +807,7 @@ def update_task(
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(require_any_authorized),
 ):
-    """Generic task update (supervisor console and worker task page).
+    """Generic task update (manager console and worker task page).
 
     Authentication is now required: the endpoint used to be anonymous, which
     made every rule enforced here (completion note, completion photo) optional
@@ -848,14 +848,14 @@ def update_task(
 
     if "project_id" in payload or "project" in payload:
         project = _project_from_payload(payload, db)
-        project_for_user(db, user, project.project_id, supervisor_only=True)
+        project_for_user(db, user, project.project_id, manager_only=True)
         task.project_id = project.project_id
 
     if "priority" in payload and payload.get("priority") is not None:
         task.priority = str(payload["priority"]).strip().lower()
 
     if "status" in payload or "progress" in payload:
-        # Supervisor-set progress: validate type and 0-100 range BEFORE deriving
+        # Manager-set progress: validate type and 0-100 range BEFORE deriving
         # the status, so malformed values fail with 400 instead of a 500.
         raw_progress = payload.get("progress")
         parsed_progress = None
@@ -945,7 +945,7 @@ def update_task(
         new_trade = _trade_from_payload(payload)
         previous_trade = task.trade
         task.trade = new_trade
-        # A supervisor hand-editing the trade is the ground truth for the AI
+        # A manager hand-editing the trade is the ground truth for the AI
         # decision that produced the old value: flag the latest decision row so
         # the pair (prediction, corrected label) can be used for evaluation.
         if (new_trade or "") != (previous_trade or ""):
@@ -955,7 +955,7 @@ def update_task(
         task.due_date = _parse_date(payload.get("due_date") or payload.get("due"))
 
     if "started_at" in payload or "start_date" in payload:
-        # Planned start edited from the supervisor form. Only applied when it
+        # Planned start edited from the manager form. Only applied when it
         # parses; an empty value clears the plan so the next in_progress move
         # stamps the real start again.
         task.started_at = _parse_datetime(
@@ -1000,12 +1000,12 @@ def reopen_task(
     task_id: int,
     payload: Dict[str, Any] = Body(default={}),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor),
+    current_user: CurrentUser = Depends(require_site_manager),
 ):
-    """Reopen a completed task (supervisor only) and record an audit entry.
+    """Reopen a completed task (manager only) and record an audit entry.
 
     Why a dedicated endpoint instead of widening PUT /tasks/{id}: a reopen is a
-    privileged, backward transition, so it must (a) require a supervisor,
+    privileged, backward transition, so it must (a) require a manager,
     (b) demand a written reason and (c) leave an auditable trace. Folding it into
     the generic update would let any caller quietly undo a completion.
 
@@ -1050,7 +1050,7 @@ def reopen_task(
     # partial progress was recorded, or starts at 50 when it is still 0/100.
     task.completed_at = None
     # The voided submission must not keep its evidence: a task that is no
-    # longer completed cannot advertise a completion photo (the supervisor
+    # longer completed cannot advertise a completion photo (the manager
     # review card would otherwise show the photo of an undone completion).
     # The file is removed through the guarded helper, and the audit row below
     # records that this happened.
@@ -1116,7 +1116,7 @@ def task_logs(
 @router.delete("/tasks/{task_id}")
 def delete_task(
     task_id: int,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     """Delete a task together with its task_workers association rows, then
@@ -1149,7 +1149,7 @@ def ai_match(
     required_trade: str,
     project_id: int,
     required_specialty: Optional[str] = None,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
     """Rank workers against a required trade level.
@@ -1160,7 +1160,7 @@ def ai_match(
     level is above the requirement can still perform the task (ranked below an
     exact match), while a lower level is treated as a mismatch.
     """
-    project_for_user(db, user, project_id, supervisor_only=True)
+    project_for_user(db, user, project_id, manager_only=True)
     workers = db.query(Worker).filter(Worker.project_id == project_id).all()
     if not workers:
         raise HTTPException(404, "No workers found")
@@ -1261,7 +1261,7 @@ def _ai_infer_part_section(task: Task, worker: Worker, used: Optional[set] = Non
 def _ai_work_instructions(task: Task, worker: Worker) -> str:
     base = TRADE_INSTRUCTIONS.get(_level_of(worker), TRADE_INSTRUCTIONS[DEFAULT_LEVEL])
     if task.priority == "high":
-        base = base + " PRIORITY: Accelerate this section — supervisor flagged as high impact."
+        base = base + " PRIORITY: Accelerate this section — manager flagged as high impact."
     if task.due_date:
         base = base + f" Target completion before {task.due_date.strftime('%d %b %Y')}."
     return base
@@ -1277,7 +1277,7 @@ def _ai_build_summary(worker: Worker, tasks: List[Task]) -> str:
         f"Good day, {worker.name.split()[0]}! As {trade}, today you have {total} assigned task(s): "
         f"{pending} pending, {in_progress} in progress, {completed} completed. "
         + (f"{high} task(s) flagged HIGH priority — please attend to them first. " if high else "")
-        + "Task guidance is based on your assigned work and skill level; confirm site-specific details with your supervisor."
+        + "Task guidance is based on your assigned work and skill level; confirm site-specific details with your manager."
     )
 
 def _ai_detect_alert(tasks: List[Task], worker: Worker) -> Optional[str]:
@@ -1291,7 +1291,7 @@ def _ai_detect_alert(tasks: List[Task], worker: Worker) -> Optional[str]:
         if t.due_date and t.due_date < today and not is_terminal_task_status(t.status):
             alerts.append(f"Task '{t.task_name[:40]}' is OVERDUE since {t.due_date}")
         if t.ai_confidence is not None and t.ai_confidence < 0.4:
-            alerts.append(f"Low AI confidence on '{t.task_name[:40]} — confirm with supervisor")
+            alerts.append(f"Low AI confidence on '{t.task_name[:40]} — confirm with manager")
     if len(alerts):
         return " ⚠ ".join(alerts[:3])
     return None

@@ -11,9 +11,9 @@ side of that contract:
   attendance row and replayed later through the authenticated photo endpoint.
 
 Keeping the photos out of the ``files`` table is intentional: that table is
-keyed on ``supervisors.supervisor_id`` (``File.uploaded_by``), so a worker can
+keyed on ``managers.manager_id`` (``File.uploaded_by``), so a worker can
 never own a row there. Attendance photos are owned by the attendance record
-instead, which already knows whether it belongs to a worker or a supervisor.
+instead, which already knows whether it belongs to a worker or a manager.
 """
 
 import base64
@@ -113,7 +113,7 @@ def save_photo(
         raise PhotoError("Photo must be a JPEG or PNG image")
 
     stamp = taken_at or datetime.now()
-    owner = "worker" if user_type == "worker" else "supervisor"
+    owner = "worker" if user_type == "worker" else "manager"
     owner_id = int(user_id)
     project_part = f"p{int(project_id)}" if project_id else "p0"
     month_part = f"{stamp.year}{stamp.month:02d}"

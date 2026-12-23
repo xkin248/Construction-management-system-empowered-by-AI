@@ -11,7 +11,7 @@ import '../app_button.dart';
 import 'attendance_photo_viewer.dart';
 import 'demo_badge.dart';
 
-/// One row of the supervisor attendance monitor (spec PART B8).
+/// One row of the manager attendance monitor (spec PART B8).
 ///
 /// Shows the worker, the check-in/check-out clock, the project, the GPS
 /// distance against the geofence, the derived review state and an entry point
@@ -127,7 +127,7 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
     return up ? idx >= TradeLevels.values.length - 1 : idx <= 0;
   }
 
-  /// Confirms, calls `PATCH /supervisor/workers/{id}/skill-level`, then shows
+  /// Confirms, calls `PATCH /manager/workers/{id}/skill-level`, then shows
   /// the level the backend returned — never the level we predicted.
   Future<void> _changeLevel(String direction) async {
     final wid = widget.row['worker_id'];
@@ -187,7 +187,7 @@ class _AttendanceLogCardState extends State<AttendanceLogCard> {
     }
   }
 
-  /// Readable reason for a failed step: 403 = not this supervisor's worker,
+  /// Readable reason for a failed step: 403 = not this manager's worker,
   /// 404 = worker gone, 422 = out of bounds on the ladder or invalid direction.
   String _skillLevelError(Object e) {
     if (e is DioException) {

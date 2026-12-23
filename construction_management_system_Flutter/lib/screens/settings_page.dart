@@ -10,9 +10,9 @@ import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import 'login_page.dart';
 
-/// Supervisor settings screen (reference flow: desktop sidebar "Settings").
+/// Manager settings screen (reference flow: desktop sidebar "Settings").
 ///
-/// Groups everything a site supervisor can change without touching the backend:
+/// Groups everything a site manager can change without touching the backend:
 /// language, theme mode, notification preferences (stored locally) and logout.
 /// The logout action is destructive-toned and always asks for confirmation.
 class SettingsPage extends StatefulWidget {
@@ -324,11 +324,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _accountCard() {
     final name =
-        (_user?['full_name'] ?? AppSettings.t('Supervisor', '监理', 'Penyelia'))
+        (_user?['full_name'] ?? AppSettings.t('Manager', '监理', 'Pengurus'))
             .toString();
     final email = (_user?['email'] ?? '').toString();
     final role =
-        (_user?['role'] ?? 'site_supervisor').toString().replaceAll('_', ' ');
+        (_user?['role'] ?? 'site_manager').toString().replaceAll('_', ' ');
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

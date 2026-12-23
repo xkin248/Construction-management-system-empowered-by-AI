@@ -5,27 +5,27 @@ start → progress → complete flow was unreachable. The detail page loads one
 fresh task record and relies on this endpoint returning a concrete ``progress``
 (including the status-derived fallback) plus 404 for unknown ids.
 """
-from app.models import Project, Supervisor, Task
+from app.models import Project, Manager, Task
 from app.routers.auth import mk_tok
 
 
-def supervisor_headers(db):
-    supervisor = Supervisor(
-        full_name="Task Test Supervisor",
+def manager_headers(db):
+    manager = Manager(
+        full_name="Task Test Manager",
         email="task-test@example.com",
         password_hash="x",
-        role="site_supervisor",
+        role="site_manager",
     )
-    db.add(supervisor)
+    db.add(manager)
     db.commit()
-    return {"Authorization": f"Bearer {mk_tok(supervisor.email, 'supervisor')}"}, supervisor
+    return {"Authorization": f"Bearer {mk_tok(manager.email, 'manager')}"}, manager
 
 
-def make_project(db, supervisor_id, name="Project A"):
+def make_project(db, manager_id, name="Project A"):
     p = Project(
         project_name=name,
         location_address="123 Jalan Test",
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
     )
     db.add(p)
     db.commit()
@@ -42,8 +42,8 @@ def make_task(db, project_id, status="pending", name="Task"):
 
 
 def test_get_single_task_returns_detail_with_progress(client, db):
-    headers, supervisor = supervisor_headers(db)
-    p = make_project(db, supervisor.supervisor_id)
+    headers, manager = manager_headers(db)
+    p = make_project(db, manager.manager_id)
     t = make_task(db, p.project_id, status="pending", name="Worker App Test Task")
 
     resp = client.get(f"/api/tasks/{t.task_id}", headers=headers)
@@ -60,6 +60,6 @@ def test_get_single_task_returns_detail_with_progress(client, db):
 
 
 def test_get_single_task_404_for_unknown_id(client, db):
-    headers, _ = supervisor_headers(db)
+    headers, _ = manager_headers(db)
     resp = client.get("/api/tasks/999999", headers=headers)
     assert resp.status_code == 404

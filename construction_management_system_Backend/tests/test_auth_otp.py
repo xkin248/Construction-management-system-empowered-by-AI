@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.database import get_db
-from app.models import Project, Supervisor, Worker
+from app.models import Project, Manager, Worker
 from app.routers import auth
 
 
@@ -57,18 +57,18 @@ def registration_payload(email="new.worker@example.com", **extra):
 
 
 def sample_project(db, code="A1B2C3D4E5F6G7H8"):
-    supervisor = Supervisor(
+    manager = Manager(
         full_name="Invite Owner",
         email=f"{code.lower()}@example.com",
         password_hash=auth.hpw("password"),
-        role="site_supervisor",
+        role="site_manager",
     )
-    db.add(supervisor)
+    db.add(manager)
     db.commit()
     project = Project(
         project_name="Invite Project",
         location_address="Site A",
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
     )
     db.add(project)
     db.commit()
@@ -92,7 +92,7 @@ def test_public_worker_registration_requires_and_consumes_otp(otp_api, supabase_
     )
     assert created.status_code == 200, created.text
     worker = db.query(Worker).filter(Worker.email == payload["email"]).one()
-    # Self-registered workers start unassigned; a supervisor assigns them.
+    # Self-registered workers start unassigned; a manager assigns them.
     assert worker.project_id is None
 
     # The same code cannot create another account.
@@ -158,30 +158,30 @@ def test_password_reset_requires_single_use_otp_without_email_enumeration(otp_ap
     assert replay.status_code == 400
 
 
-def test_only_site_supervisor_can_bypass_public_registration_otp(otp_api, db):
-    supervisor = Supervisor(
+def test_only_site_manager_can_bypass_public_registration_otp(otp_api, db):
+    manager = Manager(
         full_name="Owner",
         email="owner@example.com",
         password_hash=auth.hpw("password"),
-        role="site_supervisor",
+        role="site_manager",
     )
-    outsider = Supervisor(
+    outsider = Manager(
         full_name="Other",
         email="other@example.com",
         password_hash=auth.hpw("password"),
-        role="site_supervisor",
+        role="site_manager",
     )
-    db.add_all([supervisor, outsider])
+    db.add_all([manager, outsider])
     db.commit()
-    own_project = Project(project_name="Owned", location_address="A", supervisor_id=supervisor.supervisor_id)
-    other_project = Project(project_name="Other", location_address="B", supervisor_id=outsider.supervisor_id)
+    own_project = Project(project_name="Owned", location_address="A", manager_id=manager.manager_id)
+    other_project = Project(project_name="Other", location_address="B", manager_id=outsider.manager_id)
     db.add_all([own_project, other_project])
     db.commit()
 
-    headers = {"Authorization": f"Bearer {auth.mk_tok(supervisor.email, 'supervisor')}"}
+    headers = {"Authorization": f"Bearer {auth.mk_tok(manager.email, 'manager')}"}
     allowed = otp_api.post(
         "/api/auth/register/worker",
-        json=registration_payload("supervisor.created@example.com", project_id=own_project.project_id),
+        json=registration_payload("manager.created@example.com", project_id=own_project.project_id),
         headers=headers,
     )
     assert allowed.status_code == 200, allowed.text

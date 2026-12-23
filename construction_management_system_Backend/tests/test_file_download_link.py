@@ -4,7 +4,7 @@ The Flutter client cannot attach ``Authorization`` on two paths (browser downloa
 navigation on Web, ``Image.network`` previews), so ``/files/{id}/download``
 answered 401 there. The fix keeps the authenticated endpoint intact and adds:
 
-* ``GET /api/files/{id}/download-link`` (supervisor auth) -> mint a signed URL,
+* ``GET /api/files/{id}/download-link`` (manager auth) -> mint a signed URL,
 * ``GET /api/files/download?token=...``            -> serve the bytes.
 
 These tests pin the token scope, the expiry, the idempotent behaviour of the
@@ -31,7 +31,7 @@ from app.file_tokens import (
     create_download_token,
     decode_download_token,
 )
-from app.models import File as DBFile, Project, Supervisor, Worker
+from app.models import File as DBFile, Project, Manager, Worker
 from app.routers.auth import mk_tok
 from app.routers.files import router as files_router
 
@@ -75,8 +75,8 @@ def client(engine, session_factory):
     return TestClient(app)
 
 
-def make_supervisor(db, email="boss@buildsmart.com", name="Boss"):
-    s = Supervisor(full_name=name, email=email, password_hash="x", role="site_supervisor")
+def make_manager(db, email="boss@buildsmart.com", name="Boss"):
+    s = Manager(full_name=name, email=email, password_hash="x", role="site_manager")
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -103,17 +103,17 @@ def make_file(db, tmp_path, name="site-plan.pdf", content=b"PDF-BYTES", project_
     return row
 
 
-def auth(email="boss@buildsmart.com", user_type="supervisor"):
+def auth(email="boss@buildsmart.com", user_type="manager"):
     return {"Authorization": f"Bearer {mk_tok(email, user_type)}"}
 
 
-def test_foreign_supervisor_cannot_list_or_mutate_project_file(client, db, tmp_path):
-    owner = make_supervisor(db, "owner@buildsmart.com", "Owner")
-    other = make_supervisor(db, "other@buildsmart.com", "Other")
+def test_foreign_manager_cannot_list_or_mutate_project_file(client, db, tmp_path):
+    owner = make_manager(db, "owner@buildsmart.com", "Owner")
+    other = make_manager(db, "other@buildsmart.com", "Other")
     project = Project(
         project_name="Owner site",
         location_address="Private address",
-        supervisor_id=owner.supervisor_id,
+        manager_id=owner.manager_id,
     )
     db.add(project)
     db.commit()
@@ -122,7 +122,7 @@ def test_foreign_supervisor_cannot_list_or_mutate_project_file(client, db, tmp_p
         db,
         tmp_path,
         project_id=project.project_id,
-        uploaded_by=owner.supervisor_id,
+        uploaded_by=owner.manager_id,
     )
 
     foreign = auth(other.email)
@@ -158,7 +158,7 @@ def test_token_roundtrip_carries_scope_and_file_id():
 
 def test_token_rejects_foreign_scope():
     """A login JWT must not be replayable as a download token."""
-    login_token = mk_tok("boss@buildsmart.com", "supervisor")
+    login_token = mk_tok("boss@buildsmart.com", "manager")
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
         decode_download_token(login_token)
@@ -188,7 +188,7 @@ def test_token_rejects_expired():
 # ── endpoints ───────────────────────────────────────────────────────────────
 
 def test_download_link_returns_url_that_serves_bytes(client, db, tmp_path):
-    make_supervisor(db)
+    make_manager(db)
     row = make_file(db, tmp_path, content=b"REAL-CONTENT")
 
     resp = client.get(f"/api/files/{row.file_id}/download-link", headers=auth())
@@ -207,7 +207,7 @@ def test_download_link_returns_url_that_serves_bytes(client, db, tmp_path):
 
 
 def test_download_link_honours_ttl_param(client, db, tmp_path):
-    make_supervisor(db)
+    make_manager(db)
     row = make_file(db, tmp_path)
     resp = client.get(f"/api/files/{row.file_id}/download-link?ttl=60", headers=auth())
     assert resp.status_code == 200, resp.text
@@ -235,7 +235,7 @@ def test_download_link_requires_login(client, db, tmp_path):
 
 
 def test_download_link_missing_file(client, db):
-    make_supervisor(db)
+    make_manager(db)
     assert client.get("/api/files/999999/download-link", headers=auth()).status_code == 404
 
 
@@ -252,7 +252,7 @@ def test_token_download_requires_token_param(client, db):
 
 def test_authenticated_download_still_works(client, db, tmp_path):
     """The original Bearer endpoint is preserved for header-capable clients."""
-    make_supervisor(db)
+    make_manager(db)
     row = make_file(db, tmp_path, content=b"HEADER-PATH")
     ok = client.get(f"/api/files/{row.file_id}/download", headers=auth())
     assert ok.status_code == 200
@@ -262,7 +262,7 @@ def test_authenticated_download_still_works(client, db, tmp_path):
 
 def test_download_link_scoped_to_one_file(client, db, tmp_path):
     """A token minted for file A must not download file B."""
-    make_supervisor(db)
+    make_manager(db)
     a = make_file(db, tmp_path, name="a.pdf", content=b"A")
     b = make_file(db, tmp_path, name="b.pdf", content=b"B")
 

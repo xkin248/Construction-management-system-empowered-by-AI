@@ -7,7 +7,7 @@ Covers the aggregates behind ``GET /api/ai/decision-log/stats`` and
 * source, trade, skip-reason, LLM trigger-vs-adoption, override and
   low-confidence ratios,
 * project / stage / time filters,
-* supervisor-only auth plus input validation on the endpoint,
+* manager-only auth plus input validation on the endpoint,
 * the Markdown renderer and the override-sample CSV export.
 """
 import csv
@@ -22,7 +22,7 @@ from app.ai_stats import (
     empty_stats,
     fetch_override_samples,
 )
-from app.models import AIDecisionLog, Project, Supervisor, Worker
+from app.models import AIDecisionLog, Project, Manager, Worker
 from app.routers.auth import mk_tok
 from scripts.trade_decision_report import (
     _parse_dt,
@@ -34,13 +34,13 @@ from scripts.trade_decision_report import (
 BASE_TIME = dt.datetime(2026, 9, 1, 9, 0, 0)
 
 
-def make_project(db, name="Site A", supervisor_id=None):
+def make_project(db, name="Site A", manager_id=None):
     project = Project(
         project_name=name,
         location_address="KL",
         status="active",
         progress=0,
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
     )
     db.add(project)
     db.commit()
@@ -272,21 +272,21 @@ def test_fetch_override_samples_respects_limit_and_filters(db, seeded):
 
 # ── endpoint ───────────────────────────────────────────────────────────────
 
-def _supervisor(db, email="boss@buildsmart.com"):
-    sup = Supervisor(full_name="Boss", email=email, password_hash="x", role="site_supervisor")
+def _manager(db, email="boss@buildsmart.com"):
+    sup = Manager(full_name="Boss", email=email, password_hash="x", role="site_manager")
     db.add(sup)
     db.commit()
     return sup
 
 
-def _own_project(db, project_id, supervisor):
+def _own_project(db, project_id, manager):
     project = db.get(Project, project_id)
-    project.supervisor_id = supervisor.supervisor_id
+    project.manager_id = manager.manager_id
     db.commit()
 
 
 def _auth(email="boss@buildsmart.com"):
-    return {"Authorization": f"Bearer {mk_tok(email, 'supervisor')}"}
+    return {"Authorization": f"Bearer {mk_tok(email, 'manager')}"}
 
 
 def test_stats_endpoint_requires_authentication(client):
@@ -303,7 +303,7 @@ def test_stats_endpoint_rejects_worker_role(client, db):
 
 
 def test_stats_endpoint_returns_payload(client, db, seeded):
-    sup = _supervisor(db)
+    sup = _manager(db)
     _own_project(db, seeded, sup)
     resp = client.get("/api/ai/decision-log/stats", params={"project_id": seeded}, headers=_auth())
     assert resp.status_code == 200, resp.text
@@ -316,7 +316,7 @@ def test_stats_endpoint_returns_payload(client, db, seeded):
 
 
 def test_stats_endpoint_supports_filters(client, db, seeded):
-    sup = _supervisor(db)
+    sup = _manager(db)
     _own_project(db, seeded, sup)
     resp = client.get(
         "/api/ai/decision-log/stats",
@@ -332,8 +332,8 @@ def test_stats_endpoint_supports_filters(client, db, seeded):
 
 
 def test_stats_endpoint_empty_table_is_200(client, db):
-    sup = _supervisor(db)
-    project = make_project(db, supervisor_id=sup.supervisor_id)
+    sup = _manager(db)
+    project = make_project(db, manager_id=sup.manager_id)
     resp = client.get(
         "/api/ai/decision-log/stats",
         params={"project_id": project.project_id},
@@ -347,13 +347,13 @@ def test_stats_endpoint_empty_table_is_200(client, db):
 
 
 def test_stats_endpoint_404_for_unknown_project(client, db):
-    _supervisor(db)
+    _manager(db)
     resp = client.get("/api/ai/decision-log/stats", params={"project_id": 987654}, headers=_auth())
     assert resp.status_code == 404
 
 
 def test_stats_endpoint_400_for_inverted_range(client, db):
-    _supervisor(db)
+    _manager(db)
     resp = client.get(
         "/api/ai/decision-log/stats",
         params={"start": "2026-10-01T00:00:00", "end": "2026-09-01T00:00:00"},
@@ -363,7 +363,7 @@ def test_stats_endpoint_400_for_inverted_range(client, db):
 
 
 def test_stats_endpoint_requires_a_project_scope(client, db):
-    _supervisor(db)
+    _manager(db)
     resp = client.get("/api/ai/decision-log/stats", headers=_auth())
     assert resp.status_code == 400
 

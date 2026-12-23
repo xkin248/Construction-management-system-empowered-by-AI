@@ -10,7 +10,7 @@ import '../../l10n/app_strings.dart';
 /// every change through the callbacks below.
 ///
 /// Status is a segmented control (All / Pending / In Progress / Completed /
-/// Overdue) because it is the filter supervisors touch most — a dropdown would
+/// Overdue) because it is the filter managers touch most — a dropdown would
 /// hide the counts of the other buckets. Priority and project stay dropdowns.
 class TaskFilterBar extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
@@ -23,7 +23,7 @@ class TaskFilterBar extends StatelessWidget {
   final ValueChanged<int?> onProjectChanged;
 
   /// Optional per-segment counters (e.g. {'Overdue': 3}). Rendered as a small
-  /// pill next to the label so the supervisor sees problem areas at a glance.
+  /// pill next to the label so the manager sees problem areas at a glance.
   final Map<String, int>? counts;
 
   const TaskFilterBar({

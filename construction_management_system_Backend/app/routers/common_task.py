@@ -79,7 +79,7 @@ def _resolve_project(db: Session, user, project_id: Optional[int]) -> int:
     """Which project the caller is acting on, after checking they may.
 
     A worker is pinned to their own project (passing another one is refused
-    rather than silently ignored). A supervisor must name a project they own.
+    rather than silently ignored). A manager must name a project they own.
     """
     if user.user_type == "worker":
         own = _worker_project(db, user)
@@ -94,13 +94,13 @@ def _resolve_project(db: Session, user, project_id: Optional[int]) -> int:
     )
     if not project:
         raise HTTPException(404, "Project not found")
-    if project.supervisor_id != user.supervisor_id:
+    if project.manager_id != user.manager_id:
         raise HTTPException(403, "This project is not assigned to you")
     return int(project.project_id)
 
 
-def _supervisor_daily_summary(db: Session, supervisor_id: int, day: date) -> List[Dict[str, object]]:
-    """Summarise the three daily jobs across a supervisor's projects.
+def _manager_daily_summary(db: Session, manager_id: int, day: date) -> List[Dict[str, object]]:
+    """Summarise the three daily jobs across a manager's projects.
 
     The dashboard's default scope is "All projects".  A daily job is still
     created and completed per project; this helper only supplies the compact
@@ -109,7 +109,7 @@ def _supervisor_daily_summary(db: Session, supervisor_id: int, day: date) -> Lis
     """
     projects = (
         db.query(Project)
-        .filter(Project.supervisor_id == supervisor_id)
+        .filter(Project.manager_id == manager_id)
         .order_by(Project.project_id)
         .all()
     )
@@ -153,7 +153,7 @@ def _may_view_project_photo(db: Session, user, project_id: Optional[int]) -> boo
     if not project_id:
         return False
     project = db.query(Project).filter(Project.project_id == int(project_id)).first()
-    return bool(project and project.supervisor_id == user.supervisor_id)
+    return bool(project and project.manager_id == user.manager_id)
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
@@ -188,20 +188,20 @@ def today_tasks(
     tasks always exist without a scheduler running anywhere.
     """
     day = work_date or date.today()
-    # Supervisors open their dashboard in an all-project scope by default.  It
+    # Managers open their dashboard in an all-project scope by default.  It
     # should show a useful three-row overview instead of failing because no
     # individual project was selected yet.
     if user.user_type != "worker" and not project_id:
         return {
             "project_id": None,
             "work_date": day.isoformat(),
-            "tasks": _supervisor_daily_summary(db, user.supervisor_id, day),
+            "tasks": _manager_daily_summary(db, user.manager_id, day),
         }
 
     pid = _resolve_project(db, user, project_id)
     instances = list(ensure_daily_instances(db, pid, day))
     # Request for Inspection is per-foreman, so it is appended after the three
-    # site-wide jobs.  A worker only ever sees their own row; a supervisor sees
+    # site-wide jobs.  A worker only ever sees their own row; a manager sees
     # every foreman on the roster (that is how they check who has done it).
     instances.extend(
         ensure_inspection_instances(
@@ -496,7 +496,7 @@ def outstanding_tools(
 ):
     """Everything not yet brought back — the replacement for the paper register.
 
-    A worker sees only their own outstanding tools; a supervisor sees every open
+    A worker sees only their own outstanding tools; a manager sees every open
     item of a project they own.
     """
     query = db.query(ToolboxIssue).filter(

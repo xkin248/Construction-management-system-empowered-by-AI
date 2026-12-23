@@ -10,25 +10,25 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.db_migrate import ensure_task_progress_columns
-from app.models import Project, Supervisor, Task, TaskProgressLog
+from app.models import Project, Manager, Task, TaskProgressLog
 from app.routers.auth import mk_tok
 
 
 def make_project(db, name="Project A"):
-    supervisor = db.query(Supervisor).filter(Supervisor.email == "progress@example.com").first()
-    if supervisor is None:
-        supervisor = Supervisor(
-            full_name="Progress Supervisor",
+    manager = db.query(Manager).filter(Manager.email == "progress@example.com").first()
+    if manager is None:
+        manager = Manager(
+            full_name="Progress Manager",
             email="progress@example.com",
             password_hash="x",
-            role="site_supervisor",
+            role="site_manager",
         )
-        db.add(supervisor)
+        db.add(manager)
         db.flush()
     p = Project(
         project_name=name,
         location_address="123 Jalan Test",
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
     )
     db.add(p)
     db.commit()
@@ -36,8 +36,8 @@ def make_project(db, name="Project A"):
     return p
 
 
-def supervisor_headers():
-    return {"Authorization": f"Bearer {mk_tok('progress@example.com', 'supervisor')}"}
+def manager_headers():
+    return {"Authorization": f"Bearer {mk_tok('progress@example.com', 'manager')}"}
 
 
 def make_task(db, project_id, status="pending", name="Task"):
@@ -54,7 +54,7 @@ def test_progress_update_writes_log_and_serializes(client, db):
     p = make_project(db)
     t = make_task(db, p.project_id, status="pending")
 
-    resp = client.put(f"/api/tasks/{t.task_id}", json={"progress": 70, "note": "Foundation done"}, headers=supervisor_headers())
+    resp = client.put(f"/api/tasks/{t.task_id}", json={"progress": 70, "note": "Foundation done"}, headers=manager_headers())
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["progress"] == 70
@@ -76,7 +76,7 @@ def test_progress_update_writes_log_and_serializes(client, db):
     assert logs[0].note == "Foundation done"
 
     # Pure progress change while staying in_progress: from == to.
-    resp = client.put(f"/api/tasks/{t.task_id}", json={"progress": 85}, headers=supervisor_headers())
+    resp = client.put(f"/api/tasks/{t.task_id}", json={"progress": 85}, headers=manager_headers())
     assert resp.status_code == 200, resp.text
     db.expire_all()
     logs = (
@@ -94,9 +94,9 @@ def test_progress_update_writes_log_and_serializes(client, db):
 def test_progress_out_of_range_rejected(client, db):
     p = make_project(db)
     t = make_task(db, p.project_id)
-    assert client.put(f"/api/tasks/{t.task_id}", json={"progress": 101}, headers=supervisor_headers()).status_code == 400
-    assert client.put(f"/api/tasks/{t.task_id}", json={"progress": -1}, headers=supervisor_headers()).status_code == 400
-    assert client.put(f"/api/tasks/{t.task_id}", json={"progress": "abc"}, headers=supervisor_headers()).status_code == 400
+    assert client.put(f"/api/tasks/{t.task_id}", json={"progress": 101}, headers=manager_headers()).status_code == 400
+    assert client.put(f"/api/tasks/{t.task_id}", json={"progress": -1}, headers=manager_headers()).status_code == 400
+    assert client.put(f"/api/tasks/{t.task_id}", json={"progress": "abc"}, headers=manager_headers()).status_code == 400
 
 
 # ── 2. completion requires a non-empty note ────────────────────────────────
@@ -107,13 +107,13 @@ def test_completed_requires_note(client, db):
 
     # Missing / blank note must be rejected with 400.
     assert (
-        client.put(f"/api/tasks/{t.task_id}", json={"status": "completed"}, headers=supervisor_headers()).status_code
+        client.put(f"/api/tasks/{t.task_id}", json={"status": "completed"}, headers=manager_headers()).status_code
         == 400
     )
     assert (
         client.put(
             f"/api/tasks/{t.task_id}", json={"status": "completed", "completion_note": "   "}
-            , headers=supervisor_headers()
+            , headers=manager_headers()
         ).status_code
         == 400
     )
@@ -125,7 +125,7 @@ def test_completed_requires_note(client, db):
             "completion_note": "All walls poured",
             "photo_base64": "/9j/",
         },
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 200, resp.text
     db.expire_all()
@@ -145,7 +145,7 @@ def test_progress_100_completion_bypass_requires_note(client, db):
     p = make_project(db)
     t = make_task(db, p.project_id, status="in_progress")
     assert (
-        client.put(f"/api/tasks/{t.task_id}", json={"progress": 100}, headers=supervisor_headers()).status_code == 400
+        client.put(f"/api/tasks/{t.task_id}", json={"progress": 100}, headers=manager_headers()).status_code == 400
     )
     resp = client.put(
         f"/api/tasks/{t.task_id}",
@@ -154,7 +154,7 @@ def test_progress_100_completion_bypass_requires_note(client, db):
             "completion_note": "Final inspection passed",
             "photo_base64": "/9j/",
         },
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 200, resp.text
     db.expire_all()
@@ -168,8 +168,8 @@ def test_progress_100_completion_bypass_requires_note(client, db):
 def test_logs_endpoint_newest_first(client, db):
     p = make_project(db)
     t = make_task(db, p.project_id, status="pending")
-    client.put(f"/api/tasks/{t.task_id}", json={"status": "in_progress"}, headers=supervisor_headers())
-    client.put(f"/api/tasks/{t.task_id}", json={"progress": 60, "note": "60% mark"}, headers=supervisor_headers())
+    client.put(f"/api/tasks/{t.task_id}", json={"status": "in_progress"}, headers=manager_headers())
+    client.put(f"/api/tasks/{t.task_id}", json={"progress": 60, "note": "60% mark"}, headers=manager_headers())
     client.put(
         f"/api/tasks/{t.task_id}",
         json={
@@ -177,10 +177,10 @@ def test_logs_endpoint_newest_first(client, db):
             "completion_note": "Wrapped up",
             "photo_base64": "/9j/",
         },
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
 
-    resp = client.get(f"/api/tasks/{t.task_id}/logs", headers=supervisor_headers())
+    resp = client.get(f"/api/tasks/{t.task_id}/logs", headers=manager_headers())
     assert resp.status_code == 200, resp.text
     logs = resp.json()
     assert len(logs) == 3
@@ -190,7 +190,7 @@ def test_logs_endpoint_newest_first(client, db):
     assert logs[1]["from_status"] == "in_progress"
     assert logs[2]["to_status"] == "in_progress"
 
-    assert client.get("/api/tasks/999999/logs", headers=supervisor_headers()).status_code == 404
+    assert client.get("/api/tasks/999999/logs", headers=manager_headers()).status_code == 404
 
 
 # ── 4. migration: old DB -> ALTER, new DB -> create_all, idempotency ───────

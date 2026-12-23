@@ -1,12 +1,12 @@
-"""PATCH /api/supervisor/workers/{worker_id}/skill-level contract tests.
+"""PATCH /api/manager/workers/{worker_id}/skill-level contract tests.
 
-The Flutter Attendance page (supervisor role) was built against this exact
+The Flutter Attendance page (manager role) was built against this exact
 path, body and response shape, so these tests lock the contract down:
 
 * 200 -> {"worker_id", "name", "trade", "previous_trade"} and the stored
   ``workers.trade`` really moved exactly one of the four levels;
 * 422 -> illegal ``direction`` and both ladder ends (foreman / general worker);
-* 403 -> worker of another supervisor's project, or a non-supervisor caller;
+* 403 -> worker of another manager's project, or a non-manager caller;
 * 404 -> unknown worker id.
 """
 
@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.database import get_db
-from app.models import Project, Supervisor, Worker
+from app.models import Project, Manager, Worker
 from app.routers.auth import mk_tok
 from app.routers.workers import router as workers_router
 from app.trade_levels import TRADE_LEVELS
@@ -23,7 +23,7 @@ from app.trade_levels import TRADE_LEVELS
 
 @pytest.fixture()
 def api(session_factory):
-    app = FastAPI(title="supervisor skill level test")
+    app = FastAPI(title="manager skill level test")
 
     def override_get_db():
         session = session_factory()
@@ -39,24 +39,24 @@ def api(session_factory):
 
 @pytest.fixture()
 def scoped(db):
-    alpha = Supervisor(
+    alpha = Manager(
         full_name="Alpha", email="alpha@example.com", password_hash="x",
-        role="site_supervisor",
+        role="site_manager",
     )
-    beta = Supervisor(
+    beta = Manager(
         full_name="Beta", email="beta@example.com", password_hash="x",
-        role="site_supervisor",
+        role="site_manager",
     )
     db.add_all([alpha, beta])
     db.flush()
 
     project_a = Project(
         project_name="Alpha Site", location_address="A",
-        supervisor_id=alpha.supervisor_id,
+        manager_id=alpha.manager_id,
     )
     project_b = Project(
         project_name="Beta Site", location_address="B",
-        supervisor_id=beta.supervisor_id,
+        manager_id=beta.manager_id,
     )
     db.add_all([project_a, project_b])
     db.flush()
@@ -78,8 +78,8 @@ def scoped(db):
     db.commit()
 
     return {
-        "alpha": {"Authorization": f"Bearer {mk_tok('alpha@example.com', 'supervisor')}"},
-        "beta": {"Authorization": f"Bearer {mk_tok('beta@example.com', 'supervisor')}"},
+        "alpha": {"Authorization": f"Bearer {mk_tok('alpha@example.com', 'manager')}"},
+        "beta": {"Authorization": f"Bearer {mk_tok('beta@example.com', 'manager')}"},
         "worker": {"Authorization": f"Bearer {mk_tok('general-guy@example.com', 'worker')}"},
         "general": general.worker_id,
         "semi": semi.worker_id,
@@ -92,7 +92,7 @@ def scoped(db):
 
 def _patch(api, worker_id, direction, headers):
     return api.patch(
-        f"/api/supervisor/workers/{worker_id}/skill-level",
+        f"/api/manager/workers/{worker_id}/skill-level",
         json={"direction": direction},
         headers=headers,
     )
@@ -160,7 +160,7 @@ def test_general_worker_cannot_be_demoted(api, scoped, db):
 @pytest.mark.parametrize("direction", ["upgrade", "PROMOTE", "", None, 1, "promote "])
 def test_illegal_direction_is_rejected(api, scoped, direction):
     r = api.patch(
-        f"/api/supervisor/workers/{scoped['semi']}/skill-level",
+        f"/api/manager/workers/{scoped['semi']}/skill-level",
         json={"direction": direction},
         headers=scoped["alpha"],
     )
@@ -169,7 +169,7 @@ def test_illegal_direction_is_rejected(api, scoped, direction):
 
 def test_missing_direction_is_rejected(api, scoped):
     r = api.patch(
-        f"/api/supervisor/workers/{scoped['semi']}/skill-level",
+        f"/api/manager/workers/{scoped['semi']}/skill-level",
         json={},
         headers=scoped["alpha"],
     )
@@ -185,7 +185,7 @@ def test_unknown_worker_returns_404(api, scoped):
 
 # 5. Project scope and role -------------------------------------------------
 
-def test_other_supervisors_worker_returns_403(api, scoped, db):
+def test_other_managers_worker_returns_403(api, scoped, db):
     r = _patch(api, scoped["other"], "promote", scoped["alpha"])
     assert r.status_code == 403, r.text
     db.expire_all()
@@ -197,7 +197,7 @@ def test_worker_without_project_returns_403(api, scoped):
     assert r.status_code == 403, r.text
 
 
-def test_non_supervisor_role_returns_403(api, scoped, db):
+def test_non_manager_role_returns_403(api, scoped, db):
     r = _patch(api, scoped["general"], "promote", scoped["worker"])
     assert r.status_code == 403, r.text
     db.expire_all()

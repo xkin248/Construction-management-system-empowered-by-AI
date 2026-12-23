@@ -45,7 +45,7 @@ if str(BACKEND_DIR) not in sys.path:
 # (table, column, ddl type, purpose)
 COLUMNS = (
     ("attendance_logs", "in_photo_path", "VARCHAR(500)",
-     "worker/supervisor selfie path at check-in (relative to UPLOAD_DIR)"),
+     "worker/manager selfie path at check-in (relative to UPLOAD_DIR)"),
     ("attendance_logs", "out_photo_path", "VARCHAR(500)",
      "optional selfie path at check-out"),
     ("tasks", "completion_photo_path", "VARCHAR(500)",

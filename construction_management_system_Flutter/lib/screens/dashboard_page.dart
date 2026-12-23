@@ -21,7 +21,7 @@ import '../widgets/dashboard/dashboard_chart_cards.dart';
 import '../widgets/dashboard/dashboard_checkin_card.dart';
 import '../widgets/dashboard/dashboard_kpi_cards.dart';
 import '../widgets/dashboard/dashboard_live_cards.dart';
-import '../widgets/supervisor/attendance_photo_viewer.dart';
+import '../widgets/manager/attendance_photo_viewer.dart';
 import 'attendance_page.dart';
 import 'projects_page.dart';
 import 'tasks_page.dart';
@@ -45,8 +45,8 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map> _weeklyAtt = [];
   Timer? _autoRefreshTimer;
 
-  // Supervisor quick check-in from the dashboard.
-  bool _isSupervisor = false;
+  // Manager quick check-in from the dashboard.
+  bool _isManager = false;
   bool _supLoading = false;
   bool _supCheckedIn = false;
   String _supMsg = AppStrings.t('dash.checkinHint');
@@ -54,7 +54,7 @@ class _DashboardPageState extends State<DashboardPage> {
   /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
   static const double _maxAccuracyM = 50;
 
-  /// Shutter moment of the supervisor check-in selfie, in UTC: the backend
+  /// Shutter moment of the manager check-in selfie, in UTC: the backend
   /// rejects a capture older than 10 minutes (or one dated in the future).
   DateTime? _supPhotoTakenAtUtc;
 
@@ -80,11 +80,11 @@ class _DashboardPageState extends State<DashboardPage> {
   int?
       _predictionPid; // project id that _prediction belongs to (avoid stale display)
 
-  // Keep the supervisor landing page focused on live operational numbers.
+  // Keep the manager landing page focused on live operational numbers.
   // Deeper reporting remains available from its dedicated navigation pages.
   // Keep the full operational view visible: the compact feed was useful for
   // early validation, but it hid charts, safety alerts and crew activity from
-  // the supervisor's landing screen.
+  // the manager's landing screen.
   bool get _showRealtimeOnly => false;
 
   @override
@@ -93,7 +93,7 @@ class _DashboardPageState extends State<DashboardPage> {
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
     _load();
-    _loadSupervisorAttendance();
+    _loadManagerAttendance();
     _startAutoRefresh();
   }
 
@@ -101,16 +101,16 @@ class _DashboardPageState extends State<DashboardPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadSupervisorAttendance() async {
+  Future<void> _loadManagerAttendance() async {
     try {
       final me = await ApiService().me();
       if (mounted) setState(() => _me = me);
       final t = (me['user_type'] ?? '').toString().toLowerCase();
       final r = (me['role'] ?? '').toString().toLowerCase();
-      final isSup = t.contains('supervisor') || r.contains('supervisor');
+      final isSup = t.contains('manager') || r.contains('manager');
       if (!mounted || !isSup) return;
-      setState(() => _isSupervisor = true);
-      final today = await ApiService().supervisorTodayAttendance();
+      setState(() => _isManager = true);
+      final today = await ApiService().managerTodayAttendance();
       final rec = today['attendance'];
       if (rec is Map && rec['status'] != null) {
         final status = rec['status'].toString();
@@ -126,7 +126,7 @@ class _DashboardPageState extends State<DashboardPage> {
       }
     } catch (_) {
       // Role/status fetch failure is non-blocking — hide the quick check-in card.
-      if (mounted) setState(() => _isSupervisor = false);
+      if (mounted) setState(() => _isManager = false);
     }
   }
 
@@ -194,7 +194,7 @@ class _DashboardPageState extends State<DashboardPage> {
         });
         return;
       }
-      await ApiService().supervisorCheckIn(
+      await ApiService().managerCheckIn(
         projectId: pid ?? 1,
         lat: fix.lat,
         lng: fix.lng,
@@ -254,7 +254,7 @@ class _DashboardPageState extends State<DashboardPage> {
       }
       // No photo on the check-out path, so the report carries the moment the
       // request was made as the evidence timestamp (UTC, as the API expects).
-      await ApiService().supervisorCheckOut(
+      await ApiService().managerCheckOut(
         lat: fix.lat,
         lng: fix.lng,
         accuracyM: fix.accuracy,
@@ -292,7 +292,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return null;
   }
 
-  /// Opens the camera for the mandatory supervisor check-in selfie.
+  /// Opens the camera for the mandatory manager check-in selfie.
   ///
   /// Returns null when the photo is cancelled or unavailable; the caller then
   /// aborts the check-in instead of falling back to a photo-less request.
@@ -508,10 +508,10 @@ class _DashboardPageState extends State<DashboardPage> {
                   onNotifications: _quickNotifications),
               const SizedBox(height: 20),
 
-              // ── Supervisor quick check-in (a one-tap action, stays on top) ──
-              if (_isSupervisor) ...[
+              // ── Manager quick check-in (a one-tap action, stays on top) ──
+              if (_isManager) ...[
                 RepaintBoundary(
-                    child: SupervisorCheckInCard(
+                    child: ManagerCheckInCard(
                         checkedIn: _supCheckedIn,
                         loading: _supLoading,
                         message: _supMsg,
@@ -947,9 +947,9 @@ class _DashboardPageState extends State<DashboardPage> {
                 const SizedBox(width: 12),
                 Expanded(child: cards[3]),
               ]),
-            if (_isSupervisor) ...[
+            if (_isManager) ...[
               const SizedBox(height: 16),
-              SupervisorCheckInCard(
+              ManagerCheckInCard(
                 checkedIn: _supCheckedIn,
                 loading: _supLoading,
                 message: _supMsg,

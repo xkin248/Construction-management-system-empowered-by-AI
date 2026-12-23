@@ -11,19 +11,19 @@ Base.metadata.create_all(bind=engine)
 db = SessionLocal()
 try:
     # 1) Default admin account
-    if not db.query(models.Supervisor).filter_by(email="admin@buildsmart.com").first():
-        sup = models.Supervisor(
-            full_name="Admin Supervisor",
+    if not db.query(models.Manager).filter_by(email="admin@buildsmart.com").first():
+        sup = models.Manager(
+            full_name="Admin Manager",
             email="admin@buildsmart.com",
             password_hash=hpw("admin123"),
             phone="0123456789",
-            role="site_supervisor",
+            role="site_manager",
         )
         db.add(sup)
         db.commit()
         db.refresh(sup)
     else:
-        sup = db.query(models.Supervisor).filter_by(email="admin@buildsmart.com").first()
+        sup = db.query(models.Manager).filter_by(email="admin@buildsmart.com").first()
 
     # 2) Default project (project_id=1), GPS geofence center point + radius
     project = db.get(models.Project, 1)
@@ -33,7 +33,7 @@ try:
             location_address="Kuala Lumpur, Malaysia",
             status="in_progress",
             progress=10.0,
-            supervisor_id=sup.supervisor_id,
+            manager_id=sup.manager_id,
             center_lat=3.1390,
             center_lng=101.6869,
             fence_radius=5000.0,
@@ -65,7 +65,7 @@ try:
             location_address="Petaling Jaya, Malaysia",
             status="in_progress",
             progress=35.0,
-            supervisor_id=sup.supervisor_id,
+            manager_id=sup.manager_id,
             center_lat=3.1073,
             center_lng=101.6067,
             fence_radius=5000.0,

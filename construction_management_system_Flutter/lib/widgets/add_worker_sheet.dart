@@ -22,7 +22,7 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
   final phone = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
-  // Default to the lowest level so a supervisor never has to guess.
+  // Default to the lowest level so a manager never has to guess.
   String? level = TradeLevels.generalWorker;
   final specialties = <String>{};
 

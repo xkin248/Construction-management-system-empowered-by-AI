@@ -1234,10 +1234,10 @@ def record_ai_decision(
 
 
 def mark_decision_overridden(db, task_id: int, override_trade: Optional[str]) -> int:
-    """Back-fill ``was_overridden`` when a supervisor hand-edits a task's trade.
+    """Back-fill ``was_overridden`` when a manager hand-edits a task's trade.
 
     Only the newest ``auto_assign``/``trade_resolution`` row of that task is
-    flagged: it is the prediction the supervisor actually reacted to. Returns
+    flagged: it is the prediction the manager actually reacted to. Returns
     the number of rows updated (0 when no AI decision existed).
     """
     if db is None or task_id is None:
@@ -1473,8 +1473,8 @@ def analyze_task(
         workers = get_project_workers(db, project_id)
     else:
         worker_query = db.query(Worker)
-        # A supervisor may deliberately search across their own projects, but
-        # must never receive another supervisor's worker profiles in an AI
+        # A manager may deliberately search across their own projects, but
+        # must never receive another manager's worker profiles in an AI
         # suggestion.  ``None`` keeps this service function usable by offline
         # maintenance scripts; every HTTP route supplies its allowed scope.
         if allowed_project_ids is not None:
@@ -1860,7 +1860,7 @@ def _auto_assign_tasks_impl(
     tasks = q.order_by(Task.due_date.is_(None), Task.due_date.asc(), Task.task_id.asc()).all()
 
     # A task normally stays within its project.  Cross-project matching remains
-    # available only when a supervisor explicitly turns off this safety guard.
+    # available only when a manager explicitly turns off this safety guard.
     if same_project_only and project_id is not None:
         workers = get_project_workers(db, project_id)
     else:
@@ -2014,7 +2014,7 @@ def _auto_assign_tasks_impl(
 
         # Pick up to top_k capable workers, ordered by match score (multi-worker).
         # The recommendation list intentionally includes alternatives so a
-        # supervisor can review the whole pool.  It must not, however, turn a
+        # manager can review the whole pool.  It must not, however, turn a
         # lower-skilled alternative into an automatic assignment merely because
         # ``top_k`` is greater than the number of suitable workers.
         required_ranks = [level_rank(trade) for trade in matched_trades]

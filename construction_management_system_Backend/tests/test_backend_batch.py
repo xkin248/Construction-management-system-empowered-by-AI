@@ -4,7 +4,7 @@ status, and auto-assign same_project_only filtering.
 All tests run against an in-memory SQLite database; the production Supabase
 engine configured in .env is never touched.
 """
-from app.models import Project, Supervisor, Task, Worker
+from app.models import Project, Manager, Task, Worker
 from app import ai_service
 from app.ai_service import auto_assign_tasks
 from app.routers.auth import mk_tok
@@ -13,22 +13,22 @@ from app.routers.auth import mk_tok
 # ── seed helpers ────────────────────────────────────────────────────────────
 
 def make_project(db, name="Project A", status="planning", progress=0.0):
-    supervisor = db.query(Supervisor).filter(Supervisor.email == "batch@example.com").first()
-    if supervisor is None:
-        supervisor = Supervisor(
-            full_name="Batch Supervisor",
+    manager = db.query(Manager).filter(Manager.email == "batch@example.com").first()
+    if manager is None:
+        manager = Manager(
+            full_name="Batch Manager",
             email="batch@example.com",
             password_hash="x",
-            role="site_supervisor",
+            role="site_manager",
         )
-        db.add(supervisor)
+        db.add(manager)
         db.flush()
     p = Project(
         project_name=name,
         location_address="123 Jalan Test",
         status=status,
         progress=progress,
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
     )
     db.add(p)
     db.commit()
@@ -36,8 +36,8 @@ def make_project(db, name="Project A", status="planning", progress=0.0):
     return p
 
 
-def supervisor_headers():
-    return {"Authorization": f"Bearer {mk_tok('batch@example.com', 'supervisor')}"}
+def manager_headers():
+    return {"Authorization": f"Bearer {mk_tok('batch@example.com', 'manager')}"}
 
 
 def make_task(db, project_id, status="pending", name="Task"):
@@ -66,7 +66,7 @@ def test_delete_task_recalcs_project_status(client, db):
     t2 = make_task(db, p.project_id, status="completed", name="Done 2")
     t3 = make_task(db, p.project_id, status="pending", name="Still pending")
 
-    resp = client.delete(f"/api/tasks/{t3.task_id}", headers=supervisor_headers())
+    resp = client.delete(f"/api/tasks/{t3.task_id}", headers=manager_headers())
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == "ok"
@@ -83,7 +83,7 @@ def test_delete_task_last_task_returns_to_planning(client, db):
     p = make_project(db, "Solo", status="in_progress", progress=50.0)
     t = make_task(db, p.project_id, status="pending", name="Only task")
 
-    resp = client.delete(f"/api/tasks/{t.task_id}", headers=supervisor_headers())
+    resp = client.delete(f"/api/tasks/{t.task_id}", headers=manager_headers())
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
@@ -94,9 +94,9 @@ def test_delete_task_last_task_returns_to_planning(client, db):
 
 
 def test_delete_task_not_found(client, db):
-    # Seed the authenticated supervisor even though the requested task ID is absent.
+    # Seed the authenticated manager even though the requested task ID is absent.
     make_project(db)
-    resp = client.delete("/api/tasks/99999", headers=supervisor_headers())
+    resp = client.delete("/api/tasks/99999", headers=manager_headers())
     assert resp.status_code == 404
 
 
@@ -110,7 +110,7 @@ def test_projects_list_derives_status(client, db):
     make_task(db, p_done.project_id, status="completed", name="Closed 1")
     make_task(db, p_done.project_id, status="completed", name="Closed 2")
 
-    resp = client.get("/api/projects", headers=supervisor_headers())
+    resp = client.get("/api/projects", headers=manager_headers())
     assert resp.status_code == 200, resp.text
     rows = {r["project_id"]: r for r in resp.json()}
 
@@ -129,7 +129,7 @@ def test_project_detail_derives_status(client, db):
     make_task(db, p.project_id, status="completed", name="Done")
     make_task(db, p.project_id, status="pending", name="Pending")
 
-    resp = client.get(f"/api/projects/{p.project_id}", headers=supervisor_headers())
+    resp = client.get(f"/api/projects/{p.project_id}", headers=manager_headers())
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "in_progress"
 
@@ -169,7 +169,7 @@ def test_auto_assign_same_project_only_restricts_pool(db):
     assert restricted_ids == {w_a.worker_id}
 
     # Safe default: callers that omit the flag must not pull staff from a
-    # different project. A supervisor can still deliberately pass False above.
+    # different project. A manager can still deliberately pass False above.
     default_scoped = auto_assign_tasks(
         db, project_id=p_a.project_id, task_ids=[t.task_id], dry_run=True, top_k=3,
     )

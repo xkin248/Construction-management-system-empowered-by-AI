@@ -38,15 +38,15 @@ def session_factory():
 def seeded(session_factory):
     session = session_factory()
     try:
-        sup_a = models.Supervisor(full_name="A", email="a@example.com", password_hash="x")
-        sup_b = models.Supervisor(full_name="B", email="b@example.com", password_hash="x")
+        sup_a = models.Manager(full_name="A", email="a@example.com", password_hash="x")
+        sup_b = models.Manager(full_name="B", email="b@example.com", password_hash="x")
         session.add_all([sup_a, sup_b])
         session.flush()
         project_a = models.Project(
-            project_name="A", location_address="A", supervisor_id=sup_a.supervisor_id
+            project_name="A", location_address="A", manager_id=sup_a.manager_id
         )
         project_b = models.Project(
-            project_name="B", location_address="B", supervisor_id=sup_b.supervisor_id
+            project_name="B", location_address="B", manager_id=sup_b.manager_id
         )
         session.add_all([project_a, project_b])
         session.flush()
@@ -61,8 +61,8 @@ def seeded(session_factory):
         session.add_all([worker_a, worker_b])
         session.commit()
         return {
-            "sup_a": sup_a.supervisor_id,
-            "sup_b": sup_b.supervisor_id,
+            "sup_a": sup_a.manager_id,
+            "sup_b": sup_b.manager_id,
             "worker_a": worker_a.worker_id,
             "worker_b": worker_b.worker_id,
         }
@@ -93,10 +93,10 @@ def _worker_user(worker_id):
     )
 
 
-def _supervisor_user(supervisor_id):
+def _manager_user(manager_id):
     return CurrentUser(
-        user_type="supervisor", id=supervisor_id, supervisor_id=supervisor_id,
-        email="supervisor@example.com", name="Supervisor", role="site_supervisor",
+        user_type="manager", id=manager_id, manager_id=manager_id,
+        email="manager@example.com", name="Manager", role="site_manager",
     )
 
 
@@ -107,7 +107,7 @@ def test_fcm_registration_uses_authenticated_user_not_payload(session_factory, s
         json={
             "token": "worker-a-device-token",
             "user_id": seeded["worker_b"],
-            "user_type": "supervisor",
+            "user_type": "manager",
         },
     )
 
@@ -131,8 +131,8 @@ def test_worker_cannot_read_another_workers_notifications(session_factory, seede
     assert response.status_code == 403, response.text
 
 
-def test_supervisor_only_reads_workers_in_own_project(session_factory, seeded):
-    client = _client(session_factory, _supervisor_user(seeded["sup_a"]))
+def test_manager_only_reads_workers_in_own_project(session_factory, seeded):
+    client = _client(session_factory, _manager_user(seeded["sup_a"]))
     own_response = client.get(f"/api/notifications/worker/{seeded['worker_a']}")
     other_response = client.get(f"/api/notifications/worker/{seeded['worker_b']}")
 

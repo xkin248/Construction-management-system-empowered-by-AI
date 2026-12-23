@@ -24,7 +24,7 @@ String wStatusKey(dynamic status) =>
     (status?.toString() ?? 'pending').toLowerCase().replaceAll(' ', '_');
 
 /// New tasks finish as `approved`; `completed` remains valid for historical
-/// records created before the supervisor-review workflow was introduced.
+/// records created before the manager-review workflow was introduced.
 bool wIsTerminalStatus(dynamic status) {
   final key = wStatusKey(status);
   return key == 'approved' || key == 'completed' || key == 'verified';
@@ -56,7 +56,7 @@ Color wStatusColor(dynamic status) {
     case 'disabled':
       return AppColors.textMuted;
     default:
-      // pending / in_progress / submitted (pending supervisor review)
+      // pending / in_progress / submitted (pending manager review)
       return AppColors.warning;
   }
 }

@@ -92,7 +92,7 @@ class _TasksPageState extends State<TasksPage> {
           projects.map((p) => p['project_id']).whereType<int>().toSet();
       if (pid != null && !validIds.contains(pid)) pid = null;
       if (projects.isNotEmpty) {
-        // Default to ALL projects so a supervisor sees every task instead of
+        // Default to ALL projects so a manager sees every task instead of
         // only the first project's tasks. A project filter dropdown is still
         // available when more than one project exists.
         tasks = await _loadTasks(pid);
@@ -108,10 +108,10 @@ class _TasksPageState extends State<TasksPage> {
   }
 
   // Loads tasks for one project (pid != null) or merges tasks from ALL
-  // projects (pid == null). Previously a supervisor without a project
+  // projects (pid == null). Previously a manager without a project
   // switcher only ever saw the first project's tasks.
   Future<List> _loadTasks(int? targetPid) async {
-    return ApiService().getSupervisorTasks(pid: targetPid);
+    return ApiService().getManagerTasks(pid: targetPid);
   }
 
   Future<void> _switchProject(int? newPid) async {

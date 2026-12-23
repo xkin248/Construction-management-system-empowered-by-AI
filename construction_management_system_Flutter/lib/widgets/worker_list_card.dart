@@ -6,9 +6,9 @@ import '../services/app_settings.dart';
 import '../theme/app_theme.dart';
 import 'a11y.dart';
 
-/// One workforce row on the supervisor Workers list.
+/// One workforce row on the manager Workers list.
 ///
-/// The card carries everything a supervisor needs before opening the profile:
+/// The card carries everything a manager needs before opening the profile:
 /// who the worker is, the four-level trade band, the site they report to, how to
 /// call them, and whether they are on site today (spec PART B6). It renders in
 /// both a plain list (`inGrid: false`) and a wide-screen grid (`inGrid: true`),

@@ -15,7 +15,7 @@ for permissions, safety, or irreversible field actions.
 - Preserve deterministic/fallback behavior, timeouts, and failure handling so a
   missing LLM or model artifact does not break ordinary task workflows.
 - Keep AI output bounded by server-side validation and existing human
-  supervisor review. Verify project scope and eligible workers before an
+  manager review. Verify project scope and eligible workers before an
   assignment is persisted.
 - Preserve decision-log fields needed to explain the source, confidence,
   override, timing, and outcome. Do not log secrets or more user data than the

@@ -95,7 +95,7 @@ The classifier maps a free-text site instruction to one or more of these trades:
 {trades}
 
 For EACH occupation title below, write {lo} to {hi} short, realistic instructions
-that a site supervisor or a worker would actually type into a task app. Titles are
+that a site manager or a worker would actually type into a task app. Titles are
 O*NET occupation names; the instructions must describe the WORK that occupation
 does, not the job title itself.
 

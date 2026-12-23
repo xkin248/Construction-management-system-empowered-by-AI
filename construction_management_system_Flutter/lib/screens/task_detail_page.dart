@@ -514,7 +514,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
         // Completion evidence: the site photo the worker had to take before the
         // task could be marked done, plus its submission time. This is the
-        // supervisor's review surface — without it the photo would be stored
+        // manager's review surface — without it the photo would be stored
         // but invisible.
         if (_completionPhotoUrl != null && _completionPhotoUrl!.isNotEmpty)
           sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

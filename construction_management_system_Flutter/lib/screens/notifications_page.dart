@@ -122,7 +122,7 @@ class _NotificationsPageState extends State<NotificationsPage>
             if (e.notificationId == item.notificationId) {
               return NotificationItem(
                 notificationId: e.notificationId,
-                supervisorId: e.supervisorId,
+                managerId: e.managerId,
                 notificationType: e.notificationType,
                 title: e.title,
                 content: e.content,
@@ -150,7 +150,7 @@ class _NotificationsPageState extends State<NotificationsPage>
         setState(() {
           _items = _items.map((e) => NotificationItem(
                 notificationId: e.notificationId,
-                supervisorId: e.supervisorId,
+                managerId: e.managerId,
                 notificationType: e.notificationType,
                 title: e.title,
                 content: e.content,

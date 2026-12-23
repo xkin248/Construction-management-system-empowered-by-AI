@@ -5,13 +5,13 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Notification, NotificationSetting, Supervisor, WorkerNotificationSetting
+from app.models import Notification, NotificationSetting, Manager, WorkerNotificationSetting
 
 logger = logging.getLogger(__name__)
 
 
-def _push_websocket(supervisor_id: int, notification: Notification) -> None:
-    """Best-effort delivery to a supervisor that currently has the
+def _push_websocket(manager_id: int, notification: Notification) -> None:
+    """Best-effort delivery to a manager that currently has the
     ``/ws/notifications`` socket open. The in-app row is already committed at
     this point, so a failure here must never propagate - it is only logged."""
     try:
@@ -29,12 +29,12 @@ def _push_websocket(supervisor_id: int, notification: Notification) -> None:
             "related_entity_id": notification.related_entity_id,
         }
         asyncio.run_coroutine_threadsafe(
-            notif_router.notify_user(supervisor_id, payload), loop
+            notif_router.notify_user(manager_id, payload), loop
         )
     except Exception as exc:
         logger.warning(
-            "WebSocket push failed for supervisor %s (notification %s): %s",
-            supervisor_id, getattr(notification, "notification_id", "?"), exc,
+            "WebSocket push failed for manager %s (notification %s): %s",
+            manager_id, getattr(notification, "notification_id", "?"), exc,
         )
 
 
@@ -55,7 +55,7 @@ def get_or_create_worker_settings(db: Session, worker_id: int) -> WorkerNotifica
 
 def send_notification(
     db: Session,
-    supervisor_id: int,
+    manager_id: int,
     notification_type: str,
     title: str,
     content: str,
@@ -70,18 +70,18 @@ def send_notification(
     unique index, so when several worker processes run the same sweep only the
     first insert wins: the losers raise ``IntegrityError``, are rolled back and
     simply return ``None`` without pushing again. ``None`` therefore means
-    "nothing was written" - either the supervisor disabled this notification
+    "nothing was written" - either the manager disabled this notification
     type or the key was already used. User-triggered notifications pass no key,
     which keeps them unaffected (a unique index tolerates many NULLs).
     """
-    settings = get_or_create_settings(db, supervisor_id)
+    settings = get_or_create_settings(db, manager_id)
     
     type_field = f"notif_{notification_type.lower()}"
     if hasattr(settings, type_field) and not getattr(settings, type_field):
         return None
 
     notification = Notification(
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
         notification_type=notification_type,
         title=title,
         content=content,
@@ -96,24 +96,24 @@ def send_notification(
     except IntegrityError:
         # ix_notifications_dedupe_key rejected a duplicate: another worker (or an
         # earlier sweep in this process) already owns this key. Must not raise and
-        # must not push, otherwise the supervisor receives the same alert twice.
+        # must not push, otherwise the manager receives the same alert twice.
         db.rollback()
         logger.debug(
-            "notification skipped, dedupe_key already used: key=%s type=%s supervisor=%s",
-            dedupe_key, notification_type, supervisor_id,
+            "notification skipped, dedupe_key already used: key=%s type=%s manager=%s",
+            dedupe_key, notification_type, manager_id,
         )
         return None
-    _push_websocket(supervisor_id, notification)
+    _push_websocket(manager_id, notification)
     return notification
 
 
-def get_or_create_settings(db: Session, supervisor_id: int) -> NotificationSetting:
+def get_or_create_settings(db: Session, manager_id: int) -> NotificationSetting:
     settings = db.query(NotificationSetting).filter(
-        NotificationSetting.supervisor_id == supervisor_id
+        NotificationSetting.manager_id == manager_id
     ).first()
     
     if not settings:
-        settings = NotificationSetting(supervisor_id=supervisor_id)
+        settings = NotificationSetting(manager_id=manager_id)
         db.add(settings)
         db.commit()
         db.refresh(settings)
@@ -123,14 +123,14 @@ def get_or_create_settings(db: Session, supervisor_id: int) -> NotificationSetti
 
 def notify_task_assigned(
     db: Session,
-    supervisor_id: int,
+    manager_id: int,
     task_name: str,
     worker_name: str,
     task_id: Optional[int] = None,
 ):
     return send_notification(
         db=db,
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
         notification_type="task_assigned",
         title="New task assigned",
         content=f"Task \"{task_name}\" has been assigned to {worker_name}",
@@ -141,7 +141,7 @@ def notify_task_assigned(
 
 def notify_task_overdue(
     db: Session,
-    supervisor_id: int,
+    manager_id: int,
     task_name: str,
     project_name: str,
     days_overdue: int = 0,
@@ -153,7 +153,7 @@ def notify_task_overdue(
     suffix = f" ({days_overdue} day(s) overdue)" if days_overdue > 0 else ""
     return send_notification(
         db=db,
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
         notification_type="task_overdue",
         title="Task overdue",
         content=f"Task \"{task_name}\" on project \"{project_name}\" is past its due date{suffix}",
@@ -165,14 +165,14 @@ def notify_task_overdue(
 
 def notify_attendance_alert(
     db: Session,
-    supervisor_id: int,
+    manager_id: int,
     worker_name: str,
     status: str,
     worker_id: Optional[int] = None,
 ):
     return send_notification(
         db=db,
-        supervisor_id=supervisor_id,
+        manager_id=manager_id,
         notification_type="attendance",
         title="Attendance alert",
         content=f"{worker_name} {status}",

@@ -40,8 +40,8 @@ class AppStrings {
     ],
     'fail.server.title': ['Server error', 'Ralat pelayan'],
     'fail.server.desc': [
-      'The server could not finish this request. Retry, or tell your supervisor if it keeps failing.',
-      'Pelayan tidak dapat menyelesaikan permintaan ini. Cuba lagi, atau beritahu penyelia jika ia berterusan.'
+      'The server could not finish this request. Retry, or tell your manager if it keeps failing.',
+      'Pelayan tidak dapat menyelesaikan permintaan ini. Cuba lagi, atau beritahu pengurus jika ia berterusan.'
     ],
     'fail.unknown.title': ['Could not load', 'Tidak dapat memuatkan'],
     'fail.unknown.desc': [
@@ -96,7 +96,7 @@ class AppStrings {
     'login.forgotPassword': ['Forgot password?', 'Lupa kata laluan?'],
     'login.noAccount': ["Don't have an account?", 'Tiada akaun?'],
     'login.register': ['Register', 'Daftar'],
-    'login.roleBadge': ['Worker & Site Supervisor Login', 'Log masuk Pekerja & Penyelia'],
+    'login.roleBadge': ['Worker & Site Manager Login', 'Log masuk Pekerja & Pengurus'],
     'login.noWorkerAccount': ["Don't have a Worker account?  ", 'Tiada akaun Pekerja?  '],
 
     // ============ Dashboard ============
@@ -212,9 +212,9 @@ class AppStrings {
     'tasks.reopenTargetLabel': ['Move back to', 'Kembali ke'],
     'tasks.reopenDone': ['Task reopened', 'Tugasan dibuka semula'],
     'tasks.reopenFailed': ['Failed to reopen task', 'Gagal membuka semula tugasan'],
-    'tasks.reopenSupervisorOnly': [
-      'Only a supervisor can reopen a task',
-      'Hanya penyelia boleh membuka semula tugasan'
+    'tasks.reopenManagerOnly': [
+      'Only a manager can reopen a task',
+      'Hanya pengurus boleh membuka semula tugasan'
     ],
     'tasks.noChange': ['No change', 'Tiada perubahan'],
 
@@ -366,7 +366,7 @@ class AppStrings {
     'worker.anytime': ['Anytime', 'Bila-bila masa'],
     'worker.loadingTaskBoard': ['Loading task board...', 'Memuatkan papan tugas...'],
     'worker.noTasks': ['No tasks assigned yet', 'Tiada tugasan diberikan lagi'],
-    'worker.noTasksHint': ['Your supervisor will assign tasks to your account.', 'Penyelia anda akan menetapkan tugasan ke akaun anda.'],
+    'worker.noTasksHint': ['Your manager will assign tasks to your account.', 'Pengurus anda akan menetapkan tugasan ke akaun anda.'],
     'worker.tasks': ['My Tasks', 'Tugasan saya'],
     'worker.attendance': ['My Attendance', 'Kehadiran saya'],
     'worker.profile': ['My Profile', 'Profil saya'],
@@ -391,12 +391,12 @@ class AppStrings {
     'worker.register.haveAccount': ['Already have an account?  ', 'Sudah ada akaun?  '],
     'worker.register.backToLogin': ['Back to Login', 'Kembali ke Log Masuk'],
 
-    // ============ Supervisor ============
-    'sup.dashboard': ['Supervisor Dashboard', 'Papan pemuka penyelia'],
-    'sup.monitor': ['Monitor', 'Pemantauan'],
-    'sup.approve': ['Approve', 'Luluskan'],
-    'sup.reject': ['Reject', 'Tolak'],
-    'sup.pendingApproval': ['Pending approval', 'Menunggu kelulusan'],
+    // ============ Manager ============
+    'mgr.dashboard': ['Manager Dashboard', 'Papan pemuka pengurus'],
+    'mgr.monitor': ['Monitor', 'Pemantauan'],
+    'mgr.approve': ['Approve', 'Luluskan'],
+    'mgr.reject': ['Reject', 'Tolak'],
+    'mgr.pendingApproval': ['Pending approval', 'Menunggu kelulusan'],
 
     // ============ GPS ============
     'gps.enableTitle': ['Enable GPS', 'Aktifkan GPS'],
@@ -516,8 +516,8 @@ class AppStrings {
     'worker.thingTasks': ["Today's tasks", 'Tugasan hari ini'],
     'worker.thingCheckIn': ['Clock in / clock out', 'Masuk / keluar kerja'],
     'worker.noTaskToday': [
-      'Nothing assigned yet. Your supervisor will send work here.',
-      'Belum ada tugasan. Penyelia anda akan hantar kerja di sini.'
+      'Nothing assigned yet. Your manager will send work here.',
+      'Belum ada tugasan. Pengurus anda akan hantar kerja di sini.'
     ],
     'worker.nextUp': ['Next up', 'Seterusnya'],
     'worker.viewAll': ['View all', 'Lihat semua'],
@@ -532,8 +532,8 @@ class AppStrings {
     'worker.tasksSectionSub': ['Tap a task to open it and update progress', 'Tekan tugasan untuk buka dan kemas kini kemajuan'],
     'worker.emptyTasksTitle': ['No tasks yet', 'Belum ada tugasan'],
     'worker.emptyTasksDesc': [
-      'Your work sections will appear here once the supervisor assigns them. Pull down to refresh.',
-      'Bahagian kerja anda akan muncul di sini selepas penyelia menetapkannya. Tarik ke bawah untuk muat semula.'
+      'Your work sections will appear here once the manager assigns them. Pull down to refresh.',
+      'Bahagian kerja anda akan muncul di sini selepas pengurus menetapkannya. Tarik ke bawah untuk muat semula.'
     ],
     'worker.emptyTasksAction': ['Refresh now', 'Muat semula'],
     'worker.emptyAttTitle': ['No attendance yet today', 'Belum ada kehadiran hari ini'],
@@ -557,23 +557,23 @@ class AppStrings {
       'Request for inspection',
       'Permohonan pemeriksaan'
     ],
-    'proj.inspectionRoster': ['Inspection foremen', 'Penyelia pemeriksaan'],
+    'proj.inspectionRoster': ['Inspection foremen', 'Pengurus pemeriksaan'],
     'proj.inspectionRosterSub': [
       'Ticked foremen get a Request for Inspection task every day',
-      'Penyelia bertanda menerima tugas Permohonan Pemeriksaan setiap hari'
+      'Pengurus bertanda menerima tugas Permohonan Pemeriksaan setiap hari'
     ],
     'proj.inspectionManage': ['Manage', 'Urus'],
     'proj.inspectionRosterEmpty': [
       'No foreman on the roster yet',
-      'Belum ada penyelia dalam senarai'
+      'Belum ada pengurus dalam senarai'
     ],
     'proj.inspectionSheetTitle': [
       'Inspection foremen',
-      'Penyelia pemeriksaan'
+      'Pengurus pemeriksaan'
     ],
     'proj.inspectionNoForemen': [
       'This project has no foreman yet',
-      'Projek ini belum ada penyelia'
+      'Projek ini belum ada pengurus'
     ],
     'proj.inspectionSave': ['Save', 'Simpan'],
     'proj.inspectionCancel': ['Cancel', 'Batal'],
@@ -713,7 +713,7 @@ class AppStrings {
     'fail.timeout.title': '服务器响应超时',
     'fail.timeout.desc': '工地网络可能较慢，请稍后重试。',
     'fail.server.title': '服务器出错',
-    'fail.server.desc': '服务器未能完成本次请求。可点击重试，若持续失败请联系主管。',
+    'fail.server.desc': '服务器未能完成本次请求。可点击重试，若持续失败请联系经理。',
     'fail.unknown.title': '加载失败',
     'fail.unknown.desc': '加载数据时出现问题，请重试。',
     'common.loading': '加载中…',
@@ -734,7 +734,7 @@ class AppStrings {
     'worker.todayThreeSub': '按顺序做完这三步，今天就算完成了。',
     'worker.thingTasks': '今日任务',
     'worker.thingCheckIn': '打卡上下班',
-    'worker.noTaskToday': '暂时没有分配任务，主管分配后会显示在这里。',
+    'worker.noTaskToday': '暂时没有分配任务，经理分配后会显示在这里。',
     'worker.nextUp': '接下来',
     'worker.viewAll': '查看全部',
     'worker.kpiPending': '待完成',
@@ -747,7 +747,7 @@ class AppStrings {
     'worker.attDetailsSub': '项目、打卡范围、时间段与设备',
     'worker.tasksSectionSub': '点击任务可打开并更新进度',
     'worker.emptyTasksTitle': '还没有任务',
-    'worker.emptyTasksDesc': '主管分配工作内容后，这里就会出现你的任务。下拉可刷新。',
+    'worker.emptyTasksDesc': '经理分配工作内容后，这里就会出现你的任务。下拉可刷新。',
     'worker.emptyTasksAction': '立即刷新',
     'worker.emptyAttTitle': '今天还没有考勤记录',
     'worker.emptyAttDesc': '到达工地后，在「首页」完成打卡，记录就会显示在这里。',

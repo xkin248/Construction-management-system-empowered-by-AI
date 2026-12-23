@@ -23,7 +23,7 @@ process.  Two guards are stacked against that:
 * every sweeper-driven notification carries a ``dedupe_key``
   (``task_overdue:<task_id>:<YYYY-MM-DD>``) that is backed by the unique index
   ``ix_notifications_dedupe_key``.  Only one process can commit that row; the
-  others hit the constraint, roll back and stay silent, so a supervisor never
+  others hit the constraint, roll back and stay silent, so a manager never
   receives the same alert from two workers.
 
 The database constraint is the real cross-process guarantee; the lock is only a
@@ -82,7 +82,7 @@ def _utc_day_start() -> datetime:
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _already_notified(db, supervisor_id: int, ntype: str, entity: str, entity_id) -> bool:
+def _already_notified(db, manager_id: int, ntype: str, entity: str, entity_id) -> bool:
     """True when a notification of this type for this subject was already
     written today (calendar-day check).
 
@@ -97,7 +97,7 @@ def _already_notified(db, supervisor_id: int, ntype: str, entity: str, entity_id
     return (
         db.query(Notification)
         .filter(
-            Notification.supervisor_id == supervisor_id,
+            Notification.manager_id == manager_id,
             Notification.notification_type == ntype,
             Notification.related_entity_type == entity,
             Notification.related_entity_id == entity_id,
@@ -116,7 +116,7 @@ def overdue_dedupe_key(task_id, day: str | None = None) -> str:
 
 
 def sweep_overdue_tasks(db) -> int:
-    """Notify supervisors about tasks whose due date has passed.
+    """Notify managers about tasks whose due date has passed.
 
     Returns the number of notifications actually written. Skipping early (lock
     busy, already notified, lost the unique-key race) is not an error: those
@@ -153,15 +153,15 @@ def _sweep_overdue_tasks_locked(db) -> int:
     )
     for task in overdue:
         project = db.query(Project).get(task.project_id)
-        if not project or not project.supervisor_id:
+        if not project or not project.manager_id:
             continue
-        if _already_notified(db, project.supervisor_id, "task_overdue", "task", task.task_id):
+        if _already_notified(db, project.manager_id, "task_overdue", "task", task.task_id):
             continue
         days_overdue = (today - task.due_date).days
         dedupe_key = overdue_dedupe_key(task.task_id, day_key)
         result = notify_task_overdue(
             db,
-            project.supervisor_id,
+            project.manager_id,
             task.task_name,
             project.project_name,
             days_overdue=days_overdue,
@@ -171,11 +171,11 @@ def _sweep_overdue_tasks_locked(db) -> int:
         if result is not None:
             sent += 1
             logger.info(
-                "task_overdue notification sent: task=%s supervisor=%s (%s day(s)) pid=%s",
-                task.task_id, project.supervisor_id, days_overdue, os.getpid(),
+                "task_overdue notification sent: task=%s manager=%s (%s day(s)) pid=%s",
+                task.task_id, project.manager_id, days_overdue, os.getpid(),
             )
         else:
-            # Another worker committed this key first (or the supervisor muted
+            # Another worker committed this key first (or the manager muted
             # the type). Either way nothing was pushed, which is the point.
             logger.debug(
                 "task_overdue notification not written (deduplicated or muted): "

@@ -1,6 +1,6 @@
 class NotificationItem {
   final int notificationId;
-  final int supervisorId;
+  final int managerId;
   final String notificationType;
   final String title;
   final String content;
@@ -12,7 +12,7 @@ class NotificationItem {
 
   NotificationItem({
     required this.notificationId,
-    required this.supervisorId,
+    required this.managerId,
     required this.notificationType,
     required this.title,
     required this.content,
@@ -26,7 +26,7 @@ class NotificationItem {
   factory NotificationItem.fromJson(Map<String, dynamic> json) =>
       NotificationItem(
         notificationId: json['notification_id'] ?? 0,
-        supervisorId: json['supervisor_id'] ?? 0,
+        managerId: json['manager_id'] ?? 0,
         notificationType: json['notification_type'] ?? '',
         title: json['title'] ?? '',
         content: json['content'] ?? '',

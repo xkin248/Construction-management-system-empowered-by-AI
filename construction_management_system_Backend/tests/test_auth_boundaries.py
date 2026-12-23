@@ -1,10 +1,10 @@
 """Role-boundary tests.
 
-The app has exactly two account types (``worker`` and ``site_supervisor``) and
+The app has exactly two account types (``worker`` and ``site_manager``) and
 no admin back office. The rules that matter:
 
-* supervisor-only endpoints reject a worker token with 403
-* worker-only endpoints reject a supervisor token with 403
+* manager-only endpoints reject a worker token with 403
+* worker-only endpoints reject a manager token with 403
 * every protected endpoint rejects a missing token with 401
 
 These were previously untested — the suite exercised happy paths only.
@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.database import get_db
-from app.models import Project, Supervisor, Worker
+from app.models import Project, Manager, Worker
 from app.routers.ai_task import router as ai_task_router
 from app.routers.attendance import router as attendance_router
 from app.routers.auth import mk_tok
@@ -39,8 +39,8 @@ def api(session_factory):
 
 @pytest.fixture()
 def seeded(db):
-    sup = Supervisor(
-        full_name="Boss", email="boss@buildsmart.com", password_hash="x", role="site_supervisor"
+    sup = Manager(
+        full_name="Boss", email="boss@buildsmart.com", password_hash="x", role="site_manager"
     )
     db.add(sup)
     db.commit()
@@ -48,7 +48,7 @@ def seeded(db):
     project = Project(
         project_name="Project A",
         location_address="123 Jalan Test",
-        supervisor_id=sup.supervisor_id,
+        manager_id=sup.manager_id,
     )
     db.add(project)
     db.commit()
@@ -60,39 +60,39 @@ def seeded(db):
     db.add(worker)
     db.commit()
     db.refresh(worker)
-    return {"supervisor": sup, "worker": worker, "project": project}
+    return {"manager": sup, "worker": worker, "project": project}
 
 
 def worker_headers():
     return {"Authorization": f"Bearer {mk_tok('ali@site.com', 'worker')}"}
 
 
-def supervisor_headers():
-    return {"Authorization": f"Bearer {mk_tok('boss@buildsmart.com', 'supervisor')}"}
+def manager_headers():
+    return {"Authorization": f"Bearer {mk_tok('boss@buildsmart.com', 'manager')}"}
 
 
-# ── supervisor-only endpoints ───────────────────────────────────────────────
+# ── manager-only endpoints ───────────────────────────────────────────────
 
 def test_worker_cannot_reopen_task(api, seeded):
     resp = api.post("/api/tasks/1/reopen", json={"reason": "x"}, headers=worker_headers())
     assert resp.status_code == 403, resp.text
 
 
-def test_worker_cannot_view_supervisor_attendance(api, seeded):
-    resp = api.get("/api/attendance/supervisor/today", headers=worker_headers())
+def test_worker_cannot_view_manager_attendance(api, seeded):
+    resp = api.get("/api/attendance/manager/today", headers=worker_headers())
     assert resp.status_code == 403, resp.text
 
 
-def test_attendance_summary_requires_a_supervisor_session(api, seeded):
+def test_attendance_summary_requires_a_manager_session(api, seeded):
     assert api.get("/api/attendance/today").status_code == 401
     assert api.get("/api/attendance/today", headers=worker_headers()).status_code == 403
-    assert api.get("/api/attendance/today", headers=supervisor_headers()).status_code == 200
+    assert api.get("/api/attendance/today", headers=manager_headers()).status_code == 200
     assert api.get("/api/attendance/weekly-stats").status_code == 401
     assert api.get(
         "/api/attendance/weekly-stats", headers=worker_headers()
     ).status_code == 403
     assert api.get(
-        "/api/attendance/weekly-stats", headers=supervisor_headers()
+        "/api/attendance/weekly-stats", headers=manager_headers()
     ).status_code == 200
 
 
@@ -102,20 +102,20 @@ def test_worker_today_record_is_not_public_or_cross_worker(api, seeded):
     assert api.get(path, headers=worker_headers()).status_code == 200
 
 
-def test_supervisor_passes_role_gate_on_supervisor_endpoint(api, seeded):
+def test_manager_passes_role_gate_on_manager_endpoint(api, seeded):
     """Sanity check that the 403s above come from the role gate, not a broken
-    token: the supervisor reaches the handler (200 with an empty summary)."""
-    resp = api.get("/api/attendance/supervisor/today", headers=supervisor_headers())
+    token: the manager reaches the handler (200 with an empty summary)."""
+    resp = api.get("/api/attendance/manager/today", headers=manager_headers())
     assert resp.status_code == 200, resp.text
 
 
 # ── worker-only endpoints ───────────────────────────────────────────────────
 
-def test_supervisor_cannot_use_worker_check_in(api, seeded):
+def test_manager_cannot_use_worker_check_in(api, seeded):
     resp = api.post(
         "/api/attendance/worker/check-in",
         json={"project_id": seeded["project"].project_id, "lat": 3.139, "lng": 101.6869},
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 403, resp.text
 
@@ -142,7 +142,7 @@ def test_worker_can_use_worker_check_in(api, seeded):
     "method,path",
     [
         ("post", "/api/tasks/1/reopen"),
-        ("get", "/api/attendance/supervisor/today"),
+        ("get", "/api/attendance/manager/today"),
         ("post", "/api/attendance/worker/check-in"),
     ],
 )
@@ -153,7 +153,7 @@ def test_missing_token_is_rejected(api, seeded, method, path):
 
 def test_garbage_token_is_rejected(api, seeded):
     resp = api.get(
-        "/api/attendance/supervisor/today",
+        "/api/attendance/manager/today",
         headers={"Authorization": "Bearer not-a-real-token"},
     )
     assert resp.status_code == 401, resp.text

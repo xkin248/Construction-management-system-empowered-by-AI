@@ -5,7 +5,7 @@ Two defects are covered:
 1. ``/notifications/settings`` used to be swallowed by the dynamic route
    ``/notifications/{notification_id}`` and answered 422 ("settings" parsed as
    an int id), which made the Flutter settings dialog save button look dead.
-2. The endpoint only ever resolved a ``supervisor_id`` row, so a worker account
+2. The endpoint only ever resolved a ``manager_id`` row, so a worker account
    crashed with 500 on its own settings.
 
 The tests mount the real router and override the ``cu`` dependency, so no JWT
@@ -71,16 +71,16 @@ def _seed_worker(session_factory):
     return worker_id
 
 
-def _seed_supervisor(session_factory):
+def _seed_manager(session_factory):
     session = session_factory()
     session.add(
-        models.Supervisor(
+        models.Manager(
             full_name="sup", email="sup@example.com", password_hash="x"
         )
     )
     session.commit()
-    sup = session.query(models.Supervisor).first()
-    sup_id = sup.supervisor_id
+    sup = session.query(models.Manager).first()
+    sup_id = sup.manager_id
     session.close()
     return sup_id
 
@@ -146,20 +146,20 @@ def test_worker_can_update_own_settings(session_factory):
     session.close()
 
 
-def test_supervisor_settings_stay_on_supervisor_scope(session_factory):
-    sup_id = _seed_supervisor(session_factory)
+def test_manager_settings_stay_on_manager_scope(session_factory):
+    sup_id = _seed_manager(session_factory)
     client = _client(
         session_factory,
         CurrentUser(
-            user_type="supervisor",
+            user_type="manager",
             id=sup_id,
             email="sup@example.com",
             name="sup",
-            role="supervisor",
-            supervisor_id=sup_id,
+            role="manager",
+            manager_id=sup_id,
         ),
     )
 
     res = client.get("/api/notifications/settings")
     assert res.status_code == 200, res.text
-    assert res.json()["scope"] == "supervisor"
+    assert res.json()["scope"] == "manager"

@@ -338,9 +338,9 @@ String readableError(Object error, {String? fallback}) {
         }
         if (code == 403) {
           return AppSettings.t(
-            'This account is disabled or has no access. Contact your supervisor.',
+            'This account is disabled or has no access. Contact your manager.',
             '该账号已停用或无权限，请联系监理。',
-            'Akaun ini dinyahdayakan atau tiada akses. Hubungi penyelia anda.',
+            'Akaun ini dinyahdayakan atau tiada akses. Hubungi pengurus anda.',
           );
         }
         if (code == 404) {

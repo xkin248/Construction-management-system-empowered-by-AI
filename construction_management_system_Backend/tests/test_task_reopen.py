@@ -1,4 +1,4 @@
-"""Tests for the supervisor-only task reopen endpoint.
+"""Tests for the manager-only task reopen endpoint.
 
 A task wrongly marked "completed" used to be a dead end: the state machine had
 ``completed -> {}`` and the generic update endpoint refused every backward move.
@@ -9,7 +9,7 @@ import datetime as dt
 
 import pytest
 
-from app.models import Project, Supervisor, Task, TaskProgressLog, Worker
+from app.models import Project, Manager, Task, TaskProgressLog, Worker
 from app.routers.ai_task import (
     REOPEN_ONLY_TRANSITIONS,
     REOPEN_TARGET_STATUSES,
@@ -43,22 +43,22 @@ def make_completed_task(db, project_id, name="Fix formwork", progress=100):
     return t
 
 
-def make_supervisor(db, email="boss@buildsmart.com", name="Boss"):
-    s = Supervisor(full_name=name, email=email, password_hash="x", role="site_supervisor")
+def make_manager(db, email="boss@buildsmart.com", name="Boss"):
+    s = Manager(full_name=name, email=email, password_hash="x", role="site_manager")
     db.add(s)
     db.commit()
     db.refresh(s)
     # These tests historically seeded the project before the authenticated
-    # supervisor.  Make that fixture explicit under the new project-ownership
-    # rule so every reopen request targets the supervisor's own project.
-    db.query(Project).filter(Project.supervisor_id.is_(None)).update(
-        {Project.supervisor_id: s.supervisor_id}, synchronize_session=False
+    # manager.  Make that fixture explicit under the new project-ownership
+    # rule so every reopen request targets the manager's own project.
+    db.query(Project).filter(Project.manager_id.is_(None)).update(
+        {Project.manager_id: s.manager_id}, synchronize_session=False
     )
     db.commit()
     return s
 
 
-def auth(email="boss@buildsmart.com", user_type="supervisor"):
+def auth(email="boss@buildsmart.com", user_type="manager"):
     return {"Authorization": f"Bearer {mk_tok(email, user_type)}"}
 
 
@@ -98,7 +98,7 @@ def test_validator_allows_reopen_with_opt_in():
         _validate_status_transition("pending", "completed", allow_reopen=True)
 
 
-def test_supervisor_review_approves_submitted_task(client, db):
+def test_manager_review_approves_submitted_task(client, db):
     p = make_project(db)
     t = Task(
         task_name="Review concrete finish",
@@ -108,7 +108,7 @@ def test_supervisor_review_approves_submitted_task(client, db):
     )
     db.add(t)
     db.commit()
-    make_supervisor(db, name="Alice Tan")
+    make_manager(db, name="Alice Tan")
 
     resp = client.post(
         f"/api/tasks/{t.task_id}/review",
@@ -127,12 +127,12 @@ def test_supervisor_review_approves_submitted_task(client, db):
     assert log.action == "approve"
 
 
-def test_supervisor_rejection_requires_reason(client, db):
+def test_manager_rejection_requires_reason(client, db):
     p = make_project(db)
     t = Task(task_name="Review wall", project_id=p.project_id, status="submitted", progress=100)
     db.add(t)
     db.commit()
-    make_supervisor(db)
+    make_manager(db)
 
     missing = client.post(
         f"/api/tasks/{t.task_id}/review",
@@ -193,7 +193,7 @@ def test_approved_worker_task_is_terminal_for_the_board_and_sync(client, db):
 def test_put_task_still_rejects_backward_status(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id)
-    make_supervisor(db)
+    make_manager(db)
 
     for target in ("in_progress", "pending"):
         resp = client.put(
@@ -213,7 +213,7 @@ def test_put_task_still_rejects_backward_status(client, db):
 def test_reopen_completed_task_writes_audit_and_reverts_progress(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id, progress=100)
-    sup = make_supervisor(db, name="Alice Tan")
+    sup = make_manager(db, name="Alice Tan")
 
     resp = client.post(
         f"/api/tasks/{t.task_id}/reopen",
@@ -226,7 +226,7 @@ def test_reopen_completed_task_writes_audit_and_reverts_progress(client, db):
     assert body["from_status"] == "completed"
     assert body["to_status"] == "in_progress"
     assert body["reopened_by"] == "Alice Tan"
-    assert body["reopened_by_id"] == sup.supervisor_id
+    assert body["reopened_by_id"] == sup.manager_id
 
     db.expire_all()
     task = db.get(Task, t.task_id)
@@ -244,7 +244,7 @@ def test_reopen_completed_task_writes_audit_and_reverts_progress(client, db):
     assert (log.from_status, log.to_status) == ("completed", "in_progress")
     assert log.reason == "Client rejected the plastering finish"
     assert log.note == "Client rejected the plastering finish"
-    assert log.changed_by_id == sup.supervisor_id
+    assert log.changed_by_id == sup.manager_id
     assert log.changed_by_name == "Alice Tan"
     assert log.created_at is not None
 
@@ -252,7 +252,7 @@ def test_reopen_completed_task_writes_audit_and_reverts_progress(client, db):
 def test_reopen_to_pending_resets_progress_and_is_visible_in_logs(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id)
-    make_supervisor(db)
+    make_manager(db)
 
     resp = client.post(
         f"/api/tasks/{t.task_id}/reopen",
@@ -279,7 +279,7 @@ def test_reopen_to_pending_resets_progress_and_is_visible_in_logs(client, db):
 def test_reopen_keeps_partial_progress_when_present(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id, progress=70)
-    make_supervisor(db)
+    make_manager(db)
 
     resp = client.post(
         f"/api/tasks/{t.task_id}/reopen",
@@ -294,7 +294,7 @@ def test_reopen_keeps_partial_progress_when_present(client, db):
 def test_reopen_recomputes_project_progress(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id)
-    make_supervisor(db)
+    make_manager(db)
 
     db.refresh(p)
     before = p.progress
@@ -318,7 +318,7 @@ def test_reopen_recomputes_project_progress(client, db):
 def test_reopen_requires_reason(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id)
-    make_supervisor(db)
+    make_manager(db)
 
     for payload in ({}, {"reason": ""}, {"reason": "   "}):
         resp = client.post(f"/api/tasks/{t.task_id}/reopen", json=payload, headers=auth())
@@ -332,7 +332,7 @@ def test_reopen_requires_reason(client, db):
 def test_reopen_rejects_unknown_target_status(client, db):
     p = make_project(db)
     t = make_completed_task(db, p.project_id)
-    make_supervisor(db)
+    make_manager(db)
 
     resp = client.post(
         f"/api/tasks/{t.task_id}/reopen",
@@ -348,7 +348,7 @@ def test_reopen_rejects_non_completed_task(client, db):
     t = Task(task_name="Ongoing", project_id=p.project_id, status="in_progress", priority="low")
     db.add(t)
     db.commit()
-    make_supervisor(db)
+    make_manager(db)
 
     resp = client.post(
         f"/api/tasks/{t.task_id}/reopen",
@@ -360,7 +360,7 @@ def test_reopen_rejects_non_completed_task(client, db):
 
 
 def test_reopen_unknown_task_returns_404(client, db):
-    make_supervisor(db)
+    make_manager(db)
     resp = client.post(
         "/api/tasks/999999/reopen",
         json={"reason": "ghost"},

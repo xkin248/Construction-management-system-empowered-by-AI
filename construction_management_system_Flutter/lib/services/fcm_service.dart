@@ -56,7 +56,7 @@ class FcmService {
   /// Read the JWT from the secure token store and register this device with
   /// `/api/notifications/register-token`. The backend derives the account
   /// identity from that JWT, so a client cannot register a device for another
-  /// worker or supervisor.
+  /// worker or manager.
   static Future<void> registerTokenToBackend() async {
     try {
       final fcm = FirebaseMessaging.instance;

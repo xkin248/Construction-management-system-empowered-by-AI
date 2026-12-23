@@ -12,7 +12,7 @@ import '../services/app_settings.dart';
 import '../widgets/a11y.dart';
 
 /// Worker profile, opened by tapping a card on the Workers page.
-/// Supervisors can maintain the skills used by AI task assignment here.
+/// Managers can maintain the skills used by AI task assignment here.
 class WorkerDetailPage extends StatefulWidget {
   final int workerId;
   final Map? initial;

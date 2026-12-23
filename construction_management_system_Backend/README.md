@@ -162,7 +162,7 @@ uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1
 ## 6. 认证与 JWT 撤销
 
 - access token payload 含 `tv`（token version）：`{"sub", "user_type", "exp", "tv"}`。
-- `cu()` 对 supervisor/worker 校验 `tv` 与库中 `token_version` 一致，不一致直接 **401**；旧版本签发、无 `tv` 的 token 按 `0` 处理，因此仍受校验。
+- `cu()` 对 manager/worker 校验 `tv` 与库中 `token_version` 一致，不一致直接 **401**；旧版本签发、无 `tv` 的 token 按 `0` 处理，因此仍受校验。
 - 触发 `token_version + 1` 的操作：修改密码（`routers/auth.py`）、删除工人（`routers/workers.py`）。执行后该账号所有旧 token 立即失效，无需等待 `exp` 到期。
 - WebSocket 鉴权（`get_current_user_ws`）同样校验 `tv`。
 

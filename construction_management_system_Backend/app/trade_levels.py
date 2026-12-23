@@ -114,7 +114,7 @@ MANUAL_REVIEW_VALUES: List[str] = [
 # 3. Accepted spellings per level ------------------------------------------
 #
 # Free-text trade input still arrives from older clients (the register page used
-# to send "Carpenter", the supervisor "add worker" sheet sent raw text). Those
+# to send "Carpenter", the manager "add worker" sheet sent raw text). Those
 # values are normalised instead of rejected, so an app build that predates the
 # four-level switch keeps working while the database only ever sees a level.
 LEVEL_ALIASES: Dict[str, List[str]] = {

@@ -19,20 +19,20 @@ TradeLevel = Annotated[Optional[str], BeforeValidator(normalise_trade)]
 Specialty = Annotated[Optional[str], BeforeValidator(normalise_specialty)]
 SpecialtyList = Annotated[List[str], BeforeValidator(normalise_specialties)]
 
-# 1. Supervisor
-class SupervisorBase(BaseModel):
+# 1. Manager
+class ManagerBase(BaseModel):
     full_name: str = Field(..., max_length=100)
     email: EmailStr
     phone: Optional[str] = Field(None, max_length=50)
-    role: Optional[str] = "site_supervisor"
-class SupervisorCreate(SupervisorBase):
+    role: Optional[str] = "site_manager"
+class ManagerCreate(ManagerBase):
     password: str = Field(..., min_length=6, max_length=100)
-class SupervisorOut(SupervisorBase):
+class ManagerOut(ManagerBase):
     # Existing installations may use a short login name (for example
     # ``admin123``) instead of a mailbox. It is safe to expose that identifier
     # as text on reads; only creation/registration keeps the EmailStr check.
     email: str
-    supervisor_id: int; created_at: Optional[datetime] = None
+    manager_id: int; created_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 
 # 2. Project
@@ -43,13 +43,13 @@ class ProjectBase(BaseModel):
     end_date: Optional[date] = None
     status: Optional[str] = "planning"
     progress: Optional[float] = Field(0.0, ge=0, le=100)
-    supervisor_id: Optional[int] = None
+    manager_id: Optional[int] = None
     center_lat: Optional[float] = 3.1390
     center_lng: Optional[float] = 101.6869
     fence_radius: Optional[float] = 5000.0
 class ProjectCreate(ProjectBase): pass
 class ProjectOut(ProjectBase):
-    project_id: int; supervisor: Optional[SupervisorOut] = None
+    project_id: int; manager: Optional[ManagerOut] = None
     model_config = ConfigDict(from_attributes=True)
 
 # 3. Worker
@@ -69,7 +69,7 @@ class WorkerCreate(WorkerBase):
     trade: TradeLevel = None
     specialties: SpecialtyList = Field(default_factory=list)
 class SkillLevelChangeIn(BaseModel):
-    """Body of PATCH /supervisor/workers/{worker_id}/skill-level.
+    """Body of PATCH /manager/workers/{worker_id}/skill-level.
 
     ``direction`` is the only accepted field and it is a closed vocabulary:
     anything else is rejected by FastAPI/Pydantic with 422 before the handler
@@ -107,7 +107,7 @@ class WorkerAuthBase(BaseModel):
 class WorkerAuthCreate(WorkerAuthBase):
     password: str = Field(..., min_length=6, max_length=100)
     # Required by the public registration endpoint.  A signed-in site
-    # supervisor may create an account on a worker's behalf without it.
+    # manager may create an account on a worker's behalf without it.
     otp_code: Optional[str] = Field(None, pattern=r"^\d{6}$")
     # Registration is the third trade write path (POST /auth/register/worker).
     trade: TradeLevel = None
@@ -136,15 +136,15 @@ class PasswordReset(BaseModel):
     otp_code: str = Field(..., pattern=r"^\d{6}$")
     password: str = Field(..., min_length=6, max_length=100)
 
-# Unified current user wrapper (can hold either Supervisor or Worker)
+# Unified current user wrapper (can hold either Manager or Worker)
 class CurrentUser(BaseModel):
-    user_type: str    # "supervisor" or "worker"
+    user_type: str    # "manager" or "worker"
     id: int
     email: str
     name: str
     role: str
     phone: Optional[str] = None
-    supervisor_id: Optional[int] = None
+    manager_id: Optional[int] = None
     worker_id: Optional[int] = None
     model_config = ConfigDict(from_attributes=True)
 
@@ -156,7 +156,7 @@ class CheckOutReq(BaseModel):
 class HeartbeatReq(BaseModel):
     attendance_id: int; lat: float; lng: float
 class AttendanceOut(BaseModel):
-    attendance_id: int; worker_id: Optional[int] = None; supervisor_id: Optional[int] = None
+    attendance_id: int; worker_id: Optional[int] = None; manager_id: Optional[int] = None
     worker_name: Optional[str] = None
     project_id: int
     check_in_time: Optional[datetime] = None
@@ -184,7 +184,7 @@ class WorkerCheckInReq(BaseModel):
     device_type: Optional[str] = None
     device_id: Optional[str] = None
     # Live camera capture, base64 (raw or data-URL). Mandatory: the router
-    # rejects the request when it is missing, for workers and site supervisors
+    # rejects the request when it is missing, for workers and site managers
     # alike, so a check-in always carries proof of presence on site.
     photo_base64: Optional[str] = None
     photo_mime_type: Optional[str] = None
@@ -261,7 +261,7 @@ class TaskBase(BaseModel):
     ai_confidence: Optional[float] = Field(None, ge=0, le=1)
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
-    progress: Optional[int] = Field(None, ge=0, le=100)  # supervisor-set 0-100; None falls back to status-derived value
+    progress: Optional[int] = Field(None, ge=0, le=100)  # manager-set 0-100; None falls back to status-derived value
     completion_note: Optional[str] = None  # mandatory note captured when the task is completed
 class TaskCreate(TaskBase):
     # Task trade is the required skill level of the task; validated so the AI
@@ -290,7 +290,7 @@ class TaskProgressLogOut(BaseModel):
 class AIMatchResult(BaseModel):
     worker_id: int; worker_name: str; trade: str; match_score: float; reason: str
 
-# 6. (Issue and Daily Report were retired: the supervisor no longer files a
+# 6. (Issue and Daily Report were retired: the manager no longer files a
 #    daily report and defects are tracked as Toolbox issues / task notes only.)
 
 # 7. Dashboard KPI
@@ -306,13 +306,13 @@ class WorkerWithStatus(WorkerOut):
     check_out_time: Optional[datetime] = None
     hours_today: Optional[float] = None
 
-# 10. Attendance summary (for the supervisor-facing Attendance table, distinct from the
+# 10. Attendance summary (for the manager-facing Attendance table, distinct from the
 # worker's own GPS check-in flow in /attendance/check-in etc.)
 class AttendanceSummary(BaseModel):
     total: int; present: int; late: int; absent: int
     rows: List[WorkerWithStatus]
 
-# 11. Settings (single company-wide row; geofence lives on Project, users on Supervisor)
+# 11. Settings (single company-wide row; geofence lives on Project, users on Manager)
 class SettingsBase(BaseModel):
     company_name: str = "BuildSmart Construction Sdn Bhd"
     system_language: str = "English"
@@ -338,9 +338,9 @@ class SettingsOut(SettingsBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
-# 12. Users & Roles (thin wrapper over Supervisor for the settings screen)
+# 12. Users & Roles (thin wrapper over Manager for the settings screen)
 class UserInvite(BaseModel):
-    full_name: str; email: EmailStr; role: str = "site_supervisor"
+    full_name: str; email: EmailStr; role: str = "site_manager"
     password: str = Field(..., min_length=6, max_length=100)
 class UserRoleUpdate(BaseModel):
     role: str
@@ -456,14 +456,14 @@ class NotificationBase(BaseModel):
     related_entity_id: Optional[int] = None
 
 class NotificationCreate(NotificationBase):
-    supervisor_id: int
+    manager_id: int
 
 class NotificationUpdate(BaseModel):
     is_read: Optional[bool] = None
 
 class NotificationOut(NotificationBase):
     notification_id: int
-    supervisor_id: int
+    manager_id: int
     is_read: bool
     created_at: datetime
     read_at: Optional[datetime] = None
@@ -481,7 +481,7 @@ class NotificationSettingUpdate(NotificationSettingBase):
 
 class NotificationSettingOut(NotificationSettingBase):
     setting_id: int
-    supervisor_id: int
+    manager_id: int
     model_config = ConfigDict(from_attributes=True)
 
 class UnreadCountResponse(BaseModel):

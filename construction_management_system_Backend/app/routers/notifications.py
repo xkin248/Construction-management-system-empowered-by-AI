@@ -6,12 +6,12 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 from app.database import get_db
-from app.models import Project, Supervisor, Worker, Notification, WorkerNotification
+from app.models import Project, Manager, Worker, Notification, WorkerNotification
 from app.schemas import (
     CurrentUser, NotificationOut, NotificationSettingOut,
     NotificationSettingUpdate, UnreadCountResponse
 )
-from app.routers.auth import cu, require_any_authorized, require_site_supervisor
+from app.routers.auth import cu, require_any_authorized, require_site_manager
 from app.notification_service import get_or_create_settings, get_or_create_worker_settings
 
 router = APIRouter(tags=["🔔 Notifications"])
@@ -53,7 +53,7 @@ def register_fcm_token(
     if current_user.user_type == "worker":
         user = db.get(Worker, current_user.id)
     else:
-        user = db.get(Supervisor, current_user.id)
+        user = db.get(Manager, current_user.id)
 
     if not user:
         raise HTTPException(401, "User does not exist")
@@ -81,7 +81,7 @@ def _worker_visible_to(
         return worker
 
     project = db.get(Project, worker.project_id) if worker.project_id else None
-    if not project or project.supervisor_id != current_user.id:
+    if not project or project.manager_id != current_user.id:
         raise HTTPException(403, "You do not have access to this worker's notifications")
     return worker
 
@@ -152,10 +152,10 @@ def list_notifications(
     unread_only: bool = False,
     limit: int = 50,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     query = db.query(Notification).filter(
-        Notification.supervisor_id == current_user.supervisor_id
+        Notification.manager_id == current_user.manager_id
     )
     
     if unread_only:
@@ -167,10 +167,10 @@ def list_notifications(
 @router.get("/notifications/unread-count", response_model=UnreadCountResponse)
 def get_unread_count(
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     count = db.query(Notification).filter(
-        Notification.supervisor_id == current_user.supervisor_id,
+        Notification.manager_id == current_user.manager_id,
         Notification.is_read == False
     ).count()
     return UnreadCountResponse(count=count)
@@ -188,7 +188,7 @@ def get_notification_settings(
 ):
     """Notification preferences of the logged-in account.
 
-    Workers get their own row (``worker_notification_settings``); supervisors
+    Workers get their own row (``worker_notification_settings``); managers
     keep the original site-level row. Returning the same field set for both
     keeps the Flutter settings dialog role-agnostic.
     """
@@ -204,7 +204,7 @@ def update_notification_settings(
     settings = (
         get_or_create_worker_settings(db, current_user.worker_id)
         if current_user.user_type == "worker"
-        else get_or_create_settings(db, current_user.supervisor_id)
+        else get_or_create_settings(db, current_user.manager_id)
     )
 
     for field, value in settings_update.model_dump().items():
@@ -222,7 +222,7 @@ def _settings_payload(db: Session, current_user, settings=None) -> Dict[str, Any
         settings = (
             get_or_create_worker_settings(db, current_user.worker_id)
             if is_worker
-            else get_or_create_settings(db, current_user.supervisor_id)
+            else get_or_create_settings(db, current_user.manager_id)
         )
     payload = {
         field: bool(getattr(settings, field))
@@ -230,7 +230,7 @@ def _settings_payload(db: Session, current_user, settings=None) -> Dict[str, Any
     }
     payload.update({
         "setting_id": settings.setting_id,
-        "scope": "worker" if is_worker else "supervisor",
+        "scope": "worker" if is_worker else "manager",
     })
     return payload
 
@@ -239,11 +239,11 @@ def _settings_payload(db: Session, current_user, settings=None) -> Dict[str, Any
 def get_notification(
     notification_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     notification = db.query(Notification).filter(
         Notification.notification_id == notification_id,
-        Notification.supervisor_id == current_user.supervisor_id
+        Notification.manager_id == current_user.manager_id
     ).first()
     
     if not notification:
@@ -255,11 +255,11 @@ def get_notification(
 def mark_read(
     notification_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     notification = db.query(Notification).filter(
         Notification.notification_id == notification_id,
-        Notification.supervisor_id == current_user.supervisor_id
+        Notification.manager_id == current_user.manager_id
     ).first()
     
     if not notification:
@@ -275,10 +275,10 @@ def mark_read(
 @router.put("/notifications/read-all")
 def mark_all_read(
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     db.query(Notification).filter(
-        Notification.supervisor_id == current_user.supervisor_id,
+        Notification.manager_id == current_user.manager_id,
         Notification.is_read == False
     ).update({
         "is_read": True,
@@ -306,7 +306,7 @@ async def websocket_endpoint(
         await websocket.close()
         return
     
-    user_id = current_user.supervisor_id
+    user_id = current_user.manager_id
     if user_id not in active_connections:
         active_connections[user_id] = []
     active_connections[user_id].append(websocket)

@@ -270,7 +270,7 @@ def test_performance_indexes_cover_the_list_endpoints(engine):
         "ix_files_project_created",
         "ix_tasks_project_status",
         "ix_attendance_logs_worker_check_in",
-        "ix_notifications_supervisor_unread",
+        "ix_notifications_manager_unread",
     ):
         assert expected in names
 

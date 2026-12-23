@@ -22,7 +22,7 @@ from app.db_migrate import (
     ensure_specialty_columns,
     ensure_inspection_schema, ensure_file_categories,
     ensure_performance_indexes, ensure_token_version_columns,
-    ensure_notification_dedupe_key,
+    ensure_notification_dedupe_key, ensure_manager_rename,
 )
 
 logger = logging.getLogger("buildsmart.startup")
@@ -62,6 +62,12 @@ def _bootstrap_database() -> None:
     """Create tables / run light migrations / seed settings, without crashing boot."""
     global DB_READY, DB_BOOTSTRAP_ERROR
     try:
+        # Supervisor -> manager rename runs FIRST: create_all would otherwise
+        # create an empty "managers" table next to the populated "supervisors"
+        # one and every existing account would disappear from the API.
+        renamed = ensure_manager_rename(engine)
+        if renamed:
+            logger.info("Supervisor->Manager migration: %s", ", ".join(renamed))
         Base.metadata.create_all(bind=engine)
         # Existing SQLite databases don't get new columns via create_all — patch them.
         ensure_settings_columns(engine)

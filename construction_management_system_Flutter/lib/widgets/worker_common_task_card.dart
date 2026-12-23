@@ -156,9 +156,9 @@ String wCommonTaskHint(String kind) {
       return wT(en: 'Clean the site', ms: 'Kemas tapak', zh: '清理现场');
     case 'inspection':
       return wT(
-          en: 'Photo for the supervisor',
-          ms: 'Foto untuk penyelia',
-          zh: '拍摄照片提交主管');
+          en: 'Photo for the manager',
+          ms: 'Foto untuk pengurus',
+          zh: '拍摄照片提交经理');
     default:
       return '';
   }

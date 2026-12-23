@@ -20,7 +20,7 @@ from app.file_categories import (
     infer_category,
     normalise as normalise_category,
 )
-from app.routers.auth import project_for_user, require_site_supervisor
+from app.routers.auth import project_for_user, require_site_manager
 from app import storage_service
 from app.storage_service import StorageError
 
@@ -47,17 +47,17 @@ class FileUpdateRequest(BaseModel):
     project_id: Optional[int] = None
 
 
-def _file_for_supervisor(
+def _file_for_manager(
     db: Session, file_id: int, user: CurrentUser
 ) -> DBFile:
-    """Return a file only when it belongs to the caller's supervisor scope."""
+    """Return a file only when it belongs to the caller's manager scope."""
     file = db.query(DBFile).options(joinedload(DBFile.project)).filter(
         DBFile.file_id == file_id
     ).first()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
     if file.project_id is not None:
-        project_for_user(db, user, file.project_id, supervisor_only=True)
+        project_for_user(db, user, file.project_id, manager_only=True)
     elif file.uploaded_by != user.id:
         raise HTTPException(status_code=403, detail="You do not have access to this file")
     return file
@@ -102,10 +102,10 @@ async def upload_file(
     file_category: Optional[str] = None,
     project_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     if project_id is not None:
-        project_for_user(db, current_user, project_id, supervisor_only=True)
+        project_for_user(db, current_user, project_id, manager_only=True)
     # The Files tab has exactly four drawers. An explicit value must be one of
     # them (legacy aliases are folded in); when the client sends nothing, guess
     # from the MIME type and file name rather than inventing a fifth drawer.
@@ -160,7 +160,7 @@ def list_files(
     ),
     offset: int = Query(default=0, ge=0, description="Rows to skip before paging."),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     query = db.query(DBFile).options(
         joinedload(DBFile.uploader),
@@ -168,11 +168,11 @@ def list_files(
     )
 
     if project_id:
-        project_for_user(db, current_user, project_id, supervisor_only=True)
+        project_for_user(db, current_user, project_id, manager_only=True)
         query = query.filter(DBFile.project_id == project_id)
     else:
         query = query.outerjoin(Project).filter(or_(
-            Project.supervisor_id == current_user.id,
+            Project.manager_id == current_user.id,
             (DBFile.project_id.is_(None)) & (DBFile.uploaded_by == current_user.id),
         ))
     if file_category:
@@ -199,9 +199,9 @@ def list_files(
 def download_file(
     file_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
-    file = _file_for_supervisor(db, file_id, current_user)
+    file = _file_for_manager(db, file_id, current_user)
     return _file_response(file)
 
 
@@ -220,7 +220,7 @@ def create_file_download_link(
     request: Request,
     ttl: int = Query(default=300, ge=30, le=3600),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
     """Return a short-lived, file-scoped URL the client can fetch without headers.
 
@@ -233,7 +233,7 @@ def create_file_download_link(
     Auth is the same ``cu`` dependency as ``/download``: minting a link grants
     exactly the access the caller already had, so no privilege is widened.
     """
-    file = _file_for_supervisor(db, file_id, current_user)
+    file = _file_for_manager(db, file_id, current_user)
     _file_source(file)
     token = create_download_token(file.file_id, ttl)
     path = f"/api/files/download?token={quote(token)}"
@@ -270,9 +270,9 @@ def update_file(
     file_id: int,
     file_update: FileUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
-    file = _file_for_supervisor(db, file_id, current_user)
+    file = _file_for_manager(db, file_id, current_user)
 
     if file_update.original_name is not None:
         file.original_name = file_update.original_name
@@ -297,7 +297,7 @@ def update_file(
     if file_update.project_id is not None:
         if file_update.project_id:
             project_for_user(
-                db, current_user, file_update.project_id, supervisor_only=True
+                db, current_user, file_update.project_id, manager_only=True
             )
         file.project_id = file_update.project_id
 
@@ -310,9 +310,9 @@ def update_file(
 def delete_file_endpoint(
     file_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor)
+    current_user: CurrentUser = Depends(require_site_manager)
 ):
-    file = _file_for_supervisor(db, file_id, current_user)
+    file = _file_for_manager(db, file_id, current_user)
 
     # Remove the local-development copy and the durable Storage object.
     delete_file(file.file_path, file.thumbnail_path)

@@ -10,7 +10,7 @@ import '../services/project_cache.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_helper.dart';
 
-/// Supervisor task form (create + edit).
+/// Manager task form (create + edit).
 ///
 /// Sections follow the Tasks Management reference: basics, requirement (one of
 /// the four skill levels + required head count), schedule (start / due date)
@@ -19,7 +19,7 @@ import '../utils/date_helper.dart';
 /// AI Auto-Assign never writes anything by itself: pressing it only fetches
 /// ranked workers (GET /ai/tasks/match) and shows name, skill level, match
 /// score, today\'s availability and the reason, pre-selecting the top N. The
-/// supervisor can add or drop anyone before submitting; the assignment is
+/// manager can add or drop anyone before submitting; the assignment is
 /// persisted only through the normal create / update call with `worker_ids`.
 class TaskForm extends StatefulWidget {
   final Map<String, dynamic>? task;
@@ -120,7 +120,7 @@ class _TaskFormState extends State<TaskForm> {
   }
 
   /// Workers of the selected project + today\'s attendance, so the picker can
-  /// show availability next to each name. Failures are silent: the supervisor
+  /// show availability next to each name. Failures are silent: the manager
   /// can still create the task and assign workers later.
   Future<void> _loadWorkers() async {
     final pid = _projectId;
@@ -345,7 +345,7 @@ class _TaskFormState extends State<TaskForm> {
         if (_start != null) 'started_at': _start!.toIso8601String(),
       };
       // Send the assignment only when it is meaningful: on create always, on
-      // edit only after the supervisor touched the list — otherwise an empty
+      // edit only after the manager touched the list — otherwise an empty
       // selection (e.g. workers failed to load) would wipe the existing crew.
       if (!_isEdit || _assignmentTouched || _selectedWorkerIds.isNotEmpty) {
         data['worker_ids'] = _selectedWorkerIds.toList();
@@ -982,7 +982,7 @@ class _TaskFormState extends State<TaskForm> {
 
 /// AI recommendation sheet: name, level, match score, today\'s availability and
 /// the reason, all pre-selected up to the required head count. Returns the
-/// supervisor-confirmed worker ids (null = cancelled).
+/// manager-confirmed worker ids (null = cancelled).
 class _SuggestionDialog extends StatefulWidget {
   final List<Map<String, dynamic>> suggestions;
   final int defaultCount;

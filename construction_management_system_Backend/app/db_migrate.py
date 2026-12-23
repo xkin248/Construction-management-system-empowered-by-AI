@@ -37,15 +37,15 @@ _FCM_COLUMN_ADDITIONS = {
     "workers": {
         "fcm_token": "VARCHAR(500)",
     },
-    "supervisors": {
+    "managers": {
         "fcm_token": "VARCHAR(500)",
     },
 }
 
-# Supervisor attendance columns added to attendance_logs over time.
+# Manager attendance columns added to attendance_logs over time.
 _ATTENDANCE_COLUMN_ADDITIONS = {
     "attendance_logs": {
-        "supervisor_id": "INTEGER",
+        "manager_id": "INTEGER",
         "in_verified": "BOOLEAN NOT NULL DEFAULT 0",
         "out_verified": "BOOLEAN",
     },
@@ -108,7 +108,7 @@ def ensure_settings_columns(engine) -> list:
 
 
 def ensure_fcm_columns(engine) -> list:
-    """Add missing fcm_token columns to workers/supervisors on old databases.
+    """Add missing fcm_token columns to workers/managers on old databases.
 
     Column is nullable so existing rows need no default; new installs get the
     column from ``Base.metadata.create_all`` directly.
@@ -134,12 +134,12 @@ def ensure_fcm_columns(engine) -> list:
 
 
 def ensure_attendance_columns(engine) -> list:
-    """Add supervisor attendance support to attendance_logs on old databases.
+    """Add manager attendance support to attendance_logs on old databases.
 
-    Adds a nullable ``supervisor_id`` column and (on PostgreSQL) drops the
-    NOT NULL constraint on ``worker_id`` so a supervisor can clock in without
+    Adds a nullable ``manager_id`` column and (on PostgreSQL) drops the
+    NOT NULL constraint on ``worker_id`` so a manager can clock in without
     a worker profile. SQLite cannot alter NOT NULL constraints in place, so
-    supervisor check-in there is only available on fresh databases.
+    manager check-in there is only available on fresh databases.
     """
     added = []
     inspector = inspect(engine)
@@ -163,7 +163,7 @@ def ensure_attendance_columns(engine) -> list:
                 )
                 added.append(f"attendance_logs.{col}")
 
-    # PostgreSQL: allow supervisor rows (worker_id NULL).
+    # PostgreSQL: allow manager rows (worker_id NULL).
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
             conn.execute(
@@ -534,7 +534,7 @@ def ensure_inspection_schema(engine) -> list:
                         id {id_col},
                         project_id INTEGER NOT NULL REFERENCES projects(project_id),
                         worker_id INTEGER NOT NULL REFERENCES workers(worker_id),
-                        assigned_by INTEGER REFERENCES supervisors(supervisor_id),
+                        assigned_by INTEGER REFERENCES managers(manager_id),
                         is_active BOOLEAN NOT NULL DEFAULT {'TRUE' if is_postgres else '1'},
                         created_at {ts} DEFAULT CURRENT_TIMESTAMP,
                         CONSTRAINT uq_inspection_project_worker UNIQUE (project_id, worker_id)
@@ -615,8 +615,8 @@ _PERFORMANCE_INDEXES = (
     ("attendance_logs", "ix_attendance_logs_worker_check_in", ("worker_id", "check_in_time")),
     ("files", "ix_files_project_category", ("project_id", "file_category")),
     ("files", "ix_files_project_created", ("project_id", "created_at")),
-    ("notifications", "ix_notifications_supervisor_created", ("supervisor_id", "created_at")),
-    ("notifications", "ix_notifications_supervisor_unread", ("supervisor_id", "is_read")),
+    ("notifications", "ix_notifications_manager_created", ("manager_id", "created_at")),
+    ("notifications", "ix_notifications_manager_unread", ("manager_id", "is_read")),
     ("worker_notifications", "ix_worker_notifications_worker_created", ("worker_id", "created_at")),
     ("worker_notifications", "ix_worker_notifications_worker_unread", ("worker_id", "is_read")),
     ("common_task_instances", "ix_common_task_project_date_kind", ("project_id", "work_date", "task_kind")),
@@ -656,7 +656,7 @@ def ensure_performance_indexes(engine) -> list:
 
 
 def ensure_token_version_columns(engine) -> list:
-    """Add the JWT revocation counter to the supervisor and worker tables.
+    """Add the JWT revocation counter to the manager and worker tables.
 
     ``token_version`` is embedded in every access token and compared on each
     request, so bumping it logs the account out everywhere (worker removal,
@@ -668,7 +668,7 @@ def ensure_token_version_columns(engine) -> list:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     with engine.begin() as conn:
-        for table in ("supervisors", "workers"):
+        for table in ("managers", "workers"):
             if table not in existing_tables:
                 continue
             columns = {column["name"] for column in inspector.get_columns(table)}
@@ -711,3 +711,74 @@ def ensure_notification_dedupe_key(engine) -> list:
             )
         )
     return added
+
+
+def ensure_manager_rename(engine) -> list:
+    """Rename the supervisor role to manager across the whole schema.
+
+    The account table (``supervisors`` -> ``managers``), its primary key
+    (``supervisor_id`` -> ``manager_id``) and every referencing column move to
+    the new name, and stored role values ``site_supervisor`` become
+    ``site_manager`` so authorisation checks match accounts created earlier.
+
+    This helper must run *before* ``Base.metadata.create_all``: create_all would
+    otherwise build an empty ``managers`` table next to the populated
+    ``supervisors`` one and every existing account would look lost. Renaming a
+    table or column makes both SQLite and PostgreSQL rewrite the foreign keys
+    that point at it, so no constraint is rebuilt by hand.
+    """
+    done = []
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    if "supervisors" not in existing_tables:
+        # Fresh database (create_all builds "managers") or already renamed.
+        return done
+    if "managers" in existing_tables:
+        # A boot with the new code already ran create_all and left an empty
+        # placeholder behind. Drop it so the rename can carry the rows over.
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT COUNT(*) FROM managers")).scalar() or 0
+            if rows:
+                raise RuntimeError(
+                    "both 'supervisors' and a populated 'managers' table exist; "
+                    "merge the accounts by hand before starting the API"
+                )
+            conn.execute(text("DROP TABLE managers"))
+        done.append("drop empty managers placeholder")
+
+    parent_columns = {column["name"] for column in inspector.get_columns("supervisors")}
+    child_tables = []
+    for table in sorted(existing_tables):
+        if table == "supervisors":
+            continue
+        try:
+            columns = {column["name"] for column in inspector.get_columns(table)}
+        except Exception:  # views / system tables are not ours to touch
+            continue
+        if "supervisor_id" in columns:
+            child_tables.append(table)
+
+    with engine.begin() as conn:
+        # 1. Child foreign-key columns first: they still point at
+        #    supervisors(supervisor_id), which exists throughout.
+        for table in child_tables:
+            conn.execute(
+                text(f"ALTER TABLE {table} RENAME COLUMN supervisor_id TO manager_id")
+            )
+            done.append(f"{table}.manager_id")
+        # 2. Parent table, then its primary key column.
+        conn.execute(text("ALTER TABLE supervisors RENAME TO managers"))
+        done.append("managers")
+        if "supervisor_id" in parent_columns:
+            conn.execute(
+                text("ALTER TABLE managers RENAME COLUMN supervisor_id TO manager_id")
+            )
+            done.append("managers.manager_id")
+
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("UPDATE managers SET role = 'site_manager' WHERE role = 'site_supervisor'")
+        )
+        if result.rowcount:
+            done.append(f"role rows updated: {result.rowcount}")
+    return done

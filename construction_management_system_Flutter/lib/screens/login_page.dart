@@ -23,7 +23,7 @@ import 'worker_register_page.dart';
 /// fill primary action, a quiet "Forgot Password?" link and a bordered register
 /// action.
 ///
-/// One single sign-in entry point: there is no Worker / Supervisor switch any
+/// One single sign-in entry point: there is no Worker / Manager switch any
 /// more. The backend keeps two account tables and returns the role, so the
 /// screen never asks the user to pick one.
 ///
@@ -108,14 +108,14 @@ class _LoginPageState extends State<LoginPage> {
       final r = await ApiService().login(a: id, p: pwd);
 
       await TokenStorage.saveToken(r['access_token']);
-      final userType = (r['user_type'] ?? 'supervisor').toString();
+      final userType = (r['user_type'] ?? 'manager').toString();
       final user = Map<String, dynamic>.from(r['user'] ?? {});
       final role = user['role']?.toString().toLowerCase() ?? '';
       await TokenStorage.saveUserMeta(
         userType: userType,
         role: role,
         workerId: user['worker_id'] as int?,
-        supervisorId: user['supervisor_id'] as int?,
+        managerId: user['manager_id'] as int?,
         projectId: user['project_id'] as int?,
       );
       ApiService().ut(r['access_token']);
@@ -126,7 +126,7 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
 
-      // Route on the role the backend returns: worker and supervisor accounts
+      // Route on the role the backend returns: worker and manager accounts
       // live in separate tables, so the response tells which shell to open.
       final isWorker = userType.toLowerCase() == 'worker' || role == 'worker';
       setState(() => _busy = false);

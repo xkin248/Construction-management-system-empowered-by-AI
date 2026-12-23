@@ -6,13 +6,13 @@ description: Maintain and verify BuildSmart Flutter screens, widgets, theme, res
 ## Scope
 
 The Flutter client lives in `construction_management_system_Flutter`. It serves
-both supervisor and worker journeys across mobile, web, and desktop targets.
+both manager and worker journeys across mobile, web, and desktop targets.
 Treat `DESIGN.md`, `lib/theme/app_theme.dart`, and `lib/theme/responsive.dart`
 as the visual-system source of truth.
 
 ## Work
 
-- Preserve the separate supervisor and worker navigation flows and the active
+- Preserve the separate manager and worker navigation flows and the active
   project context. Do not use a hidden client control as authorization; the
   backend remains authoritative.
 - Use the existing theme tokens, responsive breakpoints, semantic status

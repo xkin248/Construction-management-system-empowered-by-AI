@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// TasksPage listens to this so the main task list refreshes even when the
 /// change happened on another page (e.g. ProjectDetailPage quick status
-/// buttons). The supervisor pages live in an IndexedStack inside HomeShell,
+/// buttons). The manager pages live in an IndexedStack inside HomeShell,
 /// so initState does not run again when the user switches back to Tasks —
 /// without a cross-page signal the list would keep showing the stale status.
 class TaskStatusNotifier {

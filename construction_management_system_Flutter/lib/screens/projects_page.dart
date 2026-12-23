@@ -25,7 +25,7 @@ import 'tasks_page.dart' show TaskDetailPage;
 import '../widgets/a11y.dart';
 import '../models/file.dart';
 import '../widgets/dashboard/dashboard_section_parts.dart';
-import '../widgets/supervisor/attendance_photo_viewer.dart';
+import '../widgets/manager/attendance_photo_viewer.dart';
 import 'attendance_geo_helper.dart';
 
 // ─────────────────────────────────────────────

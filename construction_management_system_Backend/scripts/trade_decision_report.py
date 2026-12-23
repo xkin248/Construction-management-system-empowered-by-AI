@@ -13,7 +13,7 @@ trusted in production:
 * which layer decided (rule / classifier / semantic / LLM / skip);
 * what the pipeline refuses to guess, and why;
 * whether the Gemini fallback earns its latency (triggers vs. adopted verdicts);
-* how often a supervisor overrode the AI - the live error signal, and the rows
+* how often a manager overrode the AI - the live error signal, and the rows
   that go back into the training set.
 
 All statistics come from SQL aggregates (:mod:`app.ai_stats`); only the override

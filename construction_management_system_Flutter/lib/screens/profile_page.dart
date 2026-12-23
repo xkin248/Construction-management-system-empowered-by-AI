@@ -99,7 +99,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   Text(user?['email'] ?? '',
                       style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 14)),
                   const SizedBox(height: 12),
-                  statusPill(user?['role'] ?? 'site_supervisor', label: (user?['role'] ?? '').toString().replaceAll('_', ' ')),
+                  statusPill(user?['role'] ?? 'site_manager', label: (user?['role'] ?? '').toString().replaceAll('_', ' ')),
                 ]),
               ),
               const SizedBox(height: 16),

@@ -1,7 +1,7 @@
 """Shared task-state vocabulary.
 
 ``completed`` is retained for legacy records.  New worker evidence is approved
-by a supervisor and therefore finishes in ``approved``.  Every report, KPI,
+by a manager and therefore finishes in ``approved``.  Every report, KPI,
 AI calculation and client must treat both states as terminal.
 """
 

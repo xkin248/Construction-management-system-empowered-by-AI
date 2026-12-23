@@ -17,9 +17,9 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds
 logger = logging.getLogger(__name__)
 
 from app.database import get_db, settings
-from app.models import Project, Supervisor, Worker
+from app.models import Project, Manager, Worker
 from app.schemas import (
-    SupervisorCreate, SupervisorOut,
+    ManagerCreate, ManagerOut,
     WorkerAuthCreate, WorkerAuthOut,
     CurrentUser, OtpRequest, OtpRequestOut, PasswordReset,
 )
@@ -71,7 +71,7 @@ def mk_tok(sub, user_type, m=None, tv=0):
 
 
 def _token_version(account) -> int:
-    """Current ``token_version`` of a Supervisor/Worker row.
+    """Current ``token_version`` of a Manager/Worker row.
 
     Rows created before the migration report ``None`` here; treating that as 0
     keeps them usable instead of locking the account out.
@@ -103,7 +103,7 @@ def _normalise_email(email: str) -> str:
 
 # ────────────────── Role Configuration ──────────────────
 REGISTER_ALLOWED_ROLES = {"worker"}
-LOGIN_ALLOWED_ROLES = {"worker", "site_supervisor"}
+LOGIN_ALLOWED_ROLES = {"worker", "site_manager"}
 
 # ────────────────── Unified Current User Dependency ──────────────────
 def cu(t=Depends(oauth2_scheme), db=Depends(get_db)) -> CurrentUser:
@@ -112,7 +112,7 @@ def cu(t=Depends(oauth2_scheme), db=Depends(get_db)) -> CurrentUser:
     try:
         payload = jwt.decode(t, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         email = payload.get("sub")
-        user_type = payload.get("user_type", "supervisor")
+        user_type = payload.get("user_type", "manager")
     except Exception:
         raise HTTPException(401, "Login session has expired")
     if not email:
@@ -135,20 +135,20 @@ def cu(t=Depends(oauth2_scheme), db=Depends(get_db)) -> CurrentUser:
             worker_id=u.worker_id,
         )
     else:
-        u = db.query(Supervisor).filter(Supervisor.email == email).first()
+        u = db.query(Manager).filter(Manager.email == email).first()
         if not u:
             raise HTTPException(401, "User does not exist")
         _check_token_version(payload, u)
-        if (u.role or "site_supervisor") not in LOGIN_ALLOWED_ROLES:
+        if (u.role or "site_manager") not in LOGIN_ALLOWED_ROLES:
             raise HTTPException(403, "This role is not allowed to log in")
         return CurrentUser(
-            user_type="supervisor",
-            id=u.supervisor_id,
+            user_type="manager",
+            id=u.manager_id,
             email=u.email,
             name=u.full_name,
-            role=u.role or "site_supervisor",
+            role=u.role or "site_manager",
             phone=u.phone,
-            supervisor_id=u.supervisor_id,
+            manager_id=u.manager_id,
         )
 
 # ────────────────── Role-Based Permission Dependencies ──────────────────
@@ -158,7 +158,7 @@ def optional_current_user(
     """Resolve a caller when a bearer token is present, otherwise stay public.
 
     Public worker registration must remain accessible to a new user, while an
-    authenticated site supervisor can still create an account for a worker. An
+    authenticated site manager can still create an account for a worker. An
     invalid token is never treated as anonymous.
     """
     if not t:
@@ -171,9 +171,9 @@ def require_worker(user: CurrentUser = Depends(cu)) -> CurrentUser:
         raise HTTPException(403, "This feature is only available to Worker accounts")
     return user
 
-def require_site_supervisor(user: CurrentUser = Depends(cu)) -> CurrentUser:
-    if user.role != "site_supervisor":
-        raise HTTPException(403, "This feature is only available to Site Supervisor accounts")
+def require_site_manager(user: CurrentUser = Depends(cu)) -> CurrentUser:
+    if user.role != "site_manager":
+        raise HTTPException(403, "This feature is only available to Site Manager accounts")
     return user
 
 def require_any_authorized(user: CurrentUser = Depends(cu)) -> CurrentUser:
@@ -182,25 +182,25 @@ def require_any_authorized(user: CurrentUser = Depends(cu)) -> CurrentUser:
     return user
 
 
-def project_for_user(db: Session, user: CurrentUser, project_id: int, *, supervisor_only: bool = False) -> Project:
+def project_for_user(db: Session, user: CurrentUser, project_id: int, *, manager_only: bool = False) -> Project:
     """Return a project only when it is in the caller's permitted scope.
 
     Project ids are sequential and therefore must never be treated as an
-    authorization boundary.  Supervisors are limited to projects they own;
+    authorization boundary.  Managers are limited to projects they own;
     workers can only access their assigned project.  Callers that perform a
-    management action pass ``supervisor_only=True``.
+    management action pass ``manager_only=True``.
     """
     project = db.get(Project, project_id)
     if not project:
         raise HTTPException(404, "Project does not exist")
 
-    if user.user_type == "supervisor":
-        if project.supervisor_id != user.id:
+    if user.user_type == "manager":
+        if project.manager_id != user.id:
             raise HTTPException(403, "You do not have access to this project")
         return project
 
-    if supervisor_only:
-        raise HTTPException(403, "This feature is only available to Site Supervisor accounts")
+    if manager_only:
+        raise HTTPException(403, "This feature is only available to Site Manager accounts")
 
     worker = db.get(Worker, user.id)
     if not worker or worker.project_id != project.project_id:
@@ -211,7 +211,7 @@ async def get_current_user_ws(token: str, db: Session):
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         email = payload.get("sub")
-        user_type = payload.get("user_type", "supervisor")
+        user_type = payload.get("user_type", "manager")
     except Exception:
         raise HTTPException(status_code=401, detail="Login session has expired")
 
@@ -227,13 +227,13 @@ async def get_current_user_ws(token: str, db: Session):
             name=u.name, role=u.role or "worker", phone=u.phone,
         )
     else:
-        u = db.query(Supervisor).filter(Supervisor.email == email).first()
+        u = db.query(Manager).filter(Manager.email == email).first()
         if not u:
             raise HTTPException(status_code=401, detail="User does not exist")
         _check_token_version(payload, u)
         return CurrentUser(
-            user_type="supervisor", id=u.supervisor_id, email=u.email,
-            name=u.full_name, role=u.role or "site_supervisor", phone=u.phone,
+            user_type="manager", id=u.manager_id, email=u.email,
+            name=u.full_name, role=u.role or "site_manager", phone=u.phone,
         )
 
 # ────────────────── Worker ONLY Registration ──────────────────
@@ -257,8 +257,8 @@ def request_registration_otp(
         rate_limit.otp_request_email, email,
         detail="Too many verification codes requested for this email. Please try again later.",
     )
-    if db.query(Worker).filter(Worker.email == email).first() or db.query(Supervisor).filter(
-        Supervisor.email == email
+    if db.query(Worker).filter(Worker.email == email).first() or db.query(Manager).filter(
+        Manager.email == email
     ).first():
         raise HTTPException(400, "This email is already registered")
     send_supabase_email_otp(email=email, create_user=True)
@@ -293,8 +293,8 @@ def request_password_reset_otp(
         detail="Too many reset codes requested for this email. Please try again later.",
     )
     account = db.query(Worker).filter(Worker.email == email).first() or db.query(
-        Supervisor
-    ).filter(Supervisor.email == email).first()
+        Manager
+    ).filter(Manager.email == email).first()
     if account:
         # ``create_user`` onboards an existing local-only account in Supabase
         # Auth on its first reset, without exposing whether it existed first.
@@ -320,8 +320,8 @@ def reset_password(d: PasswordReset, request: Request, db: Session = Depends(get
         detail="Too many verification attempts for this email. Please try again later.",
     )
     account = db.query(Worker).filter(Worker.email == email).first() or db.query(
-        Supervisor
-    ).filter(Supervisor.email == email).first()
+        Manager
+    ).filter(Manager.email == email).first()
     # Keep the same error as an account with no OTP to avoid exposing whether
     # the email is registered.
     if not account:
@@ -358,7 +358,7 @@ def register_worker(
     user: Optional[CurrentUser] = Depends(optional_current_user),
     db: Session = Depends(get_db),
 ):
-    """Register a worker with a public OTP or an authenticated supervisor."""
+    """Register a worker with a public OTP or an authenticated manager."""
     try:
         role_normalized = (d.role or "worker").strip().lower()
         if role_normalized not in REGISTER_ALLOWED_ROLES:
@@ -372,11 +372,11 @@ def register_worker(
         email_lower = _normalise_email(str(d.email))
         if db.query(Worker).filter(Worker.email == email_lower).first():
             raise HTTPException(400, "This email is already registered as a worker")
-        if db.query(Supervisor).filter(Supervisor.email == email_lower).first():
-            raise HTTPException(400, "This email is already registered as a supervisor")
+        if db.query(Manager).filter(Manager.email == email_lower).first():
+            raise HTTPException(400, "This email is already registered as a manager")
 
-        supervisor_creating_account = bool(user and user.role == "site_supervisor")
-        if not supervisor_creating_account:
+        manager_creating_account = bool(user and user.role == "site_manager")
+        if not manager_creating_account:
             # Public registration creates an account with no invitation from a
             # signed-in user, so it is the only branch that needs throttling.
             rate_limit.enforce(
@@ -387,10 +387,10 @@ def register_worker(
                 raise HTTPException(
                     400,
                     "Public registration cannot choose a project. "
-                    "Ask your site supervisor to add you to the site.",
+                    "Ask your site manager to add you to the site.",
                 )
 
-        if not supervisor_creating_account:
+        if not manager_creating_account:
             if not d.otp_code:
                 raise HTTPException(400, "Request and enter the email verification code to register")
             # Verification draws on the same per-email budget as requesting codes:
@@ -408,19 +408,19 @@ def register_worker(
                 rate_limit.record(rate_limit.otp_request_email, email_lower)
                 raise
 
-        # A signed-in supervisor can only assign to one of their own projects.
+        # A signed-in manager can only assign to one of their own projects.
         # Public self-registration always starts unassigned: a numeric project
         # id from the client would let anyone join another site, so the
-        # supervisor assigns the worker later.
+        # manager assigns the worker later.
         project_id = d.project_id
-        if supervisor_creating_account and project_id is not None:
-            project_for_user(db, user, project_id, supervisor_only=True)
-        if project_id is None and supervisor_creating_account:
-            first_p = db.query(Project).filter(Project.supervisor_id == user.id).order_by(
+        if manager_creating_account and project_id is not None:
+            project_for_user(db, user, project_id, manager_only=True)
+        if project_id is None and manager_creating_account:
+            first_p = db.query(Project).filter(Project.manager_id == user.id).order_by(
                 Project.project_id.asc()
             ).first()
             project_id = first_p.project_id if first_p else None
-        elif not supervisor_creating_account:
+        elif not manager_creating_account:
             project_id = None
 
         w = Worker(
@@ -448,22 +448,22 @@ def register_worker(
         raise HTTPException(500, "Unable to create worker account. Please try again.")
 
 # ────────────────── Legacy /register endpoint ──────────────────
-@router.post("/register", response_model=SupervisorOut)
-def reg(d: SupervisorCreate, db=Depends(get_db)):
+@router.post("/register", response_model=ManagerOut)
+def reg(d: ManagerCreate, db=Depends(get_db)):
     """Legacy registration endpoint — now BLOCKED for all roles.
     Only the /auth/register/worker endpoint allows registration (worker only)."""
-    role_normalized = (d.role or "site_supervisor").strip().lower()
+    role_normalized = (d.role or "site_manager").strip().lower()
     raise HTTPException(
         403,
         f"Direct registration is disabled for role '{role_normalized}'. "
         f"Registration is only available for the 'worker' role via /auth/register/worker. "
-        f"Site supervisors must be invited by an admin.",
+        f"Site managers must be invited by an admin.",
     )
 
-# ────────────────── Unified Login (Worker + Site Supervisor) ──────────────────
+# ────────────────── Unified Login (Worker + Site Manager) ──────────────────
 @router.post("/login")
 def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(get_db)):
-    """Login endpoint — ONLY allows 'worker' and 'site_supervisor' roles.
+    """Login endpoint — ONLY allows 'worker' and 'site_manager' roles.
     Other roles are rejected. The system auto-detects the account type."""
     try:
         e = f.username.strip().lower()
@@ -480,7 +480,7 @@ def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(g
             detail="Too many failed sign-in attempts for this account. Please wait and try again.",
         )
 
-        sup = db.query(Supervisor).filter(Supervisor.email == e).first()
+        sup = db.query(Manager).filter(Manager.email == e).first()
         wrk = db.query(Worker).filter(Worker.email == e).first()
 
         user_obj = None
@@ -488,7 +488,7 @@ def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(g
 
         if sup and vpw(f.password, sup.password_hash):
             user_obj = sup
-            user_type = "supervisor"
+            user_type = "manager"
         elif wrk and wrk.password_hash and vpw(f.password, wrk.password_hash):
             user_obj = wrk
             user_type = "worker"
@@ -502,13 +502,13 @@ def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(g
 
         rate_limit.login_failure_email.clear(e)
 
-        role = (user_obj.role or ("site_supervisor" if user_type == "supervisor" else "worker")).strip().lower()
+        role = (user_obj.role or ("site_manager" if user_type == "manager" else "worker")).strip().lower()
 
         if role not in LOGIN_ALLOWED_ROLES:
             raise HTTPException(
                 403,
                 f"Role '{role}' is not allowed to log in. "
-                f"Only 'worker' and 'site_supervisor' can access the system.",
+                f"Only 'worker' and 'site_manager' can access the system.",
             )
 
         # Upgrade weak legacy hashes (and bcrypt hashes with old work factors)
@@ -526,15 +526,15 @@ def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(g
         # only until the next reset/removal bump.
         token = mk_tok(e, user_type, tv=_token_version(user_obj))
 
-        if user_type == "supervisor":
+        if user_type == "manager":
             return {
                 "access_token": token,
                 "token_type": "bearer",
                 "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-                "user_type": "supervisor",
+                "user_type": "manager",
                 "user": {
-                    "supervisor_id": user_obj.supervisor_id,
-                    "id": user_obj.supervisor_id,
+                    "manager_id": user_obj.manager_id,
+                    "id": user_obj.manager_id,
                     "full_name": user_obj.full_name,
                     "name": user_obj.full_name,
                     "email": user_obj.email,
@@ -579,6 +579,6 @@ def me(user: CurrentUser = Depends(cu)):
         "email": user.email,
         "phone": user.phone,
         "role": user.role,
-        "supervisor_id": user.id if user.user_type == "supervisor" else None,
+        "manager_id": user.id if user.user_type == "manager" else None,
         "worker_id": user.id if user.user_type == "worker" else None,
     }

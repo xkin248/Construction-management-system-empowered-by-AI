@@ -1,6 +1,6 @@
 """Idempotently prepare realistic, clearly-labelled QA data for BuildSmart.
 
-The script never deletes existing data.  It makes the supervisor who owns
+The script never deletes existing data.  It makes the manager who owns
 ``Demo Site`` see five projects in total, with twenty test workers and at
 least ten tasks per project.  When an API URL is supplied it also uploads one
 plain-text site document per project through the real file API, verifies the
@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - only used for the optional API phase
     requests = None
 
 from app.database import SessionLocal
-from app.models import File, FileLink, Notification, Project, Supervisor, Task, TaskWorker, Worker
+from app.models import File, FileLink, Notification, Project, Manager, Task, TaskWorker, Worker
 
 
 QA_PREFIX = "QA Demo - "
@@ -69,26 +69,26 @@ TASK_TEMPLATES = (
     ("Quality-control inspection", "medium", "pending"),
     ("Update daily progress record", "low", "pending"),
     ("Clear and organise work zone", "low", "pending"),
-    ("Supervisor walk-through", "medium", "pending"),
+    ("Manager walk-through", "medium", "pending"),
     ("Close-out checklist", "medium", "completed"),
 )
 
 
 def owner_and_projects(db):
     demo = db.query(Project).filter(Project.project_name == "Demo Site").first()
-    if demo and demo.supervisor_id:
-        owner = db.get(Supervisor, demo.supervisor_id)
+    if demo and demo.manager_id:
+        owner = db.get(Manager, demo.manager_id)
     else:
-        owner = db.query(Supervisor).filter(Supervisor.email == "admin@buildsmart.com").first()
+        owner = db.query(Manager).filter(Manager.email == "admin@buildsmart.com").first()
     if owner is None:
-        raise RuntimeError("No Demo Site owner or admin supervisor exists; run init_db.py first.")
+        raise RuntimeError("No Demo Site owner or admin manager exists; run init_db.py first.")
 
     for spec in NEW_PROJECTS:
         project = db.query(Project).filter(Project.project_name == spec["project_name"]).first()
         if project is None:
             project = Project(
                 **spec,
-                supervisor_id=owner.supervisor_id,
+                manager_id=owner.manager_id,
                 start_date=date.today() - timedelta(days=14),
                 end_date=date.today() + timedelta(days=180),
                 status="in_progress",
@@ -100,7 +100,7 @@ def owner_and_projects(db):
 
     projects = (
         db.query(Project)
-        .filter(Project.supervisor_id == owner.supervisor_id)
+        .filter(Project.manager_id == owner.manager_id)
         .order_by(Project.project_id.asc())
         .all()
     )
@@ -193,7 +193,7 @@ def api_login(base_url: str, email: str, password: str) -> str:
     return response.json()["access_token"]
 
 
-def ensure_documents_and_notifications(db, projects, base_url: str, token: str, owner: Supervisor):
+def ensure_documents_and_notifications(db, projects, base_url: str, token: str, owner: Manager):
     headers = {"Authorization": f"Bearer {token}"}
     verified = []
     for project in projects:
@@ -226,12 +226,12 @@ def ensure_documents_and_notifications(db, projects, base_url: str, token: str, 
 
         notification_title = f"QA document ready: {project.project_name}"
         notice = db.query(Notification).filter(
-            Notification.supervisor_id == owner.supervisor_id,
+            Notification.manager_id == owner.manager_id,
             Notification.title == notification_title,
         ).first()
         if notice is None:
             db.add(Notification(
-                supervisor_id=owner.supervisor_id,
+                manager_id=owner.manager_id,
                 notification_type="document",
                 title=notification_title,
                 content=f"Open or download {name} from Project Files.",
@@ -260,8 +260,8 @@ def ensure_documents_and_notifications(db, projects, base_url: str, token: str, 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-url", help="Deployed or local API base URL, e.g. https://api.example.com")
-    parser.add_argument("--email", default="admin@buildsmart.com", help="Supervisor account used for file upload")
-    parser.add_argument("--password", help="Supervisor password (or set BS_QA_SEED_PASSWORD)")
+    parser.add_argument("--email", default="admin@buildsmart.com", help="Manager account used for file upload")
+    parser.add_argument("--password", help="Manager password (or set BS_QA_SEED_PASSWORD)")
     args = parser.parse_args()
 
     base_url = (args.api_url or "").rstrip("/")
@@ -273,7 +273,7 @@ def main() -> int:
         tasks_created = ensure_tasks(db, projects)
 
         result = {
-            "supervisor_id": owner.supervisor_id,
+            "manager_id": owner.manager_id,
             "project_ids": [p.project_id for p in projects],
             "workers_created": workers_created,
             "tasks_created": tasks_created,
@@ -287,7 +287,7 @@ def main() -> int:
         if base_url:
             password = args.password or os.getenv("BS_QA_SEED_PASSWORD")
             if not password:
-                password = getpass.getpass("Supervisor password for file upload: ")
+                password = getpass.getpass("Manager password for file upload: ")
             token = api_login(base_url, args.email, password)
             result["verified_file_ids"] = ensure_documents_and_notifications(
                 db, projects, base_url, token, owner

@@ -9,7 +9,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/a11y.dart';
 
 /// Thumbnail + full-screen viewer for the on-site selfie attached to a
-/// check-in / check-out record (spec PART B8: a supervisor must be able to
+/// check-in / check-out record (spec PART B8: a manager must be able to
 /// review the picture inside the app).
 ///
 /// The backend only hands out a relative path (`/attendance/photos/...`) that
@@ -142,7 +142,7 @@ class _AttendancePhotoThumbState extends State<AttendancePhotoThumb> {
   }
 }
 
-/// Opens the selfie full-screen so the supervisor can inspect the face and the
+/// Opens the selfie full-screen so the manager can inspect the face and the
 /// site behind it. Pinch-to-zoom is enabled for evidence review.
 Future<void> showAttendancePhoto(
   BuildContext context,

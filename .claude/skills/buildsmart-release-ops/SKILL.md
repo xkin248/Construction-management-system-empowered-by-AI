@@ -20,7 +20,7 @@ for release readiness and configuration review, not automatic deployment.
 - Verify backend and Flutter build/test commands that the repository actually
   supports. The Flutter project currently has no committed test suite; record
   that as a coverage gap rather than inventing a passing test result.
-- For an FYP demo, verify representative supervisor and worker flows, error
+- For an FYP demo, verify representative manager and worker flows, error
   states, test/demo data safety, and the difference between verified and
   unverified claims.
 

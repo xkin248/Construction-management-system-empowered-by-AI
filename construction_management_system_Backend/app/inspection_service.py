@@ -1,9 +1,9 @@
-"""Roster of foremen a supervisor ticks for the daily inspection to-do.
+"""Roster of foremen a manager ticks for the daily inspection to-do.
 
 Product rules (2026-12):
 
 * Only ``trade_level == foreman`` workers may be on the roster.
-* The roster is *fixed*: the supervisor sets it once, and every listed foreman
+* The roster is *fixed*: the manager sets it once, and every listed foreman
   gets one ``inspection`` common task per day until they are removed.
 * Setting the roster is a full replacement (the UI is a checklist of foremen),
   and removal only deactivates the row so history stays readable.

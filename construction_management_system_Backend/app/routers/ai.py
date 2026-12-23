@@ -6,14 +6,14 @@ from datetime import date, datetime
 
 from app.database import get_db
 from app.models import (
-    Supervisor, Task, Worker, Project, PredictionHistory
+    Manager, Task, Worker, Project, PredictionHistory
 )
 from app.schemas import (
     AITaskAnalysisRequest, AITaskAnalysisResponse,
     AIAutoAssignRequest, AIAutoAssignResponse,
     SiteProgressPrediction, CurrentUser
 )
-from app.routers.auth import project_for_user, require_site_supervisor
+from app.routers.auth import project_for_user, require_site_manager
 from app.ai_service import (
     analyze_task, auto_assign_tasks, predict_site_progress, llm_status
 )
@@ -23,11 +23,11 @@ router = APIRouter(tags=["🤖 AI Services"])
 
 
 def _owned_project_ids(db: Session, user: CurrentUser) -> List[int]:
-    """Return only projects the current supervisor may use as an AI pool."""
+    """Return only projects the current manager may use as an AI pool."""
     return [
         int(project_id)
         for (project_id,) in db.query(Project.project_id)
-        .filter(Project.supervisor_id == user.id)
+        .filter(Project.manager_id == user.id)
         .all()
     ]
 
@@ -36,9 +36,9 @@ def _owned_project_ids(db: Session, user: CurrentUser) -> List[int]:
 def task_analysis(
     request: AITaskAnalysisRequest,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor),
+    current_user: CurrentUser = Depends(require_site_manager),
 ):
-    project_for_user(db, current_user, request.project_id, supervisor_only=True)
+    project_for_user(db, current_user, request.project_id, manager_only=True)
     task_info = {}
     if request.task_id:
         task = db.query(Task).options(
@@ -63,7 +63,7 @@ def task_analysis(
         db, task_info, request.project_id,
         same_project_only=request.same_project_only,
         allowed_project_ids=_owned_project_ids(db, current_user),
-        # Preview clicks are not supervisor-confirmed decisions. Keeping them
+        # Preview clicks are not manager-confirmed decisions. Keeping them
         # out of the audit dataset prevents misleading AI accuracy metrics.
         log_decision=False,
     )
@@ -74,11 +74,11 @@ def task_analysis(
 def ai_auto_assign_tasks(
     request: AIAutoAssignRequest,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor),
+    current_user: CurrentUser = Depends(require_site_manager),
 ):
     if request.project_id is None:
         raise HTTPException(status_code=400, detail="project_id is required for auto-assign")
-    project_for_user(db, current_user, request.project_id, supervisor_only=True)
+    project_for_user(db, current_user, request.project_id, manager_only=True)
     if request.task_ids:
         requested_ids = {int(task_id) for task_id in request.task_ids}
         matched_ids = {
@@ -89,7 +89,7 @@ def ai_auto_assign_tasks(
             ).all()
         }
         if matched_ids != requested_ids:
-            # Avoid disclosing whether an id belongs to another supervisor.
+            # Avoid disclosing whether an id belongs to another manager.
             raise HTTPException(status_code=404, detail="One or more tasks were not found in this project")
     return auto_assign_tasks(
         db=db,
@@ -106,7 +106,7 @@ def ai_auto_assign_tasks(
 def get_progress_prediction(
     pid: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor),
+    current_user: CurrentUser = Depends(require_site_manager),
 ):
     """
     AI-powered site progress prediction for a specific project.
@@ -114,7 +114,7 @@ def get_progress_prediction(
     and uses Gemini AI to predict completion date, future progress milestones,
     risk factors and recommendations.
     """
-    project_for_user(db, current_user, pid, supervisor_only=True)
+    project_for_user(db, current_user, pid, manager_only=True)
     result = predict_site_progress(db, pid)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -125,13 +125,13 @@ def get_progress_prediction(
 def prediction_history(
     pid: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_site_supervisor),
+    current_user: CurrentUser = Depends(require_site_manager),
 ):
     """
     Recent AI prediction snapshots for a project, oldest -> newest, for
     "predicted vs actual" accuracy comparison on the dashboard.
     """
-    project = project_for_user(db, current_user, pid, supervisor_only=True)
+    project = project_for_user(db, current_user, pid, manager_only=True)
 
     rows = (
         db.query(PredictionHistory)
@@ -159,7 +159,7 @@ def prediction_history(
 
 
 @router.get("/ai/status")
-def ai_layer_status(current_user=Depends(require_site_supervisor)):
+def ai_layer_status(current_user=Depends(require_site_manager)):
     """What the AI layer can actually do right now.
 
     The app used to expose only the *results* of the AI pipeline, so a deployment
@@ -182,7 +182,7 @@ def decision_log_stats(
     low_confidence_threshold: float = Query(0.5, ge=0.0, le=1.0,
                                             description="Confidence below this counts as low confidence"),
     db: Session = Depends(get_db),
-    current_user=Depends(require_site_supervisor),
+    current_user=Depends(require_site_manager),
 ):
     """Read-only statistics over ``ai_decision_log`` (closed-loop observability).
 
@@ -198,7 +198,7 @@ def decision_log_stats(
     * ``llm`` - fallback triggers, adopted verdicts and the adoption rate; a
       trigger that was thrown away because Gemini was not confident counts as
       ``discarded``.
-    * ``overrides`` - how often a supervisor overrode the AI, i.e. the live
+    * ``overrides`` - how often a manager overrode the AI, i.e. the live
       error signal; those rows become labelled training samples.
     * ``elapsed_ms`` - average / min / max decision latency.
     * ``low_confidence`` - predictions below the confidence floor.
@@ -207,10 +207,10 @@ def decision_log_stats(
         raise HTTPException(status_code=400, detail="start must be earlier than end")
 
     if project_id is None:
-        # A global aggregate would expose every supervisor's decision history.
+        # A global aggregate would expose every manager's decision history.
         # The dashboard already renders AI metrics for one selected project.
         raise HTTPException(status_code=400, detail="project_id is required for decision statistics")
-    project_for_user(db, current_user, project_id, supervisor_only=True)
+    project_for_user(db, current_user, project_id, manager_only=True)
 
     try:
         return build_decision_stats(

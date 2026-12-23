@@ -1,6 +1,6 @@
 """Request for Inspection — the fixed daily inspection to-do list.
 
-A supervisor ticks the foremen who must carry out an inspection round; from then
+A manager ticks the foremen who must carry out an inspection round; from then
 on every ticked foreman sees one ``inspection`` common task per day and closes it
 with a site photo.  Only ``trade_level == foreman`` workers can be ticked, and the
 roster is *fixed* (no per-day reselection), which is why setting it is a single
@@ -115,7 +115,7 @@ def replace_roster(
     or is not a foreman rejects the whole request — nothing is half written.
     """
     pid = _project_id_param(project_id or payload.project_id)
-    project_for_user(db, user, pid, supervisor_only=True)
+    project_for_user(db, user, pid, manager_only=True)
     try:
         rows = set_roster(
             db, pid, payload.worker_ids, assigned_by=getattr(user, "id", None)
@@ -134,6 +134,6 @@ def remove_roster_member(
 ):
     """Untick a single foreman. Idempotent: removing an absent row is not an error."""
     pid = _project_id_param(project_id)
-    project_for_user(db, user, pid, supervisor_only=True)
+    project_for_user(db, user, pid, manager_only=True)
     removed = remove_from_roster(db, pid, worker_id)
     return {"project_id": pid, "worker_id": worker_id, "removed": removed}

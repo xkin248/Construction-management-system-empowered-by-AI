@@ -1,11 +1,11 @@
 ---
 name: buildsmart-rbac-project-scope
-description: Review BuildSmart authentication, supervisor-worker permissions, project scoping, or protected file and evidence access when those boundaries change.
+description: Review BuildSmart authentication, manager-worker permissions, project scoping, or protected file and evidence access when those boundaries change.
 ---
 
 ## Scope
 
-BuildSmart currently has supervisor and worker accounts. Derive the exact
+BuildSmart currently has manager and worker accounts. Derive the exact
 permissions from the backend code and tests for the changed feature; do not
 invent an administrator role or permissions that the system does not implement.
 

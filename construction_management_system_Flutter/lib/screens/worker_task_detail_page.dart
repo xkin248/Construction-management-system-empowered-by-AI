@@ -12,14 +12,14 @@ import '../widgets/worker_ui.dart';
 
 /// Worker task detail rebuilt against the reference UI flow (Task Detail
 /// screen): title block, information grid (project / assigned / due /
-/// priority / required skill / supervisor / status), description, progress and
+/// priority / required skill / manager / status), description, progress and
 /// a sticky action bar.
 ///
 /// Action set follows the reference: START TASK â†’ UPLOAD PROGRESS PHOTO â†’
 /// MARK AS COMPLETED, with CANCEL always available. After the photo evidence is
-/// accepted the screen shows "Pending Supervisor Review" — it must never show
+/// accepted the screen shows "Pending Manager Review" — it must never show
 /// "Completed" on the worker side, because completion is confirmed by the
-/// supervisor, not by the worker who submitted it.
+/// manager, not by the worker who submitted it.
 class WorkerTaskDetailPage extends StatefulWidget {
   const WorkerTaskDetailPage({
     super.key,
@@ -45,7 +45,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
 
   /// True once this session submitted the completion evidence. The backend has
   /// no separate "review" status, so the worker-facing copy is driven from the
-  /// completed state plus this flag: the worker always reads "Pending Supervisor
+  /// completed state plus this flag: the worker always reads "Pending Manager
   /// Review" and never "Completed".
 
   @override
@@ -256,8 +256,8 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       );
       if (!mounted) return;
       toast(wT(
-        en: 'SUBMITTED — PENDING SUPERVISOR REVIEW',
-        ms: 'DIHANTAR — MENUNGGU SEMAKAN PENYELIA',
+        en: 'SUBMITTED — PENDING MANAGER REVIEW',
+        ms: 'DIHANTAR — MENUNGGU SEMAKAN PENGURUS',
         zh: '已提交，等待监理审核',
       ));
       widget.onChanged?.call();
@@ -323,8 +323,8 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
 
     final t = _task ?? const <String, dynamic>{};
     final project = t['project'] is Map ? t['project'] as Map : const {};
-    final supervisor = project['supervisor'] is Map
-        ? ((project['supervisor'] as Map)['full_name'] ?? '').toString()
+    final manager = project['manager'] is Map
+        ? ((project['manager'] as Map)['full_name'] ?? '').toString()
         : ((t['assigned_worker'] is Map
                 ? ((t['assigned_worker'] as Map)['full_name'] ?? '')
                 : '')
@@ -448,7 +448,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             _kv(Icons.workspace_premium_outlined,
                 wT(en: 'Required skill', ms: 'Kemahiran', zh: '所需技能'), trade),
             _kv(Icons.person_outline_rounded,
-                wT(en: 'Supervisor', ms: 'Penyelia', zh: '监理'), supervisor),
+                wT(en: 'Manager', ms: 'Pengurus', zh: '监理'), manager),
             _kv(
                 Icons.place_outlined,
                 wT(en: 'Work location', ms: 'Lokasi kerja', zh: '工作地点'),
@@ -629,7 +629,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       color = AppColors.danger;
       icon = Icons.cancel_rounded;
       title =
-          wT(en: 'Rejected by supervisor', ms: 'Ditolak penyelia', zh: '监理已拒绝');
+          wT(en: 'Rejected by manager', ms: 'Ditolak pengurus', zh: '监理已拒绝');
       body = wT(
           en: 'Read the note, fix the work and submit again.',
           ms: 'Baca nota, baiki kerja dan hantar semula.',
@@ -638,19 +638,19 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       color = AppColors.success;
       icon = Icons.verified_rounded;
       title = wT(
-          en: 'Pending Supervisor Review',
-          ms: 'Menunggu semakan penyelia',
+          en: 'Pending Manager Review',
+          ms: 'Menunggu semakan pengurus',
           zh: '等待监理审核');
       body = wT(
-          en: 'Photo submitted. The supervisor confirms the task.',
-          ms: 'Foto dihantar. Penyelia akan mengesahkan.',
+          en: 'Photo submitted. The manager confirms the task.',
+          ms: 'Foto dihantar. Pengurus akan mengesahkan.',
           zh: '照片已提交，等待监理核实后生效');
     } else {
       color = AppColors.warning;
       icon = Icons.hourglass_top_rounded;
       title = wT(
-          en: 'Pending Supervisor Review',
-          ms: 'Menunggu semakan penyelia',
+          en: 'Pending Manager Review',
+          ms: 'Menunggu semakan pengurus',
           zh: '等待监理审核');
       body = wT(
           en: 'Submitted. You can no longer edit this task.',
@@ -659,8 +659,8 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     }
     if (isClosed) {
       title = wT(
-          en: 'Approved by supervisor',
-          ms: 'Diluluskan penyelia',
+          en: 'Approved by manager',
+          ms: 'Diluluskan pengurus',
           zh: 'Approved');
       body = wT(
         en: 'Your photo evidence was accepted. This task is complete.',
@@ -712,7 +712,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     return Icons.flag_rounded;
   }
 
-  /// Worker-facing status wording: a submitted task reads "Pending Supervisor
+  /// Worker-facing status wording: a submitted task reads "Pending Manager
   /// Review" — never "Completed".
   String _chipLabel() {
     if (_isRejected) return wT(en: 'REJECTED', ms: 'DITOLAK', zh: '已拒绝');
@@ -834,8 +834,8 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                 child: Text(
                   _isRejected
                       ? wT(
-                          en: 'Waiting for supervisor to reopen',
-                          ms: 'Menunggu penyelia membuka semula',
+                          en: 'Waiting for manager to reopen',
+                          ms: 'Menunggu pengurus membuka semula',
                           zh: '等待监理重新打开')
                       : wT(
                           en: 'No action available',

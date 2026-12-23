@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.database import get_db
-from app.models import Project, Supervisor, Task, Worker
+from app.models import Project, Manager, Task, Worker
 from app.routers.auth import mk_tok, router as auth_router
 from app.schemas import TaskCreate, TaskOut, WorkerAuthCreate, WorkerAuthOut, WorkerCreate, WorkerOut
 from app.trade_levels import TRADE_LEVELS
@@ -35,22 +35,22 @@ DIRTY_REASON = "trade must be one of: " + ", ".join(TRADE_LEVELS)
 # ── seed helpers ────────────────────────────────────────────────────────────
 
 def make_project(db, name="Trade Project"):
-    supervisor = db.query(Supervisor).filter(Supervisor.email == "trade@example.com").first()
-    if supervisor is None:
-        supervisor = Supervisor(
-            full_name="Trade Supervisor",
+    manager = db.query(Manager).filter(Manager.email == "trade@example.com").first()
+    if manager is None:
+        manager = Manager(
+            full_name="Trade Manager",
             email="trade@example.com",
             password_hash="x",
-            role="site_supervisor",
+            role="site_manager",
         )
-        db.add(supervisor)
+        db.add(manager)
         db.flush()
     project = Project(
         project_name=name,
         location_address="1 Jalan Trade",
         status="planning",
         progress=0.0,
-        supervisor_id=supervisor.supervisor_id,
+        manager_id=manager.manager_id,
     )
     db.add(project)
     db.commit()
@@ -58,8 +58,8 @@ def make_project(db, name="Trade Project"):
     return project
 
 
-def supervisor_headers():
-    return {"Authorization": f"Bearer {mk_tok('trade@example.com', 'supervisor')}"}
+def manager_headers():
+    return {"Authorization": f"Bearer {mk_tok('trade@example.com', 'manager')}"}
 
 
 # ── 1. schema layer: registration / worker / task writes ─────────────────────
@@ -146,7 +146,7 @@ def test_create_task_endpoint_rejects_unusable_trade(client, db):
     resp = client.post(
         "/api/tasks",
         json={"task_name": "Dirty task", "project_id": project.project_id, "trade": DIRTY_TRADE},
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 422, resp.text
     assert DIRTY_REASON in resp.text
@@ -159,7 +159,7 @@ def test_create_task_endpoint_normalises_legal_and_legacy_trade(client, db):
     resp = client.post(
         "/api/tasks",
         json={"task_name": "Clean task", "project_id": project.project_id, "trade": "Electrician"},
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["trade"] == "skilled worker"
@@ -184,7 +184,7 @@ def test_update_task_endpoint_rejects_unusable_trade(client, db):
     resp = client.put(
         f"/api/tasks/{task.task_id}",
         json={"trade": DIRTY_TRADE},
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 422, resp.text
     assert DIRTY_REASON in resp.text
@@ -209,7 +209,7 @@ def test_update_task_endpoint_normalises_legacy_trade(client, db):
     resp = client.put(
         f"/api/tasks/{task.task_id}",
         json={"trade": "Scaffolder"},
-        headers=supervisor_headers(),
+        headers=manager_headers(),
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["trade"] == "semi skilled worker"

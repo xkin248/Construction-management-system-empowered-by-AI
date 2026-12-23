@@ -347,7 +347,7 @@ class _SplashGateState extends State<SplashGate> {
         userType: userType,
         role: user['role']?.toString() ?? '',
         workerId: _asInt(user['worker_id']),
-        supervisorId: _asInt(user['supervisor_id']),
+        managerId: _asInt(user['manager_id']),
         projectId: _asInt(user['project_id']),
       );
     } catch (_) {

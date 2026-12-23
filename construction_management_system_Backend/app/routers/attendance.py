@@ -30,7 +30,7 @@ from app.routers.auth import (
     project_for_user,
     require_worker,
     require_any_authorized,
-    require_site_supervisor,
+    require_site_manager,
 )
 
 router = APIRouter(prefix="/attendance", tags=["📍 GPS Geofence Attendance"])
@@ -45,10 +45,10 @@ PHOTO_REQUIRED_MSG = (
 )
 
 
-def _notify_supervisor_attendance_alert(
+def _notify_manager_attendance_alert(
     db: Session, attendance: AttendanceLog, message: str
 ) -> None:
-    """Best-effort attendance alert to the project's supervisor.
+    """Best-effort attendance alert to the project's manager.
 
     Never raises: an unattended notification must not fail a check-in or a
     heartbeat, whose own transaction has already been committed by the caller.
@@ -57,12 +57,12 @@ def _notify_supervisor_attendance_alert(
         from app.notification_service import notify_attendance_alert
 
         project = db.query(Project).get(attendance.project_id)
-        if not project or not project.supervisor_id:
+        if not project or not project.manager_id:
             return
         worker = db.query(Worker).get(attendance.worker_id)
         worker_name = worker.name if worker else f"Worker #{attendance.worker_id}"
         notify_attendance_alert(
-            db, project.supervisor_id, worker_name, message,
+            db, project.manager_id, worker_name, message,
             worker_id=attendance.worker_id,
         )
     except Exception:
@@ -164,7 +164,7 @@ def _store_check_in_photo(
 
     Raises 422 when the photo is missing or unreadable: this is the hard gate
     that makes "GPS inside the fence + a photo of yourself on site" the only
-    way to complete a check-in, for workers and site supervisors alike.
+    way to complete a check-in, for workers and site managers alike.
 
     ``taken_at`` is the client-reported capture time once the anti-fraud checks
     have accepted it; when it is omitted the server clock is used, so the object
@@ -292,13 +292,13 @@ def _client_ip(request: Request) -> str:
 # be enforced on a request that carries neither an identity nor a photo, and
 # leaving them alive would let a client bypass both rules. They are therefore
 # closed instead of patched; clients must use the authenticated endpoints
-# /attendance/worker/* and /attendance/supervisor/*.
+# /attendance/worker/* and /attendance/manager/*.
 
 _LEGACY_GONE = (
     "This endpoint has been retired: check-in and check-out now require an "
     "authenticated session, a location inside the site geofence and a live "
     "photo of yourself taken on site. Use /attendance/worker/* or "
-    "/attendance/supervisor/*."
+    "/attendance/manager/*."
 )
 
 
@@ -347,7 +347,7 @@ def _apply_heartbeat(d: HeartbeatReq, db: Session) -> AttendanceOut:
         a.status = "left_early"
         db.commit()
         db.refresh(a)
-        _notify_supervisor_attendance_alert(
+        _notify_manager_attendance_alert(
             db, a, "left the site geofence repeatedly and was auto checked out"
         )
         raise HTTPException(410, "Left the site geofence too many times in a row, check-in auto-cancelled")
@@ -363,14 +363,14 @@ def worker_today(
     user: CurrentUser = Depends(require_any_authorized),
     db: Session = Depends(get_db),
 ):
-    """Today's record, restricted to the worker or that worker's supervisor."""
+    """Today's record, restricted to the worker or that worker's manager."""
     worker = db.get(Worker, wid)
     if not worker:
         raise HTTPException(404, "Worker does not exist")
     if user.user_type == "worker" and user.id != wid:
         raise HTTPException(403, "You can only view your own attendance")
-    if user.user_type == "supervisor" and worker.project_id is not None:
-        project_for_user(db, user, worker.project_id, supervisor_only=True)
+    if user.user_type == "manager" and worker.project_id is not None:
+        project_for_user(db, user, worker.project_id, manager_only=True)
 
     a = db.query(AttendanceLog).filter(
         AttendanceLog.worker_id == wid,
@@ -378,25 +378,25 @@ def worker_today(
     ).order_by(AttendanceLog.attendance_id.desc()).first()
     if not a:
         return None
-    if user.user_type == "supervisor":
-        project_for_user(db, user, a.project_id, supervisor_only=True)
+    if user.user_type == "manager":
+        project_for_user(db, user, a.project_id, manager_only=True)
     return _to_out(a)
 
 
 @router.get("/today", response_model=AttendanceSummary)
 def today_summary(
     project_id: Optional[int] = None,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Supervisor-only attendance summary, always restricted to owned sites."""
+    """Manager-only attendance summary, always restricted to owned sites."""
     if project_id:
-        project_for_user(db, user, project_id, supervisor_only=True)
+        project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
     else:
         workers = db.query(Worker).join(
             Project, Worker.project_id == Project.project_id
-        ).filter(Project.supervisor_id == user.id).all()
+        ).filter(Project.manager_id == user.id).all()
 
     rows: list[WorkerWithStatus] = []
     present = late = absent = 0
@@ -481,7 +481,7 @@ def worker_self_check_in(
 
     # ── Mandatory on-site selfie: no photo, no check-in ──
     # Stored before the geofence verdict so the picture is on record even for a
-    # rejected attempt (a supervisor can then see who tried from where).
+    # rejected attempt (a manager can then see who tried from where).
     photo_path = _store_check_in_photo(
         d, "worker", user.id, d.project_id, taken_at=photo_taken_at
     )
@@ -516,7 +516,7 @@ def worker_self_check_in(
     db.refresh(a)
 
     if not verified:
-        _notify_supervisor_attendance_alert(
+        _notify_manager_attendance_alert(
             db, a, "attempted to check in outside the site geofence"
         )
         raise HTTPException(
@@ -657,7 +657,7 @@ def worker_self_heartbeat(
 def weekly_attendance_stats(
     project_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
 ):
     """
     Current week (Mon-Sun) attendance trend for the dashboard.
@@ -685,10 +685,10 @@ def weekly_attendance_stats(
     ).filter(
         AttendanceLog.check_in_time >= start,
         AttendanceLog.check_in_time < end,
-        Project.supervisor_id == user.id,
+        Project.manager_id == user.id,
     )
     if project_id:
-        project_for_user(db, user, project_id, supervisor_only=True)
+        project_for_user(db, user, project_id, manager_only=True)
         q = q.filter(AttendanceLog.project_id == project_id)
     logs = q.all()
 
@@ -716,14 +716,14 @@ def weekly_attendance_stats(
 
 
 # ──────────────────────────────────────────────────────────────────
-# Supervisor self attendance (no worker profile required)
+# Manager self attendance (no worker profile required)
 # ──────────────────────────────────────────────────────────────────
 
-def _supervisor_active_check_in(user_id: int, db: Session):
+def _manager_active_check_in(user_id: int, db: Session):
     return (
         db.query(AttendanceLog)
         .filter(
-            AttendanceLog.supervisor_id == user_id,
+            AttendanceLog.manager_id == user_id,
             AttendanceLog.check_in_time >= _today_start(),
             AttendanceLog.status.in_(["checked_in", "checked_out"]),
         )
@@ -732,27 +732,27 @@ def _supervisor_active_check_in(user_id: int, db: Session):
     )
 
 
-@router.post("/supervisor/check-in", response_model=AttendanceOut)
-def supervisor_self_check_in(
+@router.post("/manager/check-in", response_model=AttendanceOut)
+def manager_self_check_in(
     d: WorkerCheckInReq,
     request: Request,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Site supervisor self check-in — no worker profile needed.
+    """Site manager self check-in — no worker profile needed.
 
-    The supervisor clocks in against their own project. The record is stored
-    with ``supervisor_id`` instead of ``worker_id`` so team reports are not
+    The manager clocks in against their own project. The record is stored
+    with ``manager_id`` instead of ``worker_id`` so team reports are not
     polluted. Geofence is enforced when the project has one configured.
     """
     p = db.query(Project).get(d.project_id)
     if not p:
         raise HTTPException(404, "Project does not exist")
 
-    if p.supervisor_id is not None and p.supervisor_id != user.id:
+    if p.manager_id is not None and p.manager_id != user.id:
         raise HTTPException(400, "You are not assigned to this project")
 
-    existing = _supervisor_active_check_in(user.id, db)
+    existing = _manager_active_check_in(user.id, db)
     if existing:
         raise HTTPException(
             400,
@@ -761,13 +761,13 @@ def supervisor_self_check_in(
         )
 
     # ── Mandatory on-site selfie: the same rule as for workers ──
-    # A supervisor can otherwise clock in for the whole crew from anywhere, so
+    # A manager can otherwise clock in for the whole crew from anywhere, so
     # the photo requirement is deliberately not relaxed for this role.
-    # The anti-fraud gate runs first for the same reason: a supervisor's
+    # The anti-fraud gate runs first for the same reason: a manager's
     # fabricated position would falsify the whole crew's record.
     photo_taken_at = _validate_anti_fraud(d)
     photo_path = _store_check_in_photo(
-        d, "supervisor", user.id, d.project_id, taken_at=photo_taken_at
+        d, "manager", user.id, d.project_id, taken_at=photo_taken_at
     )
 
     if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
@@ -776,7 +776,7 @@ def supervisor_self_check_in(
         verified, dist = True, 0.0
 
     a = AttendanceLog(
-        supervisor_id=user.id,
+        manager_id=user.id,
         project_id=d.project_id,
         check_in_time=datetime.utcnow(),
         in_lat=d.lat,
@@ -808,18 +808,18 @@ def supervisor_self_check_in(
     return _to_out(a)
 
 
-@router.post("/supervisor/check-out", response_model=AttendanceOut)
-def supervisor_self_check_out(
+@router.post("/manager/check-out", response_model=AttendanceOut)
+def manager_self_check_out(
     d: WorkerCheckOutReq,
     request: Request,
-    user: CurrentUser = Depends(require_site_supervisor),
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Site supervisor self check-out for the active check-in."""
+    """Site manager self check-out for the active check-in."""
     attendance = (
         db.query(AttendanceLog)
         .filter(
-            AttendanceLog.supervisor_id == user.id,
+            AttendanceLog.manager_id == user.id,
             AttendanceLog.check_in_time >= _today_start(),
             AttendanceLog.status == "checked_in",
         )
@@ -852,7 +852,7 @@ def supervisor_self_check_out(
         try:
             attendance.out_photo_path = save_photo(
                 d.photo_base64,
-                user_type="supervisor",
+                user_type="manager",
                 user_id=user.id,
                 project_id=attendance.project_id,
                 kind="out",
@@ -860,7 +860,7 @@ def supervisor_self_check_out(
             )
         except PhotoError as exc:
             logger.warning(
-                "Supervisor check-out photo rejected (supervisor %s, attendance %s): %s",
+                "Manager check-out photo rejected (manager %s, attendance %s): %s",
                 user.id, attendance.attendance_id, exc,
             )
     attendance.status = "checked_out"
@@ -876,14 +876,14 @@ def supervisor_self_check_out(
     return _to_out(attendance)
 
 
-@router.get("/supervisor/today")
-def supervisor_today_authenticated(
-    user: CurrentUser = Depends(require_site_supervisor),
+@router.get("/manager/today")
+def manager_today_authenticated(
+    user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Authenticated supervisor today record + attendance windows."""
+    """Authenticated manager today record + attendance windows."""
     cfg = _load_attendance_config(db)
-    a = _supervisor_active_check_in(user.id, db)
+    a = _manager_active_check_in(user.id, db)
     base = {
         "window_enforced": False,
         "check_in_window": f"{cfg['check_in_start'].strftime('%H:%M')} - {cfg['check_in_end'].strftime('%H:%M')}",
@@ -918,17 +918,17 @@ def _may_view_attendance_photo(
     """Who is allowed to look at a stored evidence photo.
 
     * the owner always can (a worker sees their own pictures),
-    * a site supervisor sees pictures taken on the projects they run,
+    * a site manager sees pictures taken on the projects they run,
     * nobody else, since these are personal images.
     """
     if user.user_type == "worker":
         return owner_type == "worker" and user.id == owner_id
-    if owner_type == "supervisor":
+    if owner_type == "manager":
         return user.id == owner_id
     return db.query(AttendanceLog).join(
         Project, Project.project_id == AttendanceLog.project_id
     ).filter(
-        Project.supervisor_id == user.id,
+        Project.manager_id == user.id,
         AttendanceLog.worker_id == owner_id,
     ).first() is not None
 
