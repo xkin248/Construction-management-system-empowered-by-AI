@@ -3,11 +3,11 @@ import '../widgets/app_page_intro.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../constants/trade_levels.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/token_storage.dart';
 import '../theme/app_theme.dart';
-import '../widgets/worker_live_badge.dart';
 import '../widgets/worker_ui.dart';
 import 'login_page.dart';
 import 'worker_notifications_page.dart';
@@ -27,7 +27,6 @@ class WorkerProfilePage extends StatefulWidget {
 
 class _WorkerProfilePageState extends State<WorkerProfilePage> {
   bool _loading = true;
-  bool _failed = false;
 
   String _name = '';
   String _phone = '';
@@ -57,7 +56,6 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
   Future<void> _load() async {
     setState(() {
       _loading = true;
-      _failed = false;
     });
     try {
       final me = await ApiService().me();
@@ -82,8 +80,6 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
         _project = project;
         _trade = trade;
       });
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -122,8 +118,6 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
           worker: true,
         ),
         const SizedBox(height: 14),
-                WorkerLiveBadge(failed: _failed, loading: _loading, onRefresh: _load),
-        const SizedBox(height: 14),
         _identityCard(),
         const SizedBox(height: 14),
         _rowsCard(),
@@ -148,7 +142,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title,
             style: GoogleFonts.inter(
-                fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
         const SizedBox(height: 10),
         ...children,
       ]),
@@ -184,14 +178,14 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  fontSize: 21, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                  fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
             ),
             const SizedBox(height: 4),
             Text(
               _phone.isEmpty
                   ? wT(en: 'No phone', ms: 'Tiada telefon', zh: '未填电话')
                   : _phone,
-              style: GoogleFonts.inter(fontSize: 16, color: AppColors.textSecondary),
+              style: GoogleFonts.inter(fontSize: 14, color: AppColors.textSecondary),
             ),
           ]),
         ),
@@ -212,7 +206,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-                fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
           ),
         ),
       ]),
@@ -221,22 +215,20 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
 
   // ignore: unused_element
   Widget _tradeCard() {
-    const levels = [
-      ['general worker', 'General Worker', 'Pekerja Am', '普工'],
-      ['semi skilled worker', 'Semi Skilled', 'Separa Mahir', '半熟练'],
-      ['skilled worker', 'Skilled', 'Mahir', '熟练'],
-      ['foreman', 'Foreman', 'Mandor', '工头'],
-    ];
-    final current = _trade.toLowerCase().trim();
+    final levels = TradeLevels.all;
+    // `wTradeKey` normalises case/separators against the [TradeLevels]
+    // whitelist; a dirty value such as "426788" matches no level and is treated
+    // exactly like "not set".
+    final current = wTradeKey(_trade);
     return _section(
       title: wT(en: 'MY SKILL LEVEL', ms: 'TAHAP KEMAHIRAN', zh: '我的工种等级'),
       children: [
-        if (_trade.isEmpty)
+        if (current.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(
               wT(en: 'Not set — ask your supervisor', ms: 'Belum ditetapkan', zh: '未设置，请联系监理'),
-              style: GoogleFonts.inter(fontSize: 15, color: AppColors.textMuted),
+              style: GoogleFonts.inter(fontSize: 13.5, color: AppColors.textMuted),
             ),
           ),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -244,28 +236,28 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
-                color: current == l[0]
+                color: current == l.value
                     ? AppColors.accentSolid.withValues(alpha: 0.16)
                     : AppColors.bgMain,
                 borderRadius: AppRadius.rPill,
                 border: Border.all(
-                  color: current == l[0] ? AppColors.accentSolid : AppColors.border,
-                  width: current == l[0] ? 2 : 1,
+                  color: current == l.value ? AppColors.accentSolid : AppColors.border,
+                  width: current == l.value ? 2 : 1,
                 ),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(
-                  current == l[0] ? Icons.verified_rounded : Icons.circle_outlined,
+                  current == l.value ? Icons.verified_rounded : Icons.circle_outlined,
                   size: 18,
-                  color: current == l[0] ? AppColors.accentSolid : AppColors.textMuted,
+                  color: current == l.value ? AppColors.accentSolid : AppColors.textMuted,
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  wT(en: l[1], ms: l[2], zh: l[3]),
+                  l.label,
                   style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: current == l[0] ? FontWeight.w900 : FontWeight.w600,
-                    color: current == l[0] ? AppColors.accentSolid : AppColors.textSecondary,
+                    fontSize: 14,
+                    fontWeight: current == l.value ? FontWeight.w900 : FontWeight.w600,
+                    color: current == l.value ? AppColors.accentSolid : AppColors.textSecondary,
                   ),
                 ),
               ]),
@@ -278,6 +270,9 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
   /// A worker may see the skill level assigned by a supervisor, but cannot
   /// mistake the profile for a self-service level selector.
   Widget _lockedTradeCard() {
+    // Only whitelisted levels ([TradeLevels]) are ever displayed; a dirty
+    // `trade` payload such as "426788" falls back to the "Not set" placeholder.
+    final tradeLabel = wTradeLabel(_trade);
     return _section(
       title: wT(en: 'MY SKILL LEVEL', ms: 'TAHAP KEMAHIRAN', zh: '我的工种等级'),
       children: [
@@ -286,11 +281,11 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              _trade.isEmpty
-                  ? wT(en: 'Not set', ms: 'Belum ditetapkan', zh: '未设置')
-                  : _trade,
+              tradeLabel.isEmpty
+                  ? TradeLevels.notSetLabel
+                  : tradeLabel,
               style: GoogleFonts.inter(
-                  fontSize: 16,
+                  fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary),
             ),
@@ -347,7 +342,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
                   const SizedBox(width: 12),
                   Text('${l[1]}  ${l[0].toUpperCase()}',
                       style: GoogleFonts.inter(
-                          fontSize: 17,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: AppColors.textPrimary)),
                 ]),
@@ -380,7 +375,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
               child: Text(
                 wT(en: 'MY PROFILE', ms: 'PROFIL SAYA', zh: '个人资料'),
                 style: GoogleFonts.inter(
-                    fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                    fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
               ),
             ),
             Icon(Icons.chevron_right_rounded, size: 26, color: AppColors.textMuted),
@@ -408,7 +403,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
               child: Text(
                 wT(en: 'NOTIFICATIONS', ms: 'PEMBERITAHUAN', zh: '通知'),
                 style: GoogleFonts.inter(
-                    fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                    fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
               ),
             ),
             Icon(Icons.chevron_right_rounded, size: 26, color: AppColors.textMuted),
@@ -433,7 +428,7 @@ class _WorkerProfilePageState extends State<WorkerProfilePage> {
             Text(
               wT(en: 'LOG OUT', ms: 'KELUAR', zh: '退出登录'),
               style: GoogleFonts.inter(
-                  fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.red),
+                  fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.red),
             ),
           ]),
         ),

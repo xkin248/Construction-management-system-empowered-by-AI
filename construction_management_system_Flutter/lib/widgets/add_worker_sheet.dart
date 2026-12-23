@@ -72,7 +72,7 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
               Text(
                   AppSettings.t('Specialties (optional)', '工种（可多选）',
                       'Kepakaran (pilihan)'),
-                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
+                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               // Multi-select; "None" is a real choice for every worker and stays
               // mutually exclusive with the ten trades.

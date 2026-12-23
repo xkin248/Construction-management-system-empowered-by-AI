@@ -243,6 +243,15 @@ class AppStrings {
     'att.checkoutWindow': ['Check-out Window', 'Tetingkap Daftar Keluar'],
     'att.breakWindow': ['Break (no check-in)', 'Rehat (tiada daftar masuk)'],
     'att.saveTimeWindows': ['Save Time Windows', 'Simpan Tetingkap Masa'],
+    // Anti-fraud gates mirrored from the backend (mock GPS / ±50 m radius).
+    'att.mockLocationBlocked': [
+      'Mock location detected — turn off any fake-GPS app and try again.',
+      'Lokasi palsu dikesan — matikan aplikasi GPS palsu dan cuba lagi.'
+    ],
+    'att.gpsAccuracyBlocked': [
+      'GPS accuracy must be within 50 m. Move to an open area and try again.',
+      'Ketepatan GPS mesti dalam 50 m. Pergi ke kawasan terbuka dan cuba lagi.'
+    ],
 
     // ============ Projects ============
     'proj.title': ['Projects', 'Projek'],
@@ -442,9 +451,6 @@ class AppStrings {
     'dash.insightsSub': ['Charts, project trend and upcoming deadlines',
         'Carta, trend projek dan tarikh akhir'],
     'dash.aiPredictionTitle': ['AI progress prediction', 'Ramalan kemajuan AI'],
-    'dash.aiEngineOnline': ['Live', 'Aktif'],
-    'dash.aiEngineDegraded': ['Degraded', 'Terhad'],
-    'dash.aiEngineRuleOnly': ['Rule-based fallback', 'Sandaran peraturan'],
     'dash.aiPredictionSub': ['Optional — runs only when you tap Update',
         'Pilihan — berjalan hanya bila anda tekan Kemas kini'],
     'dash.tapToExpand': ['Tap to expand', 'Tekan untuk buka'],
@@ -648,9 +654,6 @@ class AppStrings {
     'dash.insightsTitle': '更多洞察',
     'dash.insightsSub': '图表、项目趋势与即将到期',
     'dash.aiPredictionTitle': 'AI 进度预测',
-    'dash.aiEngineOnline': '在线',
-    'dash.aiEngineDegraded': '降级',
-    'dash.aiEngineRuleOnly': '规则回退',
     'dash.aiPredictionSub': '可选功能 —— 只有点击「更新」才会调用',
     'dash.tapToExpand': '点击展开',
     'dash.tasksTitle': '进行中任务',
@@ -775,6 +778,9 @@ class AppStrings {
     'proj.emptyCommonDesc': '三项每日固定工作与完成记录会显示在这里。',
     'proj.emptyFilesTitle': '还没有上传文件',
     'proj.emptyFilesDesc': '本项目上传的照片与文档会显示在这里。',
+    // Anti-fraud gates mirrored from the backend (mock GPS / ±50 m radius).
+    'att.mockLocationBlocked': '检测到模拟定位 —— 请关闭伪造 GPS 应用后重试。',
+    'att.gpsAccuracyBlocked': 'GPS 精度需在 50 米以内 —— 请到开阔处后重试。',
   };
 
   /// Look up a string by key for the current language (en / zh / ms).

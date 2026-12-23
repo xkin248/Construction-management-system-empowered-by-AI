@@ -13,7 +13,7 @@ import 'worker_profile_page.dart';
 import 'worker_tasks_page.dart';
 import 'profile_page.dart';
 
-/// Worker shell â€” the five-tab bar from the current UI reference:
+/// Worker shell — the five-tab bar from the current UI reference:
 /// Home / Tasks / Attendance / Safety / Profile.
 ///
 /// The notification bell lives in the top bar (not in the tab bar) exactly as
@@ -150,7 +150,7 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  color: AppColors.textPrimary, fontSize: 17, fontWeight: FontWeight.w900),
+                  color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w900),
             ),
           ),
         ]),

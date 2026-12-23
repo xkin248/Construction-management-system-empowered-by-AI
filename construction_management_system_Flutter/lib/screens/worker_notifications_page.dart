@@ -6,7 +6,6 @@ import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/loading_skeleton.dart';
-import '../widgets/worker_live_badge.dart';
 import '../widgets/worker_ui.dart';
 import 'worker_attendance_page.dart';
 import 'worker_tasks_page.dart';
@@ -24,10 +23,8 @@ class WorkerNotificationsPage extends StatefulWidget {
 
 class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
   bool _loading = true;
-  bool _failed = false;
   int? _workerId;
   List<Map<String, dynamic>> _items = [];
-  DateTime? _lastUpdated;
 
   @override
   void initState() {
@@ -51,7 +48,6 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
   Future<void> _load() async {
     setState(() {
       _loading = _items.isEmpty;
-      _failed = false;
     });
     try {
       if (_workerId == null) {
@@ -72,10 +68,7 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
       if (!mounted) return;
       setState(() {
         _items = list;
-        _lastUpdated = DateTime.now();
       });
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -155,7 +148,7 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.onAccent),
+                  fontSize: 12.5, fontWeight: FontWeight.w900, color: AppColors.onAccent),
             ),
           ),
         ]),
@@ -170,7 +163,7 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
       appBar: AppBar(
         title: Text(
           wT(en: 'NOTIFICATIONS', ms: 'PEMBERITAHUAN', zh: '通知'),
-          style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w900),
+          style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w900),
         ),
         actions: [
           IconButton(
@@ -194,13 +187,6 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
             worker: true,
           ),
           const SizedBox(height: 14),
-                    WorkerLiveBadge(
-            failed: _failed,
-            loading: _loading,
-            lastUpdated: _lastUpdated,
-            onRefresh: _load,
-          ),
-          const SizedBox(height: 12),
           if (_loading)
             const SkeletonList()
           else if (_items.isEmpty)
@@ -249,7 +235,7 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                  fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
             ),
           ),
           const SizedBox(width: 8),
@@ -263,7 +249,7 @@ class _WorkerNotificationsPageState extends State<WorkerNotificationsPage> {
           Text(
             body,
             style: GoogleFonts.inter(
-                fontSize: 16, height: 1.35, color: AppColors.textSecondary),
+                fontSize: 13.5, height: 1.35, color: AppColors.textSecondary),
           ),
         ],
         const SizedBox(height: 12),

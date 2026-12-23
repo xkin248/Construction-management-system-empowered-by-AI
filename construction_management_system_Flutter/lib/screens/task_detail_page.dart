@@ -310,10 +310,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     final rawTrade = (itemTrade != null && itemTrade.isNotEmpty)
         ? itemTrade
         : (w?['trade'] as String?);
-    // Always show the resolved four-level label, never a legacy trade name.
+    // Always show the resolved four-level label, never a legacy trade name and
+    // never a raw dirty value (e.g. "426788") — unresolvable -> em dash.
     final trade = (rawTrade == null || rawTrade.trim().isEmpty)
         ? ''
-        : TradeLevels.label(rawTrade);
+        : (TradeLevels.strict(rawTrade) ?? '—');
     const labels = <String, String>{
       'llm': 'AI model',
       'semantic': 'semantic match',
@@ -666,7 +667,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(w['name'] ?? '-', style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15)),
-                  Text(TradeLevels.label(w['trade'] as String?), style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 14)),
+                  Text(TradeLevels.strict(w['trade'] as String?) ?? '—', style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 14)),
                 ])),
                 Icon(Icons.check_circle_rounded, color: AppColors.green, size: 20),
               ]),

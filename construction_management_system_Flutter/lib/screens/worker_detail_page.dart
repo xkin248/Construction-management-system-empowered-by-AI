@@ -218,7 +218,7 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
                                 children: [
                                   Text(name,
                                       style: GoogleFonts.inter(
-                                          fontSize: 17,
+                                          fontSize: 18,
                                           fontWeight: FontWeight.w800,
                                           color: AppColors.textPrimary)),
                                   const SizedBox(height: 6),
@@ -228,7 +228,10 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
                                         color: AppColors.textMuted),
                                     const SizedBox(width: 4),
                                     Text(
-                                        TradeLevels.label(w?['trade'] as String?),
+                                        // Whitelisted level only: a dirty
+                                        // `trade` such as "426788" shows "—".
+                                        TradeLevels.strict(w?['trade'] as String?) ??
+                                            '—',
                                         style: GoogleFonts.inter(
                                             fontSize: 13.5,
                                             color: AppColors.textMuted)),
@@ -321,7 +324,7 @@ class _WorkerDetailPageState extends State<WorkerDetailPage> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title,
               style: GoogleFonts.inter(
-                  fontSize: 13,
+                  fontSize: 15,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.4,
                   color: AppColors.textSecondary)),

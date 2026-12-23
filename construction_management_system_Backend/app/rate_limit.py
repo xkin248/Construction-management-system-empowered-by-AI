@@ -15,10 +15,22 @@ Every threshold is read from the environment, so a test run or a staging
 instance can loosen them without a code change. ``RATE_LIMIT_ENABLED=0`` turns
 the whole layer off (used by the test suite, which drives the same endpoints
 repeatedly from one client address).
+
+IMPORTANT — single-worker only: the counters above are per-process in-memory
+state, so they are accurate only while the API runs as a single worker process.
+With multiple workers (uvicorn ``--workers N`` or ``WEB_CONCURRENCY=N``) every
+worker keeps its own independent copy of the sliding windows, so each configured
+limit is effectively multiplied by the number of workers: a client gets roughly
+``limit × workers`` attempts instead of ``limit``. A shared storage backend for
+these counters (database or Redis) is NOT implemented yet — the free-tier
+deployment avoids the extra dependency and runs a single worker instead.
+``warn_if_multi_worker()`` logs a warning at import time when a multi-worker
+start is detected; until shared storage exists, always run one worker.
 """
 
 import logging
 import os
+import sys
 import threading
 import time
 from typing import Optional
@@ -42,6 +54,77 @@ def _enabled() -> bool:
     return str(os.getenv("RATE_LIMIT_ENABLED", "1")).strip().lower() not in {
         "0", "false", "off", "no",
     }
+
+
+_MULTI_WORKER_WARNED = False
+
+
+def _workers_from_env() -> int:
+    """Worker count from ``WEB_CONCURRENCY`` (1 when unset or unparsable)."""
+    try:
+        raw = os.getenv("WEB_CONCURRENCY")
+        if raw is None or str(raw).strip() == "":
+            return 1
+        return max(1, int(str(raw).strip()))
+    except Exception:
+        return 1
+
+
+def _workers_from_argv(argv) -> int:
+    """Largest ``--workers`` / ``-w`` value found in ``argv`` (1 when absent)."""
+    try:
+        items = list(argv or [])
+    except Exception:
+        return 1
+    best = 1
+    index = 0
+    while index < len(items):
+        try:
+            token = str(items[index])
+        except Exception:
+            index += 1
+            continue
+        value = None
+        if token in ("--workers", "-w"):
+            if index + 1 < len(items):
+                value = items[index + 1]
+                index += 1
+        elif token.startswith("--workers="):
+            value = token.split("=", 1)[1]
+        if value is not None:
+            try:
+                best = max(best, int(str(value).strip()))
+            except Exception:
+                pass
+        index += 1
+    return best
+
+
+def warn_if_multi_worker() -> int:
+    """Warn once when the process was started with more than one worker.
+
+    The limiter state in this module is per process, so N workers multiply every
+    configured limit by N. This probe inspects ``WEB_CONCURRENCY`` and the
+    ``--workers`` flag in ``sys.argv`` (larger value wins) and reports the
+    detected worker count. It is idempotent (the warning is emitted at most once
+    per process) and never raises: any parsing problem degrades to ``1``.
+    """
+    global _MULTI_WORKER_WARNED
+    try:
+        workers = max(_workers_from_env(), _workers_from_argv(sys.argv))
+        if workers > 1 and not _MULTI_WORKER_WARNED:
+            _MULTI_WORKER_WARNED = True
+            logging.getLogger("buildsmart.rate_limit").warning(
+                "Rate limiting is running with %s worker processes: the in-memory "
+                "counters are not shared, so every limit is effectively multiplied "
+                "by %s (a client gets about limit x %s attempts). Run a single "
+                "worker (uvicorn --workers 1) until the counters are moved to "
+                "shared storage (database or Redis).",
+                workers, workers, workers,
+            )
+        return workers
+    except Exception:  # pragma: no cover - defensive, must never break startup
+        return 1
 
 
 class SlidingWindowLimiter:
@@ -238,3 +321,8 @@ def reset_all() -> None:
     """Clear every limiter. Used by tests and after a deliberate config change."""
     for limiter in ALL_LIMITERS:
         limiter.reset()
+
+
+# Probe the start-up configuration once: with more than one worker the counters
+# in this module are silently multiplied, which is worth a loud log line.
+warn_if_multi_worker()

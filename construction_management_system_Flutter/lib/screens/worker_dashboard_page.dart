@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/worker_ui.dart';
 import '../theme/responsive.dart';
@@ -18,7 +19,6 @@ import 'worker_common_task_page.dart';
 import 'worker_task_detail_page.dart';
 import 'worker_toolbox_page.dart';
 import 'worker_attendance_page.dart';
-import '../widgets/worker_live_badge.dart';
 
 class WorkerDashboardPage extends StatefulWidget {
   /// Lets the shell switch tabs from the dashboard shortcuts (0=Home,
@@ -32,6 +32,9 @@ class WorkerDashboardPage extends StatefulWidget {
 }
 
 class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
+  /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
+  static const double _maxAccuracyM = 50;
+
   /// Drives the always-available scrollbar of the dashboard scroll view.
   final ScrollController _scrollCtrl = ScrollController();
 
@@ -337,15 +340,41 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       _statusMsg = 'Getting your location...';
     });
     try {
-      final pos = await GeoHelper.getCurrentPosition();
-      if (pos == null) {
-        setState(() {
-          _statusMsg = kIsWeb
-              ? 'Location is unavailable in this browser. Use the BuildSmart app on your phone to check in.'
-              : 'Allow location and turn on GPS to check in.';
-          _checkInLoading = false;
-        });
-        return;
+      // Same contract as _doCheckOut: the backend refuses mock fixes, accuracy
+      // worse than ATTENDANCE_MAX_GPS_ACCURACY_M (50 m) and stale evidence, so
+      // this entry point must report accuracy / mock flag / photo time too.
+      double inLat;
+      double inLng;
+      double? inAccuracy;
+      bool inMocked = false;
+      {
+        final fix = await GeoHelper.getCurrentFix();
+        if (fix == null) {
+          setState(() {
+            _statusMsg = kIsWeb
+                ? 'Location is unavailable in this browser. Use the BuildSmart app on your phone to check in.'
+                : 'Allow location and turn on GPS to check in.';
+            _checkInLoading = false;
+          });
+          return;
+        }
+        inLat = fix.lat;
+        inLng = fix.lng;
+        inAccuracy = fix.accuracy;
+        inMocked = fix.isMocked;
+        // Mirror the server's anti-fraud gate locally so a request that would
+        // be refused with 400 never leaves the device.
+        if (inMocked || (inAccuracy != null && inAccuracy > _maxAccuracyM)) {
+          final blockedMsg = AppStrings.t(
+              inMocked ? 'att.mockLocationBlocked' : 'att.gpsAccuracyBlocked');
+          setState(() {
+            _checkInError = true;
+            _statusMsg = '❌ Check-in blocked — $blockedMsg';
+            _checkInLoading = false;
+          });
+          toast('Check-in blocked: $blockedMsg');
+          return;
+        }
       }
       // Photo comes after a usable position: there is no point making the
       // worker take a selfie for a check-in that cannot be submitted.
@@ -354,13 +383,19 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         setState(() => _checkInLoading = false);
         return;
       }
+      // CapturedPhoto carries no timestamp, so stamp the instant the selfie
+      // came back: the backend rejects anything older than 10 minutes.
+      final photoTakenAtUtc = DateTime.now().toUtc();
       final r = await ApiService().workerCheckIn(
         projectId: _selectedProjectId!,
-        lat: pos['lat']!,
-        lng: pos['lng']!,
+        lat: inLat,
+        lng: inLng,
         deviceInfo: _deviceInfo,
         deviceType: _deviceType,
         deviceId: _deviceId,
+        accuracyM: inAccuracy,
+        isMockLocation: inMocked,
+        photoTakenAt: photoTakenAtUtc.toIso8601String(),
         photoBase64: photo.base64,
         photoMimeType: photo.mimeType,
       );
@@ -458,9 +493,11 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       // worker as checked out while they are nowhere near the site.
       double outLat;
       double outLng;
+      double? outAccuracy;
+      bool outMocked = false;
       {
-        final pos = await GeoHelper.getCurrentPosition();
-        if (pos == null) {
+        final fix = await GeoHelper.getCurrentFix();
+        if (fix == null) {
           setState(() {
             _checkInError = true;
             _statusMsg =
@@ -470,14 +507,40 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           toast('Check-out failed: location unavailable');
           return;
         }
-        outLat = pos['lat']!;
-        outLng = pos['lng']!;
+        outLat = fix.lat;
+        outLng = fix.lng;
+        outAccuracy = fix.accuracy;
+        outMocked = fix.isMocked;
+        // Mirror the server's anti-fraud gate locally so a request that would
+        // be refused with 400 never leaves the device.
+        if (outMocked || (outAccuracy != null && outAccuracy > _maxAccuracyM)) {
+          setState(() {
+            _checkInError = true;
+            _statusMsg = outMocked
+                ? '❌ Check-out blocked — mock location detected. Turn off any '
+                    'fake-GPS app and try again.'
+                : '❌ Check-out blocked — GPS accuracy is '
+                    '±${outAccuracy!.toStringAsFixed(0)} m, which is worse than '
+                    '$_maxAccuracyM m. Move to an open area and try again.';
+            _checkInLoading = false;
+          });
+          toast(outMocked
+              ? 'Check-out blocked: mock location detected'
+              : 'Check-out blocked: GPS accuracy too poor');
+          return;
+        }
       }
+      // Capture moment of the check-out evidence, stamped in UTC: the backend
+      // refuses anything older than 10 minutes or in the future.
+      final photoTakenAtUtc = DateTime.now().toUtc();
       final r = await ApiService().workerCheckOut(
         lat: outLat,
         lng: outLng,
         deviceInfo: _deviceInfo,
         deviceType: _deviceType,
+        accuracyM: outAccuracy,
+        isMockLocation: outMocked,
+        photoTakenAt: photoTakenAtUtc.toIso8601String(),
       );
       if ((r['status'] ?? '').toString().toLowerCase() == 'rejected') {
         setState(() {
@@ -665,11 +728,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           // Spec A3 order: greeting -> current site & status -> big
           // CLOCK IN / CLOCK OUT -> "N Tasks Today" -> the three common tasks
           // -> ordinary task list.
-          WorkerLiveBadge(
-              loading: _loadingCommonTasks,
-              failed: _commonTasksError != null,
-              onRefresh: _loadAll),
-          const SizedBox(height: 12),
           _greeting(),
           // Spec A3 §2: the current site comes before the clock button, so a
           // worker confirms where they are before checking in.
@@ -705,7 +763,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-                fontSize: 15,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textSecondary),
           ),
@@ -715,7 +773,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-                fontSize: 22,
+                fontSize: 20,
                 fontWeight: FontWeight.w900,
                 color: AppColors.navyText),
           ),
@@ -733,14 +791,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 2, bottom: 8),
-          child: WorkerLiveBadge(
-            loading: _loadingCommonTasks,
-            failed: _commonTasksError != null,
-            onRefresh: _loadCommonTasks,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: 2, bottom: 8),
           child: Row(children: [
             Expanded(
               child: Text(
@@ -748,7 +798,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.inter(
-                    fontSize: 19,
+                    fontSize: 15,
                     fontWeight: FontWeight.w900,
                     color: AppColors.textPrimary),
               ),
@@ -949,7 +999,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.inter(
-                    fontSize: 17,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary),
               ),
@@ -1009,7 +1059,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
-                              fontSize: 17,
+                              fontSize: 15,
                               fontWeight:
                                   selected ? FontWeight.w900 : FontWeight.w700,
                               color: AppColors.textPrimary),
@@ -1142,14 +1192,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     }
     final preview = tasks.take(3).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 2, bottom: 8),
-        child: WorkerLiveBadge(
-          loading: _loadingTasks,
-          failed: false,
-          onRefresh: _loadTaskBoard,
-        ),
-      ),
       ...preview.map((t) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: WTaskRow(task: t, onTap: () => _openTask(t)),

@@ -56,21 +56,50 @@ def _password_needs_upgrade(password_hash: str) -> bool:
         return pwd_context.needs_update(password_hash)
     except (AttributeError, TypeError, ValueError):
         return False
-def mk_tok(sub, user_type, m=None):
+def mk_tok(sub, user_type, m=None, tv=0):
+    """Mint an access token, stamping the account's current revocation counter.
+
+    ``tv`` mirrors ``token_version`` on the account row. Renaming a password or
+    removing a worker increments that column, so the token carries the value it
+    was issued under and ``cu`` can tell whether it has been invalidated.
+    """
     exp = datetime.utcnow()+timedelta(minutes=m or settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     return jwt.encode(
-        {"sub": sub, "user_type": user_type, "exp": exp},
+        {"sub": sub, "user_type": user_type, "exp": exp, "tv": int(tv or 0)},
         settings.SECRET_KEY, algorithm=settings.ALGORITHM,
     )
+
+
+def _token_version(account) -> int:
+    """Current ``token_version`` of a Supervisor/Worker row.
+
+    Rows created before the migration report ``None`` here; treating that as 0
+    keeps them usable instead of locking the account out.
+    """
+    try:
+        return int(getattr(account, "token_version", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _check_token_version(payload: dict, account) -> None:
+    """Reject a token that was issued before the account was invalidated.
+
+    A token signed by an older build carries no ``tv`` claim. It is read as 0 on
+    purpose, so rolling this change out does not sign every live session out at
+    once; only an explicit bump (password reset, worker removal) revokes tokens.
+    """
+    try:
+        presented = int(payload.get("tv") or 0)
+    except (TypeError, ValueError):
+        presented = 0
+    if presented != _token_version(account):
+        raise HTTPException(401, "Your session is no longer valid. Please log in again.")
 
 
 def _normalise_email(email: str) -> str:
     return email.strip().lower()
 
-
-def _normalise_invite_code(invite_code: str) -> str:
-    """Make a supervisor-shared code tolerant of spaces and hyphens."""
-    return "".join(character for character in invite_code.upper() if character.isalnum())
 
 # ────────────────── Role Configuration ──────────────────
 REGISTER_ALLOWED_ROLES = {"worker"}
@@ -93,6 +122,7 @@ def cu(t=Depends(oauth2_scheme), db=Depends(get_db)) -> CurrentUser:
         u = db.query(Worker).filter(Worker.email == email).first()
         if not u:
             raise HTTPException(401, "Worker account does not exist")
+        _check_token_version(payload, u)
         if (u.role or "worker") not in LOGIN_ALLOWED_ROLES:
             raise HTTPException(403, "This role is not allowed to log in")
         return CurrentUser(
@@ -108,6 +138,7 @@ def cu(t=Depends(oauth2_scheme), db=Depends(get_db)) -> CurrentUser:
         u = db.query(Supervisor).filter(Supervisor.email == email).first()
         if not u:
             raise HTTPException(401, "User does not exist")
+        _check_token_version(payload, u)
         if (u.role or "site_supervisor") not in LOGIN_ALLOWED_ROLES:
             raise HTTPException(403, "This role is not allowed to log in")
         return CurrentUser(
@@ -188,6 +219,9 @@ async def get_current_user_ws(token: str, db: Session):
         u = db.query(Worker).filter(Worker.email == email).first()
         if not u:
             raise HTTPException(status_code=401, detail="Worker account does not exist")
+        # The websocket shares the REST session: a revoked token must not keep a
+        # live socket open after a password reset or a worker removal.
+        _check_token_version(payload, u)
         return CurrentUser(
             user_type="worker", id=u.worker_id, email=u.email or "",
             name=u.name, role=u.role or "worker", phone=u.phone,
@@ -196,6 +230,7 @@ async def get_current_user_ws(token: str, db: Session):
         u = db.query(Supervisor).filter(Supervisor.email == email).first()
         if not u:
             raise HTTPException(status_code=401, detail="User does not exist")
+        _check_token_version(payload, u)
         return CurrentUser(
             user_type="supervisor", id=u.supervisor_id, email=u.email,
             name=u.full_name, role=u.role or "site_supervisor", phone=u.phone,
@@ -280,7 +315,7 @@ def reset_password(d: PasswordReset, request: Request, db: Session = Depends(get
         rate_limit.password_reset_ip, rate_limit.client_ip(request),
         detail="Too many password reset attempts. Please try again later.",
     )
-    rate_limit.enforce(
+    rate_limit.check(
         rate_limit.password_reset_verify_email, email,
         detail="Too many verification attempts for this email. Please try again later.",
     )
@@ -292,9 +327,22 @@ def reset_password(d: PasswordReset, request: Request, db: Session = Depends(get
     if not account:
         raise HTTPException(400, "Request a verification code first")
 
-    verify_supabase_email_otp(email=email, code=d.otp_code)
+    # Supabase burns the code as soon as it is verified, so a correct code cannot
+    # be replayed. This limit is the second gate: it bounds how many guesses the
+    # same email (and the same caller) may burn while the code is still unused.
+    try:
+        verify_supabase_email_otp(email=email, code=d.otp_code)
+    except HTTPException:
+        # A rejected code is exactly what a guessing loop produces, so the failure
+        # itself consumes the budget before the error leaves the API.
+        rate_limit.record(rate_limit.password_reset_verify_email, email)
+        rate_limit.record(rate_limit.password_reset_ip, rate_limit.client_ip(request))
+        raise
     try:
         account.password_hash = hpw(d.password)
+        # Tokens issued under the old password must stop working everywhere: the
+        # incremented counter makes every dependency reject them with a 401.
+        account.token_version = _token_version(account) + 1
         db.commit()
     except Exception:
         db.rollback()
@@ -328,7 +376,6 @@ def register_worker(
             raise HTTPException(400, "This email is already registered as a supervisor")
 
         supervisor_creating_account = bool(user and user.role == "site_supervisor")
-        invited_project = None
         if not supervisor_creating_account:
             # Public registration creates an account with no invitation from a
             # signed-in user, so it is the only branch that needs throttling.
@@ -337,24 +384,34 @@ def register_worker(
                 detail="Too many registration attempts. Please try again later.",
             )
             if d.project_id is not None:
-                raise HTTPException(400, "Public registration must use a project invitation code")
-            invite_code = _normalise_invite_code(d.invite_code or "")
-            if not invite_code:
-                raise HTTPException(400, "Enter the project invitation code from your site supervisor")
-            invited_project = db.query(Project).filter(
-                Project.worker_invite_code == invite_code
-            ).first()
-            if not invited_project:
-                raise HTTPException(400, "The project invitation code is invalid or has expired")
+                raise HTTPException(
+                    400,
+                    "Public registration cannot choose a project. "
+                    "Ask your site supervisor to add you to the site.",
+                )
 
         if not supervisor_creating_account:
             if not d.otp_code:
                 raise HTTPException(400, "Request and enter the email verification code to register")
-            verify_supabase_email_otp(email=email_lower, code=d.otp_code)
+            # Verification draws on the same per-email budget as requesting codes:
+            # Supabase burns the code on success, so this counter is the second
+            # gate that keeps a six-digit registration code from being guessed.
+            rate_limit.check(
+                rate_limit.otp_request_email, email_lower,
+                detail="Too many verification attempts for this email. Please try again later.",
+            )
+            try:
+                verify_supabase_email_otp(email=email_lower, code=d.otp_code)
+            except HTTPException:
+                # Count the rejected code itself, otherwise a guessing loop would
+                # never consume the address it is attacking.
+                rate_limit.record(rate_limit.otp_request_email, email_lower)
+                raise
 
         # A signed-in supervisor can only assign to one of their own projects.
-        # Public workers must instead present a high-entropy invite code;
-        # choosing a numeric project id would let anyone join another site.
+        # Public self-registration always starts unassigned: a numeric project
+        # id from the client would let anyone join another site, so the
+        # supervisor assigns the worker later.
         project_id = d.project_id
         if supervisor_creating_account and project_id is not None:
             project_for_user(db, user, project_id, supervisor_only=True)
@@ -364,8 +421,7 @@ def register_worker(
             ).first()
             project_id = first_p.project_id if first_p else None
         elif not supervisor_creating_account:
-            # The invite was checked before consuming the single-use email OTP.
-            project_id = invited_project.project_id
+            project_id = None
 
         w = Worker(
             name=d.name.strip(),
@@ -466,7 +522,9 @@ def login(request: Request, f: OAuth2PasswordRequestForm=Depends(), db=Depends(g
                 db.rollback()
                 logger.exception("Password hash upgrade failed for authenticated user")
 
-        token = mk_tok(e, user_type)
+        # The fresh token carries the account's current counter, so it survives
+        # only until the next reset/removal bump.
+        token = mk_tok(e, user_type, tv=_token_version(user_obj))
 
         if user_type == "supervisor":
             return {

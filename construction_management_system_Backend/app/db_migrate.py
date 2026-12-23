@@ -262,26 +262,6 @@ def ensure_specialty_columns(engine) -> list:
     return added
 
 
-def ensure_project_invite_columns(engine) -> list:
-    """Add the private worker-enrolment code to older project tables.
-
-    The code stays nullable so old projects continue working until their
-    supervisor opens the invite panel and creates one. Code creation itself
-    checks for collisions, which also keeps this migration portable on
-    databases where adding a unique constraint with ALTER TABLE is awkward.
-    """
-    added = []
-    inspector = inspect(engine)
-    if "projects" not in set(inspector.get_table_names()):
-        return added
-    existing = {column["name"] for column in inspector.get_columns("projects")}
-    if "worker_invite_code" not in existing:
-        with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE projects ADD COLUMN worker_invite_code VARCHAR(32)"))
-        added.append("projects.worker_invite_code")
-    return added
-
-
 def ensure_ai_decision_log_table(engine) -> bool:
     """Create the ``ai_decision_log`` table on databases that predate it.
 
@@ -673,3 +653,61 @@ def ensure_performance_indexes(engine) -> list:
             )
         created.append(name)
     return created
+
+
+def ensure_token_version_columns(engine) -> list:
+    """Add the JWT revocation counter to the supervisor and worker tables.
+
+    ``token_version`` is embedded in every access token and compared on each
+    request, so bumping it logs the account out everywhere (worker removal,
+    password reset). Rows written before this migration read as 0 through the
+    column default, which means tokens issued earlier stay valid until the next
+    bump - exactly the behaviour we want during a rolling deploy.
+    """
+    added = []
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table in ("supervisors", "workers"):
+            if table not in existing_tables:
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            if "token_version" not in columns:
+                conn.execute(
+                    text(
+                        f"ALTER TABLE {table} "
+                        "ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
+                added.append(f"{table}.token_version")
+    return added
+
+
+def ensure_notification_dedupe_key(engine) -> list:
+    """Add ``notifications.dedupe_key`` and its unique index.
+
+    The index is what makes the overdue sweep idempotent under concurrency: the
+    sweep inserts with a key such as ``task_overdue:42:2026-12-21`` and the
+    second worker's INSERT fails on the constraint instead of pushing a second
+    notification. Column and index are both created only when missing, and the
+    index is created with ``IF NOT EXISTS`` so parallel startups cannot race.
+    """
+    added = []
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    if "notifications" not in existing_tables:
+        return added
+    columns = {column["name"] for column in inspector.get_columns("notifications")}
+    with engine.begin() as conn:
+        if "dedupe_key" not in columns:
+            conn.execute(
+                text("ALTER TABLE notifications ADD COLUMN dedupe_key VARCHAR(200)")
+            )
+            added.append("notifications.dedupe_key")
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_notifications_dedupe_key "
+                "ON notifications (dedupe_key)"
+            )
+        )
+    return added

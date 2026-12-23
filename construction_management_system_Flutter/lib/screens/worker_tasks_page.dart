@@ -8,7 +8,6 @@ import '../theme/app_theme.dart';
 import '../widgets/app_scrollbar.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/w_status_chip.dart';
-import '../widgets/worker_live_badge.dart';
 import '../widgets/worker_ui.dart';
 import 'worker_task_detail_page.dart';
 
@@ -29,9 +28,7 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
 
   bool _loading = true;
   bool _failed = false;
-  bool _refreshing = false;
   List<Map<String, dynamic>> _tasks = [];
-  DateTime? _lastUpdated;
   int _tab = 0;
 
   @override
@@ -58,7 +55,6 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
   Future<void> _load() async {
     setState(() {
       _loading = _tasks.isEmpty;
-      _refreshing = _tasks.isNotEmpty;
     });
     try {
       final r = await ApiService().workerTaskBoard(refresh: true);
@@ -70,7 +66,6 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
       setState(() {
         _tasks = list;
         _failed = false;
-        _lastUpdated = DateTime.now();
       });
     } catch (_) {
       if (!mounted) return;
@@ -79,7 +74,6 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _refreshing = false;
         });
       }
     }
@@ -174,13 +168,6 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
           worker: true,
         ),
         const SizedBox(height: 14),
-        WorkerLiveBadge(
-          failed: _failed,
-          loading: _refreshing,
-          lastUpdated: _lastUpdated,
-          onRefresh: _load,
-        ),
-        const SizedBox(height: 12),
         _tabs(),
         const SizedBox(height: 12),
         Expanded(child: _body(visible)),
@@ -219,8 +206,8 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
                   child: Text(
                     '${labels[i]}  ${_bucket(i).length}',
                     style: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
                       color: _tab == i
                           ? AppColors.onAccent
                           : AppColors.textSecondary,
@@ -346,8 +333,8 @@ class _TaskCard extends StatelessWidget {
         borderRadius: AppRadius.rLg,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 104),
-          padding: const EdgeInsets.all(14),
+          constraints: const BoxConstraints(minHeight: 88),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             borderRadius: AppRadius.rLg,
             border: Border.all(color: AppColors.border),
@@ -361,60 +348,71 @@ class _TaskCard extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
                       color: AppColors.textPrimary),
                 ),
               ),
               const SizedBox(width: 8),
               Icon(Icons.chevron_right_rounded,
-                  size: 24, color: AppColors.textMuted),
+                  size: 22, color: AppColors.textMuted),
             ]),
-            const SizedBox(height: 6),
-            if (project.isNotEmpty)
+            if (project.isNotEmpty) ...[
+              const SizedBox(height: 4),
               Row(children: [
                 Icon(Icons.location_city_rounded,
-                    size: 18, color: AppColors.textMuted),
-                const SizedBox(width: 6),
+                    size: 16, color: AppColors.textMuted),
+                const SizedBox(width: 5),
                 Expanded(
                   child: Text(
                     project,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                        fontSize: 15, color: AppColors.textSecondary),
+                        fontSize: 13, color: AppColors.textSecondary),
                   ),
                 ),
               ]),
+            ],
             const SizedBox(height: 8),
-            Row(children: [
-              WStatusChip(status: task['status'], compact: true),
-              const SizedBox(width: 10),
-              Icon(
-                _overdue ? Icons.warning_amber_rounded : Icons.event_rounded,
-                size: 18,
-                color: _overdue ? AppColors.red : AppColors.textMuted,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  _dueText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: _overdue ? FontWeight.w800 : FontWeight.w500,
+            // Wrap keeps status + due date on one line when they fit and drops
+            // the date to a second line on narrow screens or large OS font
+            // scales, so the row can never overflow its card.
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                WStatusChip(status: task['status'], compact: true),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(
+                    _overdue ? Icons.warning_amber_rounded : Icons.event_rounded,
+                    size: 16,
                     color: _overdue ? AppColors.red : AppColors.textMuted,
                   ),
-                ),
-              ),
-              const Spacer(),
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
-              ),
-            ]),
+                  const SizedBox(width: 5),
+                  Text(
+                    _dueText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: _overdue ? FontWeight.w800 : FontWeight.w500,
+                      color: _overdue ? AppColors.red : AppColors.textMuted,
+                    ),
+                  ),
+                ]),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration:
+                        BoxDecoration(color: tint, shape: BoxShape.circle),
+                  ),
+                ]),
+              ],
+            ),
           ]),
         ),
       ),

@@ -11,6 +11,11 @@ class Supervisor(Base):
     password_hash = Column(String(255), nullable=False)
     phone = Column(String(50), nullable=True)
     role = Column(String(50), default="site_supervisor")
+    # Incremented to invalidate every JWT issued for this account (password
+    # reset, forced logout). Tokens carry the version they were minted with and
+    # the auth dependency rejects a mismatch, so a leaked token cannot outlive
+    # the account state that produced it.
+    token_version = Column(Integer, nullable=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     projects = relationship("Project", back_populates="supervisor")
 
@@ -28,9 +33,6 @@ class Project(Base):
     center_lat = Column(Float, nullable=False, server_default="3.1390")
     center_lng = Column(Float, nullable=False, server_default="101.6869")
     fence_radius = Column(Float, nullable=False, server_default="5000.0")  # unit: meters
-    # Supervisor-only secret used to enrol a public worker into this specific
-    # project. It is intentionally absent from normal project responses.
-    worker_invite_code = Column(String(32), unique=True, nullable=True, index=True)
     supervisor = relationship("Supervisor", back_populates="projects")
     workers = relationship("Worker", back_populates="project")
     tasks = relationship("Task", back_populates="project")
@@ -49,6 +51,9 @@ class Worker(Base):
     email = Column(String(100), unique=True, nullable=True)
     password_hash = Column(String(255), nullable=True)
     role = Column(String(50), default="worker")
+    # Same revocation counter as supervisors: removing a worker (or resetting
+    # the password) bumps this and every previously issued JWT stops working.
+    token_version = Column(Integer, nullable=False, server_default="0")
     fcm_token = Column(String(500), nullable=True)  # FCM push token (optional, gitignored creds)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     project = relationship("Project", back_populates="workers")
@@ -206,7 +211,17 @@ class Notification(Base):
     is_read = Column(Boolean, nullable=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     read_at = Column(DateTime(timezone=True), nullable=True)
+    # Idempotency key for sweeper-driven notifications ("task_overdue:42:2026-12-21").
+    # Unique when set and NULL for user-triggered rows, so two workers racing on
+    # the same sweep produce one row instead of a duplicate push: the loser hits
+    # the unique index instead of sending again. Both SQLite and PostgreSQL
+    # allow many NULLs inside a unique index, so legacy rows stay valid.
+    dedupe_key = Column(String(200), nullable=True)
     supervisor = relationship("Supervisor")
+
+    __table_args__ = (
+        Index("ix_notifications_dedupe_key", "dedupe_key", unique=True),
+    )
 
 
 class NotificationSetting(Base):

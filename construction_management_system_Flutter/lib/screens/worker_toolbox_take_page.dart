@@ -182,7 +182,7 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
         title: Text(
           wT(en: 'TAKE TOOLS', ms: 'AMBIL ALAT', zh: '领取工具'),
           style: GoogleFonts.inter(
-              fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
         ),
       ),
       body: SafeArea(
@@ -229,7 +229,7 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
                       zh: '所有工具拍一张照片即可',
                     ),
                     style: GoogleFonts.inter(
-                        fontSize: 16,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textSecondary),
                   ),
@@ -266,13 +266,13 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
             child: TextField(
               controller: line.name,
               style: GoogleFonts.inter(
-                  fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                  fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
                 isDense: true,
                 hintText: wT(en: 'Tool name', ms: 'Nama alat', zh: '工具名称'),
                 hintStyle: GoogleFonts.inter(
-                    fontSize: 19, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+                    fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMuted),
                 prefixIcon: Icon(Icons.handyman_rounded, size: 26, color: AppColors.accent),
                 border: OutlineInputBorder(borderRadius: AppRadius.rMd),
               ),

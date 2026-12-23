@@ -80,9 +80,10 @@ class _WorkersPageState extends State<WorkersPage> {
         final name = (w['name'] as String? ?? '').toLowerCase();
         final rawTrade = (w['trade'] as String? ?? '').toLowerCase();
         // Search by the level label too, so "skilled" finds workers whose
-        // stored value is still a legacy fine-grained trade.
+        // stored value is still a legacy fine-grained trade. strict() keeps a
+        // dirty trade (e.g. "426788") out of the searchable text.
         final levelTrade =
-            TradeLevels.label(w['trade'] as String?).toLowerCase();
+            (TradeLevels.strict(w['trade'] as String?) ?? '').toLowerCase();
         // The level filter also goes through normalise(), so a stored legacy
         // trade ("plumbing") still answers the "Skilled Worker" filter without
         // touching the database.
@@ -98,8 +99,9 @@ class _WorkersPageState extends State<WorkersPage> {
       }).toList();
 
   /// Four-level trade filter chips (spec PART D). Labels come from
-  /// TradeLevels.label(), so they follow the active language automatically and
-  /// never drift from the labels used in the forms.
+  /// TradeLevels.strict(), so they follow the active language automatically,
+  /// never drift from the labels used in the forms, and never echo a dirty
+  /// stored value (unresolvable -> em dash).
   Widget _tradeFilterBar() {
     final items = <String?>[null, ...TradeLevels.values];
     return SizedBox(
@@ -114,7 +116,7 @@ class _WorkersPageState extends State<WorkersPage> {
           final active = _tradeFilter == value;
           final text = value == null
               ? AppSettings.t('All levels', '全部等级', 'Semua tahap')
-              : TradeLevels.label(value);
+              : (TradeLevels.strict(value) ?? '—');
           return Center(
             child: InkWell(
               borderRadius: AppRadius.rPill,
@@ -423,7 +425,7 @@ class _WorkersPageState extends State<WorkersPage> {
                         color: AppColors.textPrimary))),
             Expanded(
                 flex: 2,
-                child: Text(TradeLevels.label(w['trade'] as String?),
+                child: Text(TradeLevels.strict(w['trade'] as String?) ?? '—',
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
                         fontSize: 12, color: AppColors.textSecondary))),

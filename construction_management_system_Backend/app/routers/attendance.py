@@ -8,7 +8,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-from app.database import get_db
+from app.database import get_db, settings
 from app.models import AttendanceLog, Worker, Project, Settings
 from app.worker_pool import get_project_workers
 from app.schemas import (
@@ -154,13 +154,21 @@ def _to_out(a: AttendanceLog) -> AttendanceOut:
 
 
 def _store_check_in_photo(
-    d: WorkerCheckInReq, user_type: str, user_id: int, project_id: int
+    d: WorkerCheckInReq,
+    user_type: str,
+    user_id: int,
+    project_id: int,
+    taken_at: Optional[datetime] = None,
 ) -> str:
     """Persist the mandatory check-in selfie and return its relative path.
 
     Raises 422 when the photo is missing or unreadable: this is the hard gate
     that makes "GPS inside the fence + a photo of yourself on site" the only
     way to complete a check-in, for workers and site supervisors alike.
+
+    ``taken_at`` is the client-reported capture time once the anti-fraud checks
+    have accepted it; when it is omitted the server clock is used, so the object
+    key is unchanged for older clients.
     """
     if not d.photo_base64:
         raise HTTPException(422, PHOTO_REQUIRED_MSG)
@@ -171,10 +179,70 @@ def _store_check_in_photo(
             user_id=user_id,
             project_id=project_id,
             kind="in",
-            taken_at=datetime.utcnow(),
+            taken_at=taken_at or datetime.utcnow(),
         )
     except PhotoError as exc:
         raise HTTPException(422, f"{PHOTO_REQUIRED_MSG} ({exc})")
+
+
+def _as_naive_utc(dt: datetime) -> datetime:
+    """Coerce a client datetime to the naive-UTC convention used by the DB.
+
+    A Flutter client may send either a trailing ``Z``/offset or a bare local
+    timestamp; mixing aware and naive values would otherwise raise TypeError
+    on subtraction, which must never surface as a 500 on a check-in.
+    """
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def _validate_anti_fraud(d) -> Optional[datetime]:
+    """Reject obviously forged check-in/check-out signals. Returns photo time.
+
+    All three checks are pure input validation: they run before anything is
+    persisted, so a bad request never creates an ``AttendanceLog`` row and never
+    stores a selfie. A failed *geofence* test is deliberately not handled here,
+    because a rejected attempt is still recorded with its selfie as evidence.
+
+    Returns the accepted capture time (naive UTC) to be used as the photo
+    timestamp, or ``None`` when the client did not send one.
+    """
+    if d.is_mock_location:
+        raise HTTPException(
+            400,
+            "Mock location is not accepted: attendance must be recorded from the "
+            "device's real GPS position. Turn off any fake-GPS app and try again.",
+        )
+
+    max_accuracy = settings.ATTENDANCE_MAX_GPS_ACCURACY_M
+    if d.accuracy_m is not None and d.accuracy_m > max_accuracy:
+        raise HTTPException(
+            400,
+            f"GPS signal too imprecise: reported accuracy {round(float(d.accuracy_m), 1)}m "
+            f"exceeds the allowed {max_accuracy}m. Move to an open area and try again.",
+        )
+
+    if d.photo_taken_at is None:
+        return None
+
+    now = datetime.utcnow()
+    taken_at = _as_naive_utc(d.photo_taken_at)
+    max_age_min = settings.ATTENDANCE_PHOTO_MAX_AGE_MIN
+
+    if taken_at < now - timedelta(minutes=max_age_min):
+        raise HTTPException(
+            400,
+            f"Photo is too old: it was taken more than {max_age_min} minute(s) ago. "
+            f"Take a new photo on site instead of using an existing one.",
+        )
+    if taken_at > now + timedelta(minutes=2):
+        raise HTTPException(
+            400,
+            "Photo timestamp is in the future: the capture time does not match "
+            "server time. Check the device clock and try again.",
+        )
+    return taken_at
 
 def _format_hhmm(dt: Optional[datetime]) -> str:
     return dt.strftime("%H:%M") if dt else "-"
@@ -405,10 +473,18 @@ def worker_self_check_in(
 
     # ── Time window & break checks removed: attendance allowed at any time ──
 
+    # ── Anti-fraud input checks: mock GPS, imprecise fix, replayed photo ──
+    # Rejected before the photo is stored and before the row is written, so an
+    # invalid request leaves no trace (this is a parameter error, not a failed
+    # site visit).
+    photo_taken_at = _validate_anti_fraud(d)
+
     # ── Mandatory on-site selfie: no photo, no check-in ──
     # Stored before the geofence verdict so the picture is on record even for a
     # rejected attempt (a supervisor can then see who tried from where).
-    photo_path = _store_check_in_photo(d, "worker", user.id, d.project_id)
+    photo_path = _store_check_in_photo(
+        d, "worker", user.id, d.project_id, taken_at=photo_taken_at
+    )
 
     # ── Geofence validation (skipped when the project has no fence configured) ──
     if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
@@ -475,6 +551,10 @@ def worker_self_check_out(
 
     # ── Check-out time window & break checks removed: allowed at any time ──
 
+    # Same anti-fraud input gate as the check-in path, and equally before any
+    # mutation of the open record or any stored photo.
+    photo_taken_at = _validate_anti_fraud(d)
+
     if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
         out_verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
     else:
@@ -496,7 +576,7 @@ def worker_self_check_out(
                 user_id=user.id,
                 project_id=attendance.project_id,
                 kind="out",
-                taken_at=datetime.utcnow(),
+                taken_at=photo_taken_at or datetime.utcnow(),
             )
         except PhotoError as exc:
             # Optional evidence: the check-out still succeeds, but the dropped
@@ -683,7 +763,12 @@ def supervisor_self_check_in(
     # ── Mandatory on-site selfie: the same rule as for workers ──
     # A supervisor can otherwise clock in for the whole crew from anywhere, so
     # the photo requirement is deliberately not relaxed for this role.
-    photo_path = _store_check_in_photo(d, "supervisor", user.id, d.project_id)
+    # The anti-fraud gate runs first for the same reason: a supervisor's
+    # fabricated position would falsify the whole crew's record.
+    photo_taken_at = _validate_anti_fraud(d)
+    photo_path = _store_check_in_photo(
+        d, "supervisor", user.id, d.project_id, taken_at=photo_taken_at
+    )
 
     if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
         verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
@@ -748,6 +833,10 @@ def supervisor_self_check_out(
     if not p:
         raise HTTPException(404, "Project not found")
 
+    # Anti-fraud input gate, identical to the worker check-out path and applied
+    # before the open record is mutated or a photo is stored.
+    photo_taken_at = _validate_anti_fraud(d)
+
     if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
         out_verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
     else:
@@ -767,7 +856,7 @@ def supervisor_self_check_out(
                 user_id=user.id,
                 project_id=attendance.project_id,
                 kind="out",
-                taken_at=datetime.utcnow(),
+                taken_at=photo_taken_at or datetime.utcnow(),
             )
         except PhotoError as exc:
             logger.warning(

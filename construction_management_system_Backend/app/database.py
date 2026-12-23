@@ -18,9 +18,22 @@ class Settings(BaseSettings):
     APP_ENV: str = os.getenv("APP_ENV", "development")
     # Comma-separated browser origins. Native Flutter requests do not send an
     # Origin header, while Web builds must be explicitly allow-listed.
-    CORS_ALLOWED_ORIGINS: str = os.getenv("CORS_ALLOWED_ORIGINS", "*")
+    # Default to the deployed web origin instead of "*" so that copying this
+    # module's defaults into a fresh deployment cannot silently enable a
+    # wildcard CORS policy with credentials (validate_production_settings still
+    # rejects "*" in production as a second line of defence).
+    CORS_ALLOWED_ORIGINS: str = os.getenv(
+        "CORS_ALLOWED_ORIGINS",
+        "https://construction-management-system-empowered.onrender.com",
+    )
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
+    # 12 hours instead of the old 7 days. A token that lives a week cannot be
+    # recalled once a phone is lost, because the JWT is validated offline; the
+    # short lifetime bounds the exposure and ``token_version`` (models) closes it
+    # immediately on password reset or worker removal.
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
+        os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "720")
+    )
     # Supabase Auth is the authority that sends and verifies email OTPs. The
     # publishable key is preferred for its public Auth endpoints; the existing
     # server-only secret is retained as a deployment-compatibility fallback.
@@ -35,6 +48,21 @@ class Settings(BaseSettings):
     # GPS geofence rules
     FENCE_LEAVE_TOLERANCE_MIN: int = 10  # Auto-cancel check-in if outside the fence for more than 10 minutes
     HEARTBEAT_INTERVAL_MIN: int = 15     # Frontend location report interval
+    # Attendance anti-fraud. A fix wider than this radius is not evidence of
+    # presence, and a selfie whose capture time is older than the window is a
+    # replayed gallery photo rather than proof of the current site visit.
+    ATTENDANCE_MAX_GPS_ACCURACY_M: int = int(
+        os.getenv("ATTENDANCE_MAX_GPS_ACCURACY_M", "50")
+    )
+    ATTENDANCE_PHOTO_MAX_AGE_MIN: int = int(
+        os.getenv("ATTENDANCE_PHOTO_MAX_AGE_MIN", "10")
+    )
+    # Rejected check-ins keep their selfie as a record of the attempt, but only
+    # for this long; the daily sweep then deletes the stored object so repeated
+    # failed attempts cannot fill the bucket.
+    REJECTED_ATTENDANCE_PHOTO_RETENTION_DAYS: int = int(
+        os.getenv("REJECTED_ATTENDANCE_PHOTO_RETENTION_DAYS", "7")
+    )
     class Config: env_file = ".env"; extra = "ignore"
 
     @property

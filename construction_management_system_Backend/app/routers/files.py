@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
@@ -8,13 +9,14 @@ import os
 
 from app.database import get_db
 from app.models import File as DBFile, Project
-from app.schemas import CurrentUser, FileOut, FileUpdate
+from app.schemas import CurrentUser, FileOut
 from app.file_service import (
     save_upload_file, create_thumbnail, delete_file,
     UPLOAD_DIR, THUMBNAIL_DIR
 )
 from app.file_tokens import clamp_ttl, create_download_token, decode_download_token
 from app.file_categories import (
+    FILE_CATEGORIES,
     infer_category,
     normalise as normalise_category,
 )
@@ -28,6 +30,21 @@ router = APIRouter(tags=["📁 File Management"])
 # restrict uploads to images, while project documents need PDFs, office files
 # and text checklists. The bucket is private; reads still use signed URLs.
 FILE_STORAGE_BUCKET = os.getenv("SUPABASE_FILE_BUCKET", "buildsmart-files")
+
+
+class FileUpdateRequest(BaseModel):
+    """Body of ``PUT /files/{id}``, with ``file_category`` left as a raw string.
+
+    ``schemas.FileUpdate`` runs ``file_category`` through ``normalise`` in a
+    Pydantic validator, which rejects an unknown value with a generic 422
+    before the handler is ever entered. This endpoint owns the drawer rule and
+    has to report a 400 that names the four allowed categories, so the raw
+    string is carried here and validated in the handler instead.
+    """
+
+    original_name: Optional[str] = Field(None, max_length=500)
+    file_category: Optional[str] = None
+    project_id: Optional[int] = None
 
 
 def _file_for_supervisor(
@@ -251,7 +268,7 @@ def download_file_with_token(
 @router.put("/files/{file_id}", response_model=FileOut)
 def update_file(
     file_id: int,
-    file_update: FileUpdate,
+    file_update: FileUpdateRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_site_supervisor)
 ):
@@ -260,7 +277,23 @@ def update_file(
     if file_update.original_name is not None:
         file.original_name = file_update.original_name
     if file_update.file_category is not None:
-        file.file_category = file_update.file_category
+        # Same gate as the upload path: normalise first, then insist the value
+        # is one of the four drawers. A typo must not create a fifth folder,
+        # and a legacy value ("photos", "attachment") is redirected rather than
+        # stored verbatim. An empty string stays a no-op, as before.
+        category: Optional[str] = None
+        if file_update.file_category.strip():
+            try:
+                category = normalise_category(file_update.file_category)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if category is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="file_category must be one of: " + ", ".join(FILE_CATEGORIES),
+                )
+        if category is not None:
+            file.file_category = category
     if file_update.project_id is not None:
         if file_update.project_id:
             project_for_user(

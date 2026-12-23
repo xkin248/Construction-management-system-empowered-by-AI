@@ -106,7 +106,7 @@ class LiveProjectStatusCard extends StatelessWidget {
     final shown = projects.take(3).toList();
     return LiveBlockCard(
       icon: Icons.domain_rounded,
-      title: _t('Live Project Status', '项目实时状态', 'Status Projek Langsung'),
+      title: _t('Project Status', '项目状态', 'Status Projek'),
       subtitle: _t('Progress and crew on site', '进度与在场工人', 'Kemajuan dan pekerja di tapak'),
       onViewAll: onViewAll,
       viewAllLabel: _t('Projects', '项目', 'Projek'),
@@ -230,7 +230,7 @@ class LiveAttendancePanel extends StatelessWidget {
 
     return LiveBlockCard(
       icon: Icons.how_to_reg_rounded,
-      title: _t('Live Attendance', '实时考勤', 'Kehadiran Langsung'),
+      title: _t('Attendance', '考勤', 'Kehadiran'),
       subtitle: _t('${present.length} on site today', '今日在场 ${present.length} 人',
           '${present.length} hadir hari ini'),
       onViewAll: onViewAll,

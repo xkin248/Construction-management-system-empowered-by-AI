@@ -143,7 +143,6 @@ class ApiService {
     required String name,
     required String email,
     required String password,
-    String? inviteCode,
     String? otpCode,
     String? phone,
     String? icNumber,
@@ -155,8 +154,6 @@ class ApiService {
       'name': name.trim(),
       'email': email.trim().toLowerCase(),
       'password': password,
-      if (inviteCode != null && inviteCode.trim().isNotEmpty)
-        'invite_code': inviteCode.trim(),
       if (otpCode != null) 'otp_code': otpCode,
       if (phone != null) 'phone': phone,
       if (icNumber != null) 'ic_number': icNumber,
@@ -235,6 +232,9 @@ class ApiService {
     String? deviceId,
     String? photoBase64,
     String? photoMimeType,
+    double? accuracyM,
+    bool? isMockLocation,
+    String? photoTakenAt,
   }) async =>
       Map.from((await dio.post('/attendance/worker/check-in', data: {
         'project_id': projectId,
@@ -245,6 +245,9 @@ class ApiService {
         if (deviceId != null) 'device_id': deviceId,
         if (photoBase64 != null) 'photo_base64': photoBase64,
         if (photoMimeType != null) 'photo_mime_type': photoMimeType,
+        if (accuracyM != null) 'accuracy_m': accuracyM,
+        if (isMockLocation != null) 'is_mock_location': isMockLocation,
+        if (photoTakenAt != null) 'photo_taken_at': photoTakenAt,
       }))
           .data);
 
@@ -255,6 +258,9 @@ class ApiService {
     String? deviceType,
     String? photoBase64,
     String? photoMimeType,
+    double? accuracyM,
+    bool? isMockLocation,
+    String? photoTakenAt,
   }) async =>
       Map.from((await dio.post('/attendance/worker/check-out', data: {
         'lat': lat,
@@ -263,6 +269,9 @@ class ApiService {
         if (deviceType != null) 'device_type': deviceType,
         if (photoBase64 != null) 'photo_base64': photoBase64,
         if (photoMimeType != null) 'photo_mime_type': photoMimeType,
+        if (accuracyM != null) 'accuracy_m': accuracyM,
+        if (isMockLocation != null) 'is_mock_location': isMockLocation,
+        if (photoTakenAt != null) 'photo_taken_at': photoTakenAt,
       }))
           .data);
 
@@ -279,6 +288,9 @@ class ApiService {
     String? deviceId,
     String? photoBase64,
     String? photoMimeType,
+    double? accuracyM,
+    bool? isMockLocation,
+    String? photoTakenAt,
   }) async =>
       Map.from((await dio.post('/attendance/supervisor/check-in', data: {
         'project_id': projectId,
@@ -289,6 +301,9 @@ class ApiService {
         if (deviceId != null) 'device_id': deviceId,
         if (photoBase64 != null) 'photo_base64': photoBase64,
         if (photoMimeType != null) 'photo_mime_type': photoMimeType,
+        if (accuracyM != null) 'accuracy_m': accuracyM,
+        if (isMockLocation != null) 'is_mock_location': isMockLocation,
+        if (photoTakenAt != null) 'photo_taken_at': photoTakenAt,
       }))
           .data);
 
@@ -299,6 +314,9 @@ class ApiService {
     String? deviceType,
     String? photoBase64,
     String? photoMimeType,
+    double? accuracyM,
+    bool? isMockLocation,
+    String? photoTakenAt,
   }) async =>
       Map.from((await dio.post('/attendance/supervisor/check-out', data: {
         'lat': lat,
@@ -307,6 +325,9 @@ class ApiService {
         if (deviceType != null) 'device_type': deviceType,
         if (photoBase64 != null) 'photo_base64': photoBase64,
         if (photoMimeType != null) 'photo_mime_type': photoMimeType,
+        if (accuracyM != null) 'accuracy_m': accuracyM,
+        if (isMockLocation != null) 'is_mock_location': isMockLocation,
+        if (photoTakenAt != null) 'photo_taken_at': photoTakenAt,
       }))
           .data);
 
@@ -456,10 +477,6 @@ class ApiService {
       Map.from((await dio.post('/projects', data: d)).data);
   Future<Map> updateProject(int pid, Map d) async =>
       Map.from((await dio.put('/projects/$pid', data: d)).data);
-  Future<Map> workerInviteCode(int projectId, {bool rotate = false}) async =>
-      Map.from((await dio.post('/projects/$projectId/worker-invite',
-              queryParameters: rotate ? {'rotate': true} : null))
-          .data);
   Future<Map> kpi() async => Map.from((await dio.get('/dashboard/kpi')).data);
 
   Future<Map> checkIn({

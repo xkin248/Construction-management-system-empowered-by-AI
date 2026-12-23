@@ -19,9 +19,10 @@ from app.db_migrate import (
     ensure_task_timestamp_columns, ensure_task_progress_columns,
     ensure_ai_decision_log_table, ensure_ai_decision_log_indexes,
     ensure_task_progress_log_audit_columns, ensure_common_task_tables,
-    ensure_specialty_columns, ensure_project_invite_columns,
+    ensure_specialty_columns,
     ensure_inspection_schema, ensure_file_categories,
-    ensure_performance_indexes,
+    ensure_performance_indexes, ensure_token_version_columns,
+    ensure_notification_dedupe_key,
 )
 
 logger = logging.getLogger("buildsmart.startup")
@@ -69,7 +70,6 @@ def _bootstrap_database() -> None:
         ensure_task_timestamp_columns(engine)
         ensure_task_progress_columns(engine)
         ensure_specialty_columns(engine)
-        ensure_project_invite_columns(engine)
         ensure_ai_decision_log_table(engine)
         # Composite (project_id, created_at, stage) index for decision-log analytics.
         ensure_ai_decision_log_indexes(engine)
@@ -83,6 +83,11 @@ def _bootstrap_database() -> None:
         ensure_inspection_schema(engine)
         # Files: fold the legacy file_category values into the four folders.
         ensure_file_categories(engine)
+        # Auth: JWT revocation counter on both account tables (additive, default 0).
+        ensure_token_version_columns(engine)
+        # Notifications: dedupe key + unique index, so a concurrent overdue sweep
+        # cannot push the same notification twice.
+        ensure_notification_dedupe_key(engine)
         # Read-path composite indexes for the list endpoints (create-only, no
         # row or column is touched). Logged so a slow boot is explicable.
         added_indexes = ensure_performance_indexes(engine)
@@ -167,9 +172,22 @@ app = FastAPI(
 )
 # Security headers + request id + timing/error handling for every route.
 install_http_layer(app)
+# CORS is limited to the methods and headers this API actually serves. The old
+# ``["*"]`` pair combined with ``allow_credentials=True`` was the pattern that
+# makes a copy-paste misconfiguration dangerous, so the defaults here are the
+# explicit list rather than a wildcard.
+_CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+_CORS_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "Accept",
+    "Origin",
+    "X-Requested-With",
+    "X-Request-ID",
+]
 app.add_middleware(
     CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
-    allow_methods=["*"], allow_headers=["*"],
+    allow_methods=_CORS_METHODS, allow_headers=_CORS_HEADERS,
 )
 
 # ✅ Mount backend static HTML → accessible at /html/index.html

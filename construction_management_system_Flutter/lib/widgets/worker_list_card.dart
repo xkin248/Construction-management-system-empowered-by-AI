@@ -37,7 +37,10 @@ class WorkerListCard extends StatelessWidget {
   String get _status =>
       ((worker['today_status'] as String?) ?? 'absent').toLowerCase();
 
-  String get _levelLabel => TradeLevels.label(worker['trade'] as String?);
+  /// Whitelisted level only — a dirty `trade` (e.g. "426788") falls back to the
+  /// "Not set" chip text instead of being printed raw.
+  String get _levelLabel =>
+      TradeLevels.strict(worker['trade'] as String?) ?? TradeLevels.notSetLabel;
 
   String? get _projectName {
     final p = worker['project'];
@@ -129,7 +132,7 @@ class WorkerListCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
-                              fontSize: 14.5,
+                              fontSize: 15,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
                             ),

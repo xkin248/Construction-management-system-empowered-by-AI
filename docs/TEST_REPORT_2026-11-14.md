@@ -84,3 +84,97 @@
 截图或录屏：
 是否可重复：每次 / 偶尔 / 一次
 ```
+
+## 8. 增量验证：trade 治理与 supervisor 升降级（2026-12-18 至 2026-12-19）
+
+**验证期间：** 2026-12-18 至 2026-12-19（Asia/Singapore）
+**后端版本：** GitHub commit `ba8a406`（`feat(trade): guard trade writes and add supervisor skill-level endpoint`）
+**前端样式修正：** commit `f891196`（考勤卡片等级行按钮右对齐）
+**线上 `/health` revision：** `ba8a40680c36e66b34f220cbaaa655d07b9f8095`，version 1.28.0，database ok
+
+**本节结论：** 下列项目全部 PASS。所有条目均来自实际执行输出、线上接口返回或生产库复核结果，未包含推测数据。
+
+### 8.1 生产库 trade 值归一
+
+| 项目 | 结果 |
+|---|---|
+| 更新总行数 | 115 行（`workers` 75 行、`tasks` 40 行） |
+| 收尾单条 | `task_id=20`「fixing plumbing」由 `plumbing` 更新为 `skilled worker`（`UPDATE ... WHERE task_id=20 AND trade='plumbing'`，RETURNING 1 行） |
+| 事务方式 | 单事务 UPDATE + RETURNING，COMMIT 后再次复核；未执行任何 DDL |
+| 行数变化 | 更新前后行数不变 |
+| 数据完整性 | 非 trade 列指纹一致（除 trade 外各列内容未被改动） |
+| `workers` 最终分布（100 行） | skilled 28 / foreman 25 / semi 24 / general 23 |
+| `tasks` 最终分布（54 行） | general 14 / semi 14 / skilled 14 / foreman 10 / NULL 2 |
+| 非规范取值 | 归零，无残留 |
+
+说明：
+
+- `tasks` 中 2 行 trade 为 NULL（`task_id=1` Foundation Pile Driving — Block B、`task_id=22` Worker App Test Task），原值即为空，本次未补值，属预期保留。
+- 归一前已存在的多重写法（`general_worker`、`semi_skilled_worker`、`skilled_worker`、`electrician`、`Electrical`、`welder`、`scaffolder` 等）统一映射为四类规范取值。
+- 改动前已导出备份：`trade_cleanup_backup_20261218_194108.json`、`trade_normalise_backup_20261218_202304.json`、`trade_normalise_snapshot_20261218_202304.json`、`task20_trade_backup_20261218_231021.json`。
+
+### 8.2 前端 trade 展示兜底
+
+| 文件 | 位置 | 改动 | 结果 |
+|---|---|---|---|
+| `lib/widgets/supervisor/attendance_log_card.dart` | 等级行 | `TradeLevels.label` 改为 `TradeLevels.strict(...) ?? '—'` | PASS |
+| `lib/widgets/tasks/assign_worker_tile.dart` | 第 25 行 | 同上 | PASS |
+| `lib/widgets/tasks/task_card.dart` | 第 556 行 | 同上 | PASS |
+
+- 三处均为展示层兜底：仅解析四类合法取值，非法或缺失值显示 `—`，不再把脏值直接打印到界面。
+- 静态分析：`flutter analyze --no-pub` → error 0 / warning 0（历史 info 项未新增）。
+
+### 8.3 后端 skill-level 接口与回归测试
+
+| 项目 | 内容 |
+|---|---|
+| 接口 | `PATCH /api/supervisor/workers/{worker_id}/skill-level` |
+| 请求体 | `{"direction": "promote" \| "demote"}` |
+| 成功响应 | `worker_id`、`name`、`trade`、`previous_trade` |
+| 鉴权 | 沿用 supervisor 登录态，并校验所属 project 范围 |
+| 用例文件 | `tests/test_supervisor_skill_level.py`（新增 17 个用例，`--collect-only` 采集到 17 个） |
+| 全量回归 | `pytest tests -q` → 256 passed |
+
+错误分支覆盖：非法 `direction` 由 Pydantic 返回 422；foreman 再升级 / general worker 再降级返回 422；未知 worker 返回 404；跨 project、无 project、非 supervisor 返回 403；匿名返回 401。
+
+### 8.4 线上部署与接口实测
+
+| 验证项 | 结果 |
+|---|---|
+| 推送远端 main | PASS — 远端 main = `ba8a406` |
+| Render 部署 | PASS — `/health` revision = `ba8a40680c36e66b34f220cbaaa655d07b9f8095`，version 1.28.0，database ok |
+| OpenAPI 路由 | PASS — 78 paths，包含 `/api/supervisor/workers/{worker_id}/skill-level` |
+| 主管账号登入 | 200，`user_type` = supervisor |
+| promote 实测 | 200 — `worker_id=12` 由 `semi skilled worker` → `skilled worker` |
+| demote 实测 | 200 — 由 `skilled worker` → `semi skilled worker` |
+| 数据复原 | 已复核，worker 12 恢复原值 |
+| 工人账号越权 | 403 — `This feature is only available to Site Supervisor accounts` |
+
+### 8.5 客户端验收（模拟器）
+
+| 项目 | 结果 |
+|---|---|
+| 产物 | `build/app/outputs/flutter-apk/app-debug.apk` |
+| 字节数 | 265,203,986 |
+| 修改时间 | 2026-12-19 01:18:01 |
+| SHA-256 | `93AD7A8107F906400188A78005DFE1F11AEDE63DF1A5B4783CEF3D817A6D2020` |
+| 模拟器环境 | AVD Pixel_7 / `emulator-5554` / Android 14 |
+| 往返验证 | PASS — 以 `BuildSmart_Test` 项目完成一次主管端往返操作 |
+| 布局告警 | 0 条 `RenderFlex overflowed` |
+
+说明：本项为人工在模拟器上完成的操作验证，未纳入自动回归脚本。
+
+### 8.6 本节同时修正的遗留问题
+
+| 问题 | 处理方式 | 结果 |
+|---|---|---|
+| 任务卡片仍显示旧值 `plumbing` | 展示统一走 `TradeLevels.strict(...) ?? '—'`；数据库侧 `task_id=20` 已归一为 `skilled worker` | PASS |
+| 考勤卡片升降级按钮随等级文字长度漂移 | 等级文本容器由 `Flexible` 改为 `Expanded`，按钮组固定贴在该行右端 | PASS |
+
+按钮右对齐改动仅涉及 `attendance_log_card.dart` 一处语义变更，字号 12.5、`TextOverflow.ellipsis`、间距 6/4、颜色、按钮尺寸 26×24 与三语文案均未改动。
+
+### 8.7 本节未覆盖的范围
+
+- 本次 trade 归一为数据修正，未执行任何 DDL，也未新增迁移脚本。
+- 相机、GPS 围栏、Firebase、强杀重开恢复等项仍未由自动测试覆盖，相关要求沿用第 4 节的人工验收清单。
+- 升降级功能在模拟器与线上接口层完成验证，未在真机现场环境复测。

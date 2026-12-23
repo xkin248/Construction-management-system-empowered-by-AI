@@ -134,6 +134,14 @@ def delete_worker(
     if w.project_id is None:
         raise HTTPException(403, "This worker is not assigned to one of your projects")
     project_for_user(db, user, w.project_id, supervisor_only=True)
+    # Ending a worker's access must also end their sessions. The counter is bumped
+    # (and flushed) before the row disappears, so any token already handed out is
+    # rejected by the auth dependency instead of staying valid until it expires.
+    # This DELETE is currently the only "remove worker" path in the API; project
+    # re-assignment through PUT /workers/{wid} keeps the same account and does not
+    # invalidate the session.
+    w.token_version = int(w.token_version or 0) + 1
+    db.flush()
     db.delete(w)
     db.commit()
     return {"status": "ok", "msg": "Deleted successfully"}

@@ -136,7 +136,7 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
         title: Text(
           title,
           style: GoogleFonts.inter(
-              fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
         ),
       ),
       body: SafeArea(
@@ -244,7 +244,7 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
               zh: '必须拍照才能完成，仅限相机',
             ),
             style: GoogleFonts.inter(
-                fontSize: 17,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,
                 height: 1.3),

@@ -8,7 +8,6 @@ import '../services/api_service.dart';
 import '../services/photo_capture.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
-import '../widgets/worker_live_badge.dart';
 import '../widgets/worker_ui.dart';
 
 /// Worker task detail rebuilt against the reference UI flow (Task Detail
@@ -18,7 +17,7 @@ import '../widgets/worker_ui.dart';
 ///
 /// Action set follows the reference: START TASK â†’ UPLOAD PROGRESS PHOTO â†’
 /// MARK AS COMPLETED, with CANCEL always available. After the photo evidence is
-/// accepted the screen shows "Pending Supervisor Review" â€” it must never show
+/// accepted the screen shows "Pending Supervisor Review" — it must never show
 /// "Completed" on the worker side, because completion is confirmed by the
 /// supervisor, not by the worker who submitted it.
 class WorkerTaskDetailPage extends StatefulWidget {
@@ -43,7 +42,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
-  DateTime? _lastUpdated;
 
   /// True once this session submitted the completion evidence. The backend has
   /// no separate "review" status, so the worker-facing copy is driven from the
@@ -80,7 +78,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
         _task = Map<String, dynamic>.from(task);
         _error = null;
         _loading = false;
-        _lastUpdated = DateTime.now();
       });
     } catch (e) {
       if (!mounted) return;
@@ -122,7 +119,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     }
   }
 
-  /// Progress update â€” same PUT endpoint, capped at 99% so that the only way to
+  /// Progress update — same PUT endpoint, capped at 99% so that the only way to
   /// finish a task stays the photo-evidence flow.
   Future<void> _uploadProgress() async {
     var value = _progress.clamp(0, 99);
@@ -184,7 +181,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                 },
                 child: Text(wT(en: 'TAKE PHOTO', ms: 'AMBIL FOTO', zh: '拍照'),
                     style: GoogleFonts.inter(
-                        fontSize: 13, fontWeight: FontWeight.w800)),
+                        fontSize: 15, fontWeight: FontWeight.w800)),
               ),
             ]),
           ]),
@@ -230,7 +227,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     }
   }
 
-  /// Camera first, preview second, submit last â€” a task can never close without
+  /// Camera first, preview second, submit last — a task can never close without
   /// on-site photo evidence.
   Future<void> _markCompleted() async {
     CapturedPhoto photo;
@@ -336,13 +333,23 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     final projectName =
         (t['project_name'] ?? project['project_name'] ?? '').toString();
     final due = _date(t['due_date']);
-    final assigned =
-        _date(t['started_at'] ?? t['created_at'] ?? t['assigned_date']);
+    // GET /api/tasks/{id} returns `assigned_at` only for tasks assigned through
+    // the board sync, so fall back to the value carried in `initial` (the
+    // `/api/worker/tasks/sync` row always has it) before the legacy columns.
+    final assigned = _date(t['assigned_at'] ??
+        widget.initial?['assigned_at'] ??
+        t['started_at'] ??
+        t['created_at'] ??
+        t['assigned_date']);
     final desc = (t['description'] ?? '').toString().trim();
     final location = (project['location_address'] ?? t['work_location'] ?? '')
         .toString()
         .trim();
-    final trade = (t['trade'] ?? t['required_skill'] ?? '').toString().trim();
+    // Whitelisted against the [TradeLevels] whitelist: a dirty `trade` (e.g.
+    // "426788") must render as the "—" placeholder instead of reaching the screen.
+    final tradeLabel = wTradeLabel(t['trade'] ?? t['required_skill']);
+    final trade =
+        tradeLabel.isNotEmpty ? tradeLabel : wTradeLabel(t['required_specialty']);
     final photoUrl = (t['completion_photo_url'] ?? '').toString();
     final taskId = (t['task_id'] as num?)?.toInt();
     final pct = _progress;
@@ -351,13 +358,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
-        WorkerLiveBadge(
-          loading: _loading || _busy,
-          failed: false,
-          lastUpdated: _lastUpdated,
-          onRefresh: _load,
-        ),
-        const SizedBox(height: 12),
 
         // Title block: task name + project + status pill.
         Container(
@@ -713,7 +713,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
   }
 
   /// Worker-facing status wording: a submitted task reads "Pending Supervisor
-  /// Review" â€” never "Completed".
+  /// Review" — never "Completed".
   String _chipLabel() {
     if (_isRejected) return wT(en: 'REJECTED', ms: 'DITOLAK', zh: '已拒绝');
     if (_isClosed) {
@@ -774,7 +774,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             icon: Icons.play_arrow_rounded,
             loading: _busy,
             loadingLabel:
-                wT(en: 'Startingâ€¦', ms: 'Memulakanâ€¦', zh: '正在开始…'),
+                wT(en: 'Starting…', ms: 'Memulakan…', zh: '正在开始…'),
             onPressed: _busy ? null : _startTask,
             height: 52,
           ),
@@ -795,7 +795,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             icon: Icons.check_circle_outline_rounded,
             loading: _busy,
             loadingLabel:
-                wT(en: 'Submittingâ€¦', ms: 'Menghantarâ€¦', zh: '正在提交…'),
+                wT(en: 'Submitting…', ms: 'Menghantar…', zh: '正在提交…'),
             onPressed: _busy ? null : _markCompleted,
             height: 52,
           ),

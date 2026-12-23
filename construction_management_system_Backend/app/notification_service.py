@@ -2,6 +2,7 @@ import asyncio
 import logging
 from typing import Optional, List
 from datetime import datetime
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Notification, NotificationSetting, Supervisor, WorkerNotificationSetting
@@ -59,8 +60,20 @@ def send_notification(
     title: str,
     content: str,
     related_entity_type: Optional[str] = None,
-    related_entity_id: Optional[int] = None
-) -> Notification:
+    related_entity_id: Optional[int] = None,
+    dedupe_key: Optional[str] = None
+) -> Optional[Notification]:
+    """Persist one in-app notification row and push it over WebSocket.
+
+    ``dedupe_key`` is an optional idempotency key for notifications produced by
+    a *sweeper* (e.g. ``task_overdue:42:2026-12-21``). The column carries a
+    unique index, so when several worker processes run the same sweep only the
+    first insert wins: the losers raise ``IntegrityError``, are rolled back and
+    simply return ``None`` without pushing again. ``None`` therefore means
+    "nothing was written" - either the supervisor disabled this notification
+    type or the key was already used. User-triggered notifications pass no key,
+    which keeps them unaffected (a unique index tolerates many NULLs).
+    """
     settings = get_or_create_settings(db, supervisor_id)
     
     type_field = f"notif_{notification_type.lower()}"
@@ -73,11 +86,23 @@ def send_notification(
         title=title,
         content=content,
         related_entity_type=related_entity_type,
-        related_entity_id=related_entity_id
+        related_entity_id=related_entity_id,
+        dedupe_key=dedupe_key
     )
-    db.add(notification)
-    db.commit()
-    db.refresh(notification)
+    try:
+        db.add(notification)
+        db.commit()
+        db.refresh(notification)
+    except IntegrityError:
+        # ix_notifications_dedupe_key rejected a duplicate: another worker (or an
+        # earlier sweep in this process) already owns this key. Must not raise and
+        # must not push, otherwise the supervisor receives the same alert twice.
+        db.rollback()
+        logger.debug(
+            "notification skipped, dedupe_key already used: key=%s type=%s supervisor=%s",
+            dedupe_key, notification_type, supervisor_id,
+        )
+        return None
     _push_websocket(supervisor_id, notification)
     return notification
 
@@ -121,7 +146,10 @@ def notify_task_overdue(
     project_name: str,
     days_overdue: int = 0,
     task_id: Optional[int] = None,
+    dedupe_key: Optional[str] = None,
 ):
+    """Overdue-task alert. ``dedupe_key`` is forwarded to ``send_notification``
+    so repeated sweeps (including other worker processes) cannot duplicate it."""
     suffix = f" ({days_overdue} day(s) overdue)" if days_overdue > 0 else ""
     return send_notification(
         db=db,
@@ -131,6 +159,7 @@ def notify_task_overdue(
         content=f"Task \"{task_name}\" on project \"{project_name}\" is past its due date{suffix}",
         related_entity_type="task",
         related_entity_id=task_id,
+        dedupe_key=dedupe_key,
     )
 
 

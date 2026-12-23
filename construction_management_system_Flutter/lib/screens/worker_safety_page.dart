@@ -254,7 +254,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
                         ? wT(en: "Today's safety is done", ms: 'Keselamatan hari ini selesai', zh: '今日安全项已完成')
                         : wT(en: "Today's safety tasks", ms: 'Tugasan keselamatan hari ini', zh: '今日安全任务'),
                 style: GoogleFonts.inter(
-                    fontSize: 15.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                    fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
               ),
               const SizedBox(height: 2),
               Text(
@@ -271,7 +271,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
             Text(
               '$done/$total',
               style: GoogleFonts.inter(
-                  fontSize: 22, fontWeight: FontWeight.w900, color: tint),
+                  fontSize: 18, fontWeight: FontWeight.w900, color: tint),
             ),
         ]),
         if (_error == null && total > 0) ...[
@@ -386,7 +386,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
               Text(
                 _kindLabel(kind),
                 style: GoogleFonts.inter(
-                    fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                    fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
               ),
               const SizedBox(height: 3),
               Row(children: [
@@ -428,7 +428,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
                   ms: '$_outstandingTools keluar',
                   zh: '未归还 $_outstandingTools'),
               style: GoogleFonts.inter(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
                 color: _outstandingTools > 0 ? AppColors.warning : AppColors.success,
               ),

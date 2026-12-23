@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../constants/trade_levels.dart';
 import '../services/app_settings.dart';
 import '../theme/app_theme.dart';
 
@@ -28,6 +29,17 @@ bool wIsTerminalStatus(dynamic status) {
   final key = wStatusKey(status);
   return key == 'approved' || key == 'completed' || key == 'verified';
 }
+
+/// Resolved trade-level key for any stored worker `trade` value, or `''` when
+/// the value is missing or unrecognised. The whitelist itself is [TradeLevels]
+/// (the same four levels the register screen writes), so a dirty payload such
+/// as `426788` normalises to nothing instead of reaching the screen.
+String wTradeKey(dynamic trade) => TradeLevels.normalise(trade?.toString()) ?? '';
+
+/// Localised label for a whitelisted trade level, or `''` when the value is
+/// missing or unrecognised. Callers render their own placeholder (`—` /
+/// `Not set`) when this returns an empty string.
+String wTradeLabel(dynamic trade) => TradeLevels.strict(trade?.toString()) ?? '';
 
 /// Status colour contract from the reference flow:
 /// green = done / verified, orange = to-do / in progress / awaiting review,
@@ -150,7 +162,7 @@ class WBigAction extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                        fontSize: 16, fontWeight: FontWeight.w900, color: fg),
+                        fontSize: 15, fontWeight: FontWeight.w900, color: fg),
                   ),
                 ),
               ])
@@ -165,7 +177,7 @@ class WBigAction extends StatelessWidget {
                       label,
                       maxLines: 1,
                       style: GoogleFonts.inter(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w900,
                           color: fg,
                           letterSpacing: 0.2),
@@ -225,7 +237,7 @@ class WChip extends StatelessWidget {
         const SizedBox(width: 6),
         Text(label,
             style: GoogleFonts.inter(
-                fontSize: 16, fontWeight: FontWeight.w800, color: color)),
+                fontSize: 12.5, fontWeight: FontWeight.w800, color: color)),
       ]),
     );
   }
@@ -277,7 +289,7 @@ class WNumberTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.inter(
-                    fontSize: 16,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textSecondary)),
           ]),
@@ -338,7 +350,7 @@ class WTaskRow extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.inter(
-                    fontSize: 17,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary),
               ),
@@ -390,13 +402,13 @@ class WErrorHint extends StatelessWidget {
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title,
                 style: GoogleFonts.inter(
-                    fontSize: 17,
+                    fontSize: 15,
                     fontWeight: FontWeight.w900,
                     color: AppColors.textPrimary)),
             const SizedBox(height: 2),
             Text(hint,
                 style: GoogleFonts.inter(
-                    fontSize: 16,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textSecondary,
                     height: 1.3)),
@@ -411,7 +423,7 @@ class WErrorHint extends StatelessWidget {
                       retryLabel ??
                           wT(en: 'TRY AGAIN', ms: 'CUBA LAGI', zh: '再试一次'),
                       style: GoogleFonts.inter(
-                          fontSize: 18, fontWeight: FontWeight.w900)),
+                          fontSize: 15, fontWeight: FontWeight.w900)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.red,
                     foregroundColor: AppColors.onAccent,
@@ -455,7 +467,7 @@ class WEmpty extends StatelessWidget {
       Text(title,
           textAlign: TextAlign.center,
           style: GoogleFonts.inter(
-              fontSize: 19,
+              fontSize: 15,
               fontWeight: FontWeight.w800,
               color: AppColors.textSecondary)),
       const SizedBox(height: 16),

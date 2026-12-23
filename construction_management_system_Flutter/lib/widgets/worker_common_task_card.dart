@@ -86,7 +86,7 @@ class WCommonTaskCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                      fontSize: 19, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                      fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
                 ),
                 const SizedBox(height: 2),
                 Text(

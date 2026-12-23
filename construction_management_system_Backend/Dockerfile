@@ -28,6 +28,11 @@ COPY . .
 
 EXPOSE 8000
 
-# 2 workers: suitable for a small-to-mid sized deployment.
-# Adjust --workers based on available CPU cores (typically: 2 × CPU + 1).
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2"]
+# Single worker on purpose — do not raise this without moving shared state first.
+# The rate-limit counters in app/rate_limit.py live in process memory, and the
+# background scheduler starts its own thread inside every worker process. With
+# more than one worker each process keeps a separate copy of the counters, so
+# every configured limit is effectively multiplied by the number of workers.
+# Keep --workers 1 until that state has been migrated to shared storage (DB or
+# Redis); app.rate_limit warns at import time if a multi-worker start is detected.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

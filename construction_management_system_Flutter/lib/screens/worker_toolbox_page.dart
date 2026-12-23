@@ -122,7 +122,7 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
         title: Text(
           wT(en: 'TOOLBOX', ms: 'TOOLBOX', zh: '工具箱'),
           style: GoogleFonts.inter(
-              fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
         ),
         actions: [
           IconButton(
@@ -194,7 +194,7 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
                   ),
                   textAlign: TextAlign.center,
                   style: GoogleFonts.inter(
-                      fontSize: 17,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textSecondary),
                 ),
@@ -205,7 +205,7 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
                 child: Text(
                   wT(en: 'STILL OUT', ms: 'MASIH KELUAR', zh: '仍未归还'),
                   style: GoogleFonts.inter(
-                      fontSize: 17,
+                      fontSize: 15,
                       fontWeight: FontWeight.w900,
                       color: AppColors.textPrimary),
                 ),
@@ -248,7 +248,7 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-                fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
           ),
         ),
         const SizedBox(width: 8),

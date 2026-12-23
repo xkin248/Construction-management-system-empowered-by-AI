@@ -275,8 +275,10 @@ class _TaskFormState extends State<TaskForm> {
 
   // ──────────────── labels ────────────────
 
-  String _levelLabel(String? raw) =>
-      TradeLevels.label(TradeLevels.normalise(raw) ?? raw);
+  /// Whitelisted level label only. A dirty stored trade (e.g. "426788") must
+  /// never reach the screen, so it collapses to an em dash — same rule as the
+  /// worker side.
+  String _levelLabel(String? raw) => TradeLevels.strict(raw) ?? '—';
 
   String _availabilityLabel(String? status) {
     switch ((status ?? '').toLowerCase()) {
@@ -1104,8 +1106,10 @@ class _SuggestionDialogState extends State<_SuggestionDialog> {
                                 const SizedBox(height: 3),
                                 Wrap(spacing: 6, runSpacing: 4, children: [
                                   _miniChip(
-                                      TradeLevels.label(
-                                          (s['trade_level'] ?? s['trade'] ?? '').toString()),
+                                      TradeLevels.strict(
+                                              (s['trade_level'] ?? s['trade'] ?? '')
+                                                  .toString()) ??
+                                          '—',
                                       AppColors.accent,
                                       AppColors.textMuted),
                                   _miniChip(

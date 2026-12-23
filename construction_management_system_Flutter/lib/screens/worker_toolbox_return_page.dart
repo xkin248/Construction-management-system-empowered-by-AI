@@ -167,7 +167,7 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
         title: Text(
           wT(en: 'RETURN TOOLS', ms: 'PULANG ALAT', zh: '归还工具'),
           style: GoogleFonts.inter(
-              fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
         ),
         actions: [
           IconButton(
@@ -300,7 +300,7 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                        fontSize: 19,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary),
                   ),
@@ -308,7 +308,7 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
                     Text(
                       _fmtDate(row['taken_at']),
                       style: GoogleFonts.inter(
-                          fontSize: 15,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textSecondary),
                     ),

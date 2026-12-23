@@ -17,10 +17,8 @@ import '../widgets/add_worker_sheet.dart';
 import '../widgets/task_form.dart';
 import 'attendance_geo_helper.dart';
 import 'notifications_page.dart';
-import '../widgets/dashboard/dashboard_ai_engine_card.dart';
 import '../widgets/dashboard/dashboard_chart_cards.dart';
 import '../widgets/dashboard/dashboard_checkin_card.dart';
-import '../widgets/dashboard/dashboard_connection_badge.dart';
 import '../widgets/dashboard/dashboard_kpi_cards.dart';
 import '../widgets/dashboard/dashboard_live_cards.dart';
 import '../widgets/supervisor/attendance_photo_viewer.dart';
@@ -47,17 +45,18 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map> _weeklyAtt = [];
   Timer? _autoRefreshTimer;
 
-  // Connection health of the live feed (spec E2). "Live" is only ever
-  // shown after a refresh actually succeeded, so a cold start cannot lie.
-  DateTime? _lastOkAt;
-  int _connFailures = 0;
-  bool _everLoaded = false;
-
   // Supervisor quick check-in from the dashboard.
   bool _isSupervisor = false;
   bool _supLoading = false;
   bool _supCheckedIn = false;
   String _supMsg = AppStrings.t('dash.checkinHint');
+
+  /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
+  static const double _maxAccuracyM = 50;
+
+  /// Shutter moment of the supervisor check-in selfie, in UTC: the backend
+  /// rejects a capture older than 10 minutes (or one dated in the future).
+  DateTime? _supPhotoTakenAtUtc;
 
   // Signed-in user profile (only used for the personalised welcome line).
   Map _me = {};
@@ -142,12 +141,23 @@ class _DashboardPageState extends State<DashboardPage> {
       _supMsg = 'Getting your location...';
     });
     try {
-      final pos = await GeoHelper.getCurrentPosition();
-      if (pos == null) {
+      final fix = await GeoHelper.getCurrentFix();
+      if (fix == null) {
         setState(() {
           _supMsg = 'Allow location and turn on GPS to check in.';
           _supLoading = false;
         });
+        return;
+      }
+      // Anti-fraud gate mirrored from the backend: never spend a selfie or a
+      // request on a fix the server is going to refuse with 400.
+      final blocked = _antiFraudFault(fix);
+      if (blocked != null) {
+        setState(() {
+          _supMsg = blocked;
+          _supLoading = false;
+        });
+        toast(blocked);
         return;
       }
       int? pid;
@@ -186,10 +196,13 @@ class _DashboardPageState extends State<DashboardPage> {
       }
       await ApiService().supervisorCheckIn(
         projectId: pid ?? 1,
-        lat: pos['lat']!,
-        lng: pos['lng']!,
+        lat: fix.lat,
+        lng: fix.lng,
         photoBase64: photo.base64,
         photoMimeType: photo.mimeType,
+        accuracyM: fix.accuracy,
+        isMockLocation: fix.isMocked,
+        photoTakenAt: _supPhotoTakenAtUtc?.toIso8601String(),
       );
       setState(() {
         _supCheckedIn = true;
@@ -222,15 +235,32 @@ class _DashboardPageState extends State<DashboardPage> {
       _supMsg = 'Getting your location...';
     });
     try {
-      final pos = await GeoHelper.getCurrentPosition();
-      if (pos == null) {
+      final fix = await GeoHelper.getCurrentFix();
+      if (fix == null) {
         setState(() {
           _supMsg = 'Location permission denied';
           _supLoading = false;
         });
         return;
       }
-      await ApiService().supervisorCheckOut(lat: pos['lat']!, lng: pos['lng']!);
+      final blocked = _antiFraudFault(fix);
+      if (blocked != null) {
+        setState(() {
+          _supMsg = blocked;
+          _supLoading = false;
+        });
+        toast(blocked);
+        return;
+      }
+      // No photo on the check-out path, so the report carries the moment the
+      // request was made as the evidence timestamp (UTC, as the API expects).
+      await ApiService().supervisorCheckOut(
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracyM: fix.accuracy,
+        isMockLocation: fix.isMocked,
+        photoTakenAt: DateTime.now().toUtc().toIso8601String(),
+      );
       setState(() {
         _supCheckedIn = false;
         _supMsg = 'Checked out at ${_fmtHm()}';
@@ -251,6 +281,17 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  /// Returns the localised reason why a fix must be refused, or `null` when the
+  /// fix is good enough for the backend's anti-fraud rules.
+  String? _antiFraudFault(GeoFix fix) {
+    if (fix.isMocked) return AppStrings.t('att.mockLocationBlocked');
+    final accuracy = fix.accuracy;
+    if (accuracy != null && accuracy > _maxAccuracyM) {
+      return AppStrings.t('att.gpsAccuracyBlocked');
+    }
+    return null;
+  }
+
   /// Opens the camera for the mandatory supervisor check-in selfie.
   ///
   /// Returns null when the photo is cancelled or unavailable; the caller then
@@ -261,6 +302,9 @@ class _DashboardPageState extends State<DashboardPage> {
     });
     try {
       final photo = await PhotoCapture.takeSelfie();
+      // Stamp the shutter moment right away: it is what the backend compares
+      // against `now` to prove the selfie is fresh.
+      _supPhotoTakenAtUtc = DateTime.now().toUtc();
       setState(() {
         _supMsg = 'Photo captured, submitting check-in...';
       });
@@ -327,35 +371,11 @@ class _DashboardPageState extends State<DashboardPage> {
       setState(() {
         ld = false;
         _loadError = errs.isEmpty ? null : errs.join('\n');
-        // Connection health (spec E2): only a refresh where every core
-        // endpoint answered may keep the badge on "Live".
-        if (errs.isEmpty) {
-          _lastOkAt = DateTime.now();
-          _connFailures = 0;
-          _everLoaded = true;
-        } else {
-          _connFailures += 1;
-        }
       });
       if (errs.isNotEmpty && !silent) {
         toast('Some dashboard data failed to load: ${errs.first}');
       }
     }
-  }
-
-  /// Never reports "live" before the first successful refresh (spec E2).
-  DashboardConnState get _connState {
-    if (_connFailures >= 2) return DashboardConnState.offline;
-    if (!_everLoaded || _connFailures > 0) {
-      return DashboardConnState.reconnecting;
-    }
-    final last = _lastOkAt;
-    if (last == null) return DashboardConnState.reconnecting;
-    // The feed polls every 60s, so two missed cycles mean it is no longer live.
-    if (DateTime.now().difference(last) > const Duration(seconds: 150)) {
-      return DashboardConnState.reconnecting;
-    }
-    return DashboardConnState.live;
   }
 
   @override
@@ -455,18 +475,6 @@ class _DashboardPageState extends State<DashboardPage> {
               WelcomeCard(me: _me),
               const SizedBox(height: 12),
 
-              // ── 1a. Connection health + Last Updated (spec E2) ──
-              // Sits above the KPIs on purpose: a supervisor must know whether the
-              // numbers below are live before reading them.
-              RepaintBoundary(
-                child: DashboardConnectionBadge(
-                  state: _connState,
-                  lastUpdated: _lastOkAt,
-                  onRefresh: () => _load(forceRefresh: true),
-                ),
-              ),
-              const SizedBox(height: 16),
-
               // ── 1b. KPI grid — four cards, 2 columns on phone / 4 on desktop ──
               RepaintBoundary(
                 child: _kpiGrid(
@@ -498,8 +506,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   onNewTask: _quickNewTask,
                   onAddWorker: _quickAddWorker,
                   onNotifications: _quickNotifications),
-              const SizedBox(height: 12),
-              const RepaintBoundary(child: DashboardAiEngineCard()),
               const SizedBox(height: 20),
 
               // ── Supervisor quick check-in (a one-tap action, stays on top) ──
@@ -890,7 +896,7 @@ class _DashboardPageState extends State<DashboardPage> {
         KpiCard(
           label: _t('Tasks in Progress', '进行中任务', 'Tugasan Sedang Jalan'),
           value: '$tasksInProgress',
-          sub: _t('Live now', '实时', 'Masa nyata'),
+          sub: _t('Active work', '进行中', 'Kerja aktif'),
           icon: Icons.assignment_rounded,
           iconColor: AppColors.accentSolid,
         ),
@@ -909,12 +915,6 @@ class _DashboardPageState extends State<DashboardPage> {
               const SizedBox(height: 12),
             ],
             _dashTopBar(phone),
-            const SizedBox(height: 12),
-            DashboardConnectionBadge(
-              state: _connState,
-              lastUpdated: _lastOkAt,
-              onRefresh: () => _load(forceRefresh: true),
-            ),
             const SizedBox(height: 16),
             Text(
               _t('REAL-TIME DASHBOARD', '实时仪表板', 'PAPAN PEMUKA MASA NYATA'),

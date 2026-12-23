@@ -87,7 +87,7 @@ class AppPageIntro extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                      fontSize: worker ? 21 : 20,
+                      fontSize: 20,
                       fontWeight: FontWeight.w900,
                       height: 1.15,
                       color: foreground,
@@ -99,7 +99,7 @@ class AppPageIntro extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                      fontSize: worker ? 14.5 : 13.5,
+                      fontSize: 13.5,
                       height: 1.35,
                       fontWeight: FontWeight.w600,
                       color: secondary,

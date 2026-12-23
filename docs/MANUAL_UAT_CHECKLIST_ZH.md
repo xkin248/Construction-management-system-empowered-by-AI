@@ -173,6 +173,41 @@
 
 ---
 
+## 10. 技能等级升降级（主管 · Attendance 团队考勤）
+
+> 适用版本：后端 commit `ba8a406` 起（新增 `PATCH /api/supervisor/workers/{worker_id}/skill-level`），前端 APK 2026-12-19 01:18 构建起。
+> 前置：以**主管帐号**登入，先把全局项目筛选切到单一项目（例如 Project A），该项目内至少有 general worker、semi skilled worker、skilled worker、foreman 各一名工人。
+> 等级阶梯（共四级，每次只能升降一级）：`general worker` → `semi skilled worker` → `skilled worker` → `foreman`。
+
+- [ ] **T15 — 入口与等级显示**：进入 **Attendance → 团队考勤**。每张工人卡片姓名下方应显示当前等级文字，右侧有 **↑（Promote）** 与 **↓（Demote）** 两个按钮。等级只能是上述四类之一；无等级或非法值应显示 `—`，不得把原始脏值（如 `general_worker`、`plumbing`）直接印在卡片上。
+- [ ] **T16 — 按钮位置固定**：对同一名工人先 Promote 再 Demote，观察 ↑↓ 两个按钮的横向位置应保持不变。等级文字变长（`Semi Skilled Worker`）或变短（`Skilled Worker`）时，只压缩等级文本（超出显示省略号），按钮组始终贴在卡片右端，不得随之左右漂移。
+- [ ] **T17 — 下边界 general worker**：找到等级为 `general worker` 的卡片，↓（Demote）应置灰不可点；点击无反应，不弹出确认框，也不产生任何网络请求。
+- [ ] **T18 — 上边界 foreman**：找到等级为 `foreman` 的卡片，↑（Promote）应置灰不可点；点击无反应，不弹出确认框，也不产生任何网络请求。
+- [ ] **T19 — Promote 二次确认文案**：对 `semi skilled worker` 的工人点 ↑。弹出确认框，标题为 `Promote skill level?`，正文含**工人姓名**与**原等级 → 目标等级**（例：`QA Worker 01-06 · Semi Skilled Worker → Skilled Worker`），并说明该操作可再降回；按钮为 Cancel / Promote。点 Cancel 后不发送请求，卡片等级不变。
+- [ ] **T20 — Demote 二次确认文案**：对 `skilled worker` 的工人点 ↓。确认框标题为 `Demote skill level?`，正文同样含姓名与 `原等级 → 目标等级`，按钮为 Cancel / Demote。点 Cancel 后不发送请求，等级不变。
+- [ ] **T21 — 确认后成功**：点确认后，`PATCH /api/supervisor/workers/{worker_id}/skill-level`（body `{"direction":"promote"}` 或 `{"direction":"demote"}`）应返回 200。卡片等级**立即**更新为新等级，无需下拉刷新或切页；画面出现提示 `<name> is now <label>.`（例：`QA Worker 01-06 is now Skilled Worker.`）；按钮的无障碍/工具提示标签同步为新等级。相邻工人的等级不得被连带改动。
+- [ ] **T22 — 失败 403（权限/项目范围）**：① 用**工人帐号**的 token 调同一接口，或让非本项目的主管对该工人操作，应返回 **403**，工人侧提示为 `This feature is only available to Site Supervisor accounts`；② 界面上必须给出可读提示，不得只显示 `DioException`；③ 卡片等级保持不变。
+- [ ] **T23 — 失败 404（工人不存在）**：对已删除的工人卡片或手改 `worker_id` 指向不存在的工人，应返回 **404**；界面提示可读，等级区不出现假成功或空白。
+- [ ] **T24 — 失败 422（边界/非法方向）**：① 对已在顶端的 `foreman` 发 promote、对已在底端的 `general worker` 发 demote，应返回 **422**；② 手动构造非法 `direction`（如 `up`、空字符串）同样返回 **422**；③ 界面不得显示成功提示，等级不变。
+- [ ] **T25 — 重复点击与忙碌态**：确认提交后按钮进入忙碌态，连续点击只发出一次请求；请求结束后按钮恢复可点，不残留转圈。
+- [ ] **T26 — 三语检查**：分别切换 **EN / 中文 / Bahasa Melayu**，检查等级名称、Promote/Demote 按钮、确认框标题与正文、成功提示、失败提示均为对应语言，无英文残留、无文字截断或被省略号吃掉关键信息。
+- [ ] **T27 — 收尾复原**：测试完成后把改动过的工人等级改回原值，并在 **Workers** 页或后台确认等级与开始时一致；避免把测试数据留在正式项目里。
+
+### 预期接口返回对照
+
+| 场景 | 请求 | 预期状态码 | 预期界面表现 |
+|---|---|---|---|
+| 正常升级一级 | `{"direction":"promote"}` | 200 | 等级 +1，出现 `<name> is now <label>.` |
+| 正常降级一级 | `{"direction":"demote"}` | 200 | 等级 −1，出现 `<name> is now <label>.` |
+| foreman 再升级 / general worker 再降级 | 同上 | 422 | 可读错误提示，等级不变 |
+| `direction` 非法（`up`、空值） | 同上 | 422 | 可读错误提示，等级不变 |
+| 工人帐号 / 跨项目主管 | 同上 | 403 | 可读权限提示，等级不变 |
+| `worker_id` 不存在 | 同上 | 404 | 可读提示，等级区不空白 |
+
+### 本轮已实测记录（参考，不代替人工复测）
+
+2026-12-18 23:34 与 23:37，在 Android 模拟器（AVD Pixel_7 / `emulator-5554` / Android 14）以主管帐号对 `worker_id=12`（QA Worker 01-06，`semi skilled worker`）执行 promote 与 demote：两次接口均返回 200，卡片等级即时更新并出现成功提示，全程 0 条 `RenderFlex overflowed`，随后等级已复原。该次使用的是 2026-12-18 21:20 构建的 APK，**T16 的按钮右端固定为 2026-12-19 01:18 构建版本才有的改动，需另行复测**。
+
 ## 测试完成报告模板
 
 复制以下段落给开发者即可：

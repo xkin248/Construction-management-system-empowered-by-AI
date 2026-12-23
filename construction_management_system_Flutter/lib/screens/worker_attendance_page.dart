@@ -14,7 +14,6 @@ import '../services/device_permission_service.dart';
 import '../services/photo_capture.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
-import '../widgets/worker_live_badge.dart';
 import '../widgets/worker_ui.dart';
 
 /// Attendance / clock-in, rebuilt to the current UI reference sheet.
@@ -50,11 +49,15 @@ enum _Fault {
   cameraDenied,
   network,
   outside,
+  gpsPoor,
+  mockLocation,
   unknown
 }
 
 class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
-  bool _booting = true;
+  /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
+  static const double _maxAccuracyM = 50;
+
   bool _locating = false;
   bool _submitting = false;
 
@@ -71,13 +74,19 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   double? _distance;
   bool _inside = false;
 
+  /// `Position.isMocked` of the last fix — a mocked fix is refused up front.
+  bool _mockLocation = false;
+
   CapturedPhoto? _photo;
+
+  /// UTC shutter time of [_photo], sent as `photo_taken_at` so the backend can
+  /// reject a picture that was not taken just now.
+  DateTime? _photoTakenAtUtc;
   _Fault _fault = _Fault.none;
   bool _cameraSettingsRequired = false;
 
   DateTime? _alreadyInAt;
   DateTime? _successAt;
-  DateTime? _lastUpdated;
   DateTime _now = DateTime.now();
   Timer? _ticker;
 
@@ -192,7 +201,6 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
 
   Future<void> _boot() async {
     setState(() {
-      _booting = true;
       if (_fault != _Fault.outside) _fault = _Fault.none;
     });
     try {
@@ -235,11 +243,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         // attendance lookup is best-effort; the screen must still open
       }
       if (!mounted) return;
-      setState(() => _lastUpdated = DateTime.now());
     } catch (_) {
       if (mounted) setState(() => _fault = _Fault.unknown);
-    } finally {
-      if (mounted) setState(() => _booting = false);
     }
   }
 
@@ -271,6 +276,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         _lat = pos.latitude;
         _lng = pos.longitude;
         _accuracy = pos.accuracy;
+        _mockLocation = pos.isMocked;
         if (_centerLat != null && _centerLng != null) {
           _distance = Geolocator.distanceBetween(
               pos.latitude, pos.longitude, _centerLat!, _centerLng!);
@@ -295,6 +301,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     CapturedPhoto shot;
     try {
       shot = await PhotoCapture.takeSelfie();
+      // Stamp the shutter moment right away: it is what the backend compares
+      // against `now` to prove the selfie is fresh.
+      _photoTakenAtUtc = DateTime.now().toUtc();
     } on PhotoCaptureException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -315,10 +324,27 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     setState(() => _photo = confirmed);
   }
 
+  /// Returns the fault that must block submission, or `null` when the fix and
+  /// the selfie are good enough for the backend.
+  _Fault? _precheckFault() {
+    if (_mockLocation) return _Fault.mockLocation;
+    final accuracy = _accuracy;
+    if (accuracy != null && accuracy > _maxAccuracyM) return _Fault.gpsPoor;
+    return null;
+  }
+
   Future<void> _clockIn() async {
     if (_projectId == null || _lat == null || _lng == null || _photo == null)
       return;
     if (_submitting) return;
+    // Mirror the server's anti-fraud rules locally so a request that would be
+    // rejected with 400 never leaves the device.
+    final precheck = _precheckFault();
+    if (precheck != null) {
+      setState(() => _fault = precheck);
+      toast('${_faultTitle(precheck)} — ${_faultHint(precheck)}');
+      return;
+    }
     setState(() {
       _submitting = true;
       if (_fault != _Fault.outside) _fault = _Fault.none;
@@ -330,6 +356,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         lng: _lng!,
         photoBase64: _photo!.base64,
         photoMimeType: _photo!.mimeType,
+        accuracyM: _accuracy,
+        isMockLocation: _mockLocation,
+        photoTakenAt: _photoTakenAtUtc?.toIso8601String(),
       );
       final att = r['attendance'];
       final raw = att is Map ? (att['check_in_time'] ?? att['check_in']) : null;
@@ -380,6 +409,16 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             en: 'Outside project area',
             ms: 'Di luar kawasan projek',
             zh: '不在项目范围内');
+      case _Fault.gpsPoor:
+        return wT(
+            en: 'GPS signal too weak',
+            ms: 'Isyarat GPS terlalu lemah',
+            zh: 'GPS 信号太弱');
+      case _Fault.mockLocation:
+        return wT(
+            en: 'Mock location detected',
+            ms: 'Lokasi palsu dikesan',
+            zh: '检测到模拟定位');
       case _Fault.unknown:
         return wT(en: 'Something went wrong', ms: 'Ada masalah', zh: '出错了');
       case _Fault.none:
@@ -419,6 +458,16 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             en: 'Move closer to the site until the fence turns green.',
             ms: 'Dekatkan diri ke tapak sehingga pagar hijau.',
             zh: '请靠近工地，直至围栏状态变绿。');
+      case _Fault.gpsPoor:
+        return wT(
+            en: 'Accuracy must be within 50 m. Move to an open area, then press Get My Location.',
+            ms: 'Ketepatan mesti dalam 50 m. Pergi ke kawasan terbuka, tekan Dapatkan Lokasi.',
+            zh: '精度必须在 50 米以内。请到开阔处后重新获取位置。');
+      case _Fault.mockLocation:
+        return wT(
+            en: 'Turn off fake GPS apps and mock location, then get your location again.',
+            ms: 'Matikan aplikasi GPS palsu dan lokasi olok-olok, dapatkan lokasi semula.',
+            zh: '请关闭虚拟定位应用与模拟位置后重新获取位置。');
       case _Fault.unknown:
         return wT(en: 'Please try again.', ms: 'Sila cuba lagi.', zh: '请重试。');
       case _Fault.none:
@@ -447,13 +496,6 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             worker: true,
           ),
           const SizedBox(height: 14),
-          WorkerLiveBadge(
-            failed: _fault == _Fault.unknown || _fault == _Fault.network,
-            loading: _booting || _submitting,
-            lastUpdated: _lastUpdated,
-            onRefresh: _boot,
-          ),
-          const SizedBox(height: 12),
           _clockCard(),
           const SizedBox(height: 12),
           if (_successAt != null)
@@ -556,7 +598,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             child: Text(
               wT(en: 'LOCAL TIME', ms: 'MASA TEMPATAN', zh: '本地时间'),
               style: GoogleFonts.inter(
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 0.6,
                   color: AppColors.onAccentSoft),
@@ -619,7 +661,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  fontSize: 16,
+                  fontSize: 15,
                   fontWeight: FontWeight.w900,
                   color: AppColors.textPrimary),
             ),
@@ -684,7 +726,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
                     ? wT(en: 'GPS FIX', ms: 'GPS OK', zh: '已定位')
                     : wT(en: 'NO FIX', ms: 'TIADA GPS', zh: '未定位'),
                 style: GoogleFonts.inter(
-                    fontSize: 10.5, fontWeight: FontWeight.w900, color: tint),
+                    fontSize: 11, fontWeight: FontWeight.w900, color: tint),
               ),
             ]),
           ),
@@ -762,7 +804,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         label,
         textAlign: TextAlign.center,
         style: GoogleFonts.inter(
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: FontWeight.w900,
             letterSpacing: 0.5,
             color: AppColors.textMuted),
@@ -912,7 +954,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
               Text(
                 wT(en: 'CAMERA ONLY', ms: 'KAMERA SAHAJA', zh: '仅相机'),
                 style: GoogleFonts.inter(
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w900,
                     color: AppColors.textMuted),
               ),
@@ -997,8 +1039,14 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     final hasFence = _lat != null && _distance != null;
     final hasPhoto = _photo != null;
     final already = _alreadyInAt != null;
-    final blocked =
-        already || !hasProject || !hasFence || !_inside || !hasPhoto;
+    final accurate = _accuracy != null && _accuracy! <= _maxAccuracyM;
+    final blocked = already ||
+        !hasProject ||
+        !hasFence ||
+        !_inside ||
+        _mockLocation ||
+        !accurate ||
+        !hasPhoto;
 
     final String reason;
     if (already) {
@@ -1021,6 +1069,16 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
           en: 'You are outside the project area.',
           ms: 'Anda di luar kawasan projek.',
           zh: '您不在项目范围内。');
+    } else if (_mockLocation) {
+      reason = wT(
+          en: 'Fake GPS is on. Clock-in is blocked.',
+          ms: 'GPS palsu dihidupkan. Daftar masuk disekat.',
+          zh: '正在使用模拟定位，无法打卡。');
+    } else if (!accurate) {
+      reason = wT(
+          en: 'GPS accuracy must be within 50 m.',
+          ms: 'Ketepatan GPS mesti dalam 50 m.',
+          zh: 'GPS 精度需在 50 米以内。');
     } else if (!hasPhoto) {
       reason = wT(
           en: 'Take and confirm your selfie.',
@@ -1123,7 +1181,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         width: 64,
         child: Text(k,
             style: GoogleFonts.inter(
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 0.6,
                 color: AppColors.textMuted)),
@@ -1164,7 +1222,7 @@ class _SelfieReviewPage extends StatelessWidget {
         title: Text(
           wT(en: 'CHECK SELFIE', ms: 'SEMAK SELFIE', zh: '确认自拍'),
           style: GoogleFonts.inter(
-              fontSize: 16,
+              fontSize: 17,
               fontWeight: FontWeight.w900,
               color: AppColors.textPrimary),
         ),

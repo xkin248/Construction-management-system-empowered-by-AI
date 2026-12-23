@@ -106,12 +106,12 @@ class WStatusChip extends StatelessWidget {
         border: Border.all(color: tint.withValues(alpha: 0.45)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(wStatusGlyph(s), size: compact ? 16 : 18, color: tint),
+        Icon(wStatusGlyph(s), size: compact ? 14 : 16, color: tint),
         const SizedBox(width: 6),
         Text(
           wStatusWord(s),
           style: GoogleFonts.inter(
-            fontSize: compact ? 13 : 14,
+            fontSize: compact ? 11.5 : 13,
             fontWeight: FontWeight.w800,
             color: tint,
           ),
