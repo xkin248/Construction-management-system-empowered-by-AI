@@ -7,6 +7,7 @@ import '../services/app_settings.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import 'file_tiles.dart';
+import 'project_file_preview.dart';
 
 /// The project detail's Files tab shows one category at a time, including
 /// empty categories. File rows have already been scoped to this project.
@@ -155,7 +156,13 @@ class _ProjectFilesFoldersState extends State<ProjectFilesFolders> {
                 padding: const EdgeInsets.all(16),
                 itemCount: files.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (_, index) => FileListTile(file: files[index]),
+                itemBuilder: (_, index) => FileListTile(
+                  file: files[index],
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => ProjectFilePreview(file: files[index]),
+                  ),
+                ),
               ),
       ),
     ]);

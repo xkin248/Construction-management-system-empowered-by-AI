@@ -115,7 +115,8 @@ class _FilesPageState extends State<FilesPage> {
     setState(() {
       _loading = true;
       _loadError = null;
-      if (_loadedProjectId != requestedProject || _loadedCategory != requestedCategory) {
+      if (_loadedProjectId != requestedProject ||
+          _loadedCategory != requestedCategory) {
         _files = [];
       }
     });
@@ -374,8 +375,7 @@ class _FilesPageState extends State<FilesPage> {
                             await ApiService().uploadFileBytes(
                                 pickedBytes!, pickedName ?? 'upload.bin',
                                 pid: pid,
-                                category: cat,
-                                onProgress: (sent, total) {
+                                category: cat, onProgress: (sent, total) {
                               if (total > 0 && ctx.mounted) {
                                 setD(() => uploadProgress = sent / total);
                               }
@@ -534,9 +534,15 @@ class _FilesPageState extends State<FilesPage> {
         return;
       }
       final opened = await openDownloadedFile(savePath);
-      toast(opened ? 'Opened: ${file.originalName}' : 'Saved to: $savePath');
-    } catch (e) {
-      toast('Could not download file: $e');
+      toast(opened
+          ? 'Opened: ${file.originalName}'
+          : AppSettings.t(
+              'No suitable app could open this file.',
+              '没有可打开此文件的应用。',
+              'Tiada aplikasi yang sesuai untuk membuka fail ini.'));
+    } catch (_) {
+      toast(AppSettings.t('Could not open file. Please try again.',
+          '无法打开文件，请重试。', 'Tidak dapat membuka fail. Sila cuba lagi.'));
     }
   }
 
@@ -582,7 +588,8 @@ class _FilesPageState extends State<FilesPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<int?>(
-                    value: _projects.any((p) => p['project_id'] == _selectedProjectId)
+                    value: _projects
+                            .any((p) => p['project_id'] == _selectedProjectId)
                         ? _selectedProjectId
                         : null,
                     isExpanded: true,
@@ -665,7 +672,8 @@ class _FilesPageState extends State<FilesPage> {
                 '每个项目都会自动拥有这四个文件夹。请在上方选择项目，查看该项目的文件。',
                 'Empat folder ini tersedia secara automatik untuk setiap projek. Pilih projek di atas untuk melihat failnya.',
               ),
-              style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary),
+              style: GoogleFonts.inter(
+                  fontSize: 12, color: AppColors.textSecondary),
             ),
           ),
         ),

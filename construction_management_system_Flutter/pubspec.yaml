@@ -1,7 +1,7 @@
 ﻿name: buildsmart
 description: AI Construction Management System
 publish_to: 'none'
-version: 1.28.7+146
+version: 1.28.8+147
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -25,6 +25,8 @@ dependencies:
   firebase_messaging: ^15.2.0
   flutter_local_notifications: ^17.2.4
   file_picker: ^8.1.2
+  open_filex: ^4.7.0
+  path_provider: ^2.1.5
   # Camera capture for attendance selfies and task completion evidence.
   # Uses the OS camera intent, so no paid service and no extra native setup.
   image_picker: ^1.1.2

@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Download [url] into a per-app temp folder and return the saved path.
 ///
@@ -10,10 +12,11 @@ import 'package:dio/dio.dart';
 ///
 /// The file name comes from the server-side `original_name`, which may contain
 /// characters that are illegal on Windows, hence the sanitiser.
-Future<String> downloadToTemp(String url, String fileName, {String? extensionHint}) async {
+Future<String> downloadToTemp(String url, String fileName,
+    {String? extensionHint}) async {
   final safeName = _sanitizeName(fileName, extensionHint);
-  final dir = Directory(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}buildsmart');
+  final temp = await getTemporaryDirectory();
+  final dir = Directory('${temp.path}${Platform.pathSeparator}buildsmart');
   if (!dir.existsSync()) dir.createSync(recursive: true);
   final savePath = '${dir.path}${Platform.pathSeparator}$safeName';
   await Dio().download(url, savePath);
@@ -25,6 +28,10 @@ Future<String> downloadToTemp(String url, String fileName, {String? extensionHin
 /// Returns true when a viewer was launched; false when the platform has no
 /// generic "open" command (the caller then just reports the saved path).
 Future<bool> openDownloadedFile(String path) async {
+  if (Platform.isAndroid || Platform.isIOS) {
+    final result = await OpenFilex.open(path);
+    return result.type == ResultType.done;
+  }
   if (Platform.isWindows) {
     await Process.run('start', [path], runInShell: true);
     return true;
@@ -37,8 +44,6 @@ Future<bool> openDownloadedFile(String path) async {
     await Process.run('xdg-open', [path]);
     return true;
   }
-  // Android / iOS: there is no portable "open with" call, so the caller falls
-  // back to telling the user where the file landed.
   return false;
 }
 
