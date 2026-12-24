@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional, Tuple
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from dotenv import load_dotenv
+from sqlalchemy import func, or_
 
 try:
     import google.generativeai as genai
@@ -32,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.models import (
-    Worker, Task, TaskWorker, AttendanceLog, Project,
+    Worker, Task, TaskWorker, TaskProgressLog, AttendanceLog, Project,
     PredictionHistory, AIDecisionLog,
 )
 from app.task_status import TERMINAL_TASK_STATUSES, is_terminal_task_status
@@ -695,6 +696,35 @@ def _detect_trade_groups(task_text: str) -> set:
     }
 
 
+def _assignment_trade_groups(task_text: str) -> set:
+    """Recognise whole trade words, including common plurals and known stems."""
+    text = (task_text or "").casefold()
+    stems = {"plumb", "weld", "reinforc", "waterproof", "paint", "roof", "tile", "plaster", "bricklay"}
+    result = set()
+    for group, keywords in TASK_KEYWORDS.items():
+        for keyword in keywords:
+            keyword = keyword.casefold()
+            if not keyword.isascii():
+                match = keyword in text
+            else:
+                suffix = r"\w*" if keyword in stems else r"s?"
+                match = bool(re.search(r"(?<!\w)" + re.escape(keyword) + suffix + r"(?!\w)", text))
+            if match:
+                result.add(group)
+                break
+    if re.search(r"(?<!\w)(?:electric(?:al|ian|ians)?|electricity)(?!\w)", text):
+        result.add("electrical")
+    if re.search(r"(?<!\w)(?:pipework|pipefitting|pipefitters?)(?!\w)", text):
+        result.add("plumbing")
+    if re.search(r"(?<!\w)(?:woodwork|woodworking)(?!\w)", text):
+        result.add("carpenter")
+    if re.search(r"(?<!\w)bricklay\w*(?!\w)", text):
+        result.add("masonry")
+    if re.search(r"(?<!\w)(?:scaffold|scaffolding|scaffolder|perancah)s?(?!\w)", text) or "脚手架" in text:
+        result.add("scaffolding")
+    return result
+
+
 def resolve_assignment_specialty(title: str, description: str, explicit: str | None,
                                   required_level: str | None) -> tuple:
     """Use explicit specialty first; infer only an unambiguous known craft.
@@ -704,28 +734,37 @@ def resolve_assignment_specialty(title: str, description: str, explicit: str | N
     This deterministic path never invokes an external model.
     """
     selected = normalise_specialty(explicit)
-    # An explicit "none" means no specialist is required; unlike an unset
-    # value it must not be inferred back into a specialist requirement.
-    if selected == "none":
-        return None, None
+    if selected is None:
+        return None, "Choose a specialty or explicitly select None."
     mapped = {"carpenter": "carpentry", "scaffolder": "scaffolding"}
     known = {"electrical", "plumbing", "welding", "carpentry", "masonry",
              "painting", "tiling", "scaffolding", "roofing", "equipment"}
-    groups = _detect_trade_groups(f"{title or ''} {description or ''}".lower())
+    task_text = f"{title or ''} {description or ''}"
+    groups = _assignment_trade_groups(task_text)
     found = {mapped.get(g, g) for g in groups} & known
-    if selected:
-        if found and selected not in found:
-            return None, "Task text conflicts with the selected specialty; check the requirement."
-        return selected, None
-    if required_level and level_rank(required_level) < 3:
-        return None, None
-    if len(found) > 1:
-        return None, "Task mentions multiple specialties; select the required specialty."
-    if len(found) == 1:
-        return next(iter(found)), None
-    if not required_level:
-        return None, None
-    return None, "Select a specialty or provide a clear task title and description."
+    if selected == "none":
+        unsupported_terms = (
+            "hvac", "air conditioning", "aircon", "drywall", "sheetrock",
+            "gypsum", "glazier", "glazing", "insulation", "insulator", "linoleum", "flooring",
+        )
+        text = task_text.casefold()
+        if any(re.search(r"(?<!\w)" + re.escape(term) + r"s?(?!\w)", text)
+               for term in unsupported_terms):
+            return None, "Task mentions a trade not in the Specialty list; select a specialty or assign manually."
+        if len(found) > 1:
+            return None, "Task mentions multiple specialties; select the required specialty."
+        return (next(iter(found)) if found else None), None
+    if found and selected not in found:
+        return None, "Task text conflicts with the selected specialty; check the requirement."
+    return selected, None
+
+
+def effective_assignment_level(required_level, explicit_specialty, inferred_specialty):
+    """Trade keywords with None require at least semi-skilled support."""
+    if (normalise_specialty(explicit_specialty) == "none" and inferred_specialty
+            and level_rank(required_level) < level_rank("semi skilled worker")):
+        return "semi skilled worker"
+    return trade_levels.trade_level(required_level)
 
 
 def assignment_worker_matches(worker, required_level, specialty):
@@ -740,20 +779,47 @@ def assignment_worker_matches(worker, required_level, specialty):
     if specialty in skills:
         return True
     # General/semi-skilled profiles do not record specialties. Allow them as
-    # support only when the manager explicitly selected such a skill level;
+    # support only when the required or inferred level allows it;
     # their profile must not be represented as a certified trade match.
     return bool(required_rank and required_rank <= 2 and rank <= 2 and
                 (not skills or skills == ["none"]))
 
 
-def assignment_worker_sort_key(worker, required_level, specialty):
+def assignment_worker_sort_key(worker, required_level, specialty, active_tasks=0):
     rank = level_rank(worker.trade)
     required_rank = level_rank(required_level)
     exact_level = 0 if required_rank and rank == required_rank else 1
     specialty_match = 0 if specialty and specialty in normalise_specialties(worker.specialties) else 1
     if not required_rank:
-        return (specialty_match if specialty else 0, rank, worker.worker_id)
-    return (exact_level, specialty_match, rank, worker.worker_id)
+        return (specialty_match if specialty else 0, rank, active_tasks, worker.worker_id)
+    return (exact_level, specialty_match, rank, active_tasks, worker.worker_id)
+
+
+def worker_active_workloads(db, workers, manager_id, project_id, exclude_task_id=None):
+    """Count distinct unfinished tasks visible to this manager, never attendance."""
+    ids = [worker.worker_id for worker in workers]
+    result = {wid: {"active_task_count": 0, "other_project_task_count": 0} for wid in ids}
+    if not ids or not manager_id:
+        return result
+    query = (db.query(Task.task_id, Task.project_id, Task.assigned_worker_id, TaskWorker.worker_id)
+             .join(Project, Project.project_id == Task.project_id)
+             .outerjoin(TaskWorker, TaskWorker.task_id == Task.task_id)
+             .filter(Project.manager_id == manager_id,
+                     or_(Task.assigned_worker_id.in_(ids), TaskWorker.worker_id.in_(ids)),
+                     or_(Task.status.is_(None), ~func.lower(func.trim(Task.status)).in_(TERMINAL_TASK_STATUSES))))
+    if exclude_task_id is not None:
+        query = query.filter(Task.task_id != exclude_task_id)
+    tasks_by_worker = {wid: set() for wid in ids}
+    other_by_worker = {wid: set() for wid in ids}
+    for task_id, task_project_id, primary, member in query.all():
+        for wid in {primary, member} & result.keys():
+            tasks_by_worker[wid].add(task_id)
+            if task_project_id != project_id:
+                other_by_worker[wid].add(task_id)
+    for wid in ids:
+        result[wid] = {"active_task_count": len(tasks_by_worker[wid]),
+                       "other_project_task_count": len(other_by_worker[wid])}
+    return result
 
 
 # Toggle for the family rules below (kept as a module flag so the evaluation
@@ -1935,6 +2001,8 @@ def _auto_assign_tasks_impl(
         else:
             workers = worker_query.all()
     assignments = []
+    preview_loads = defaultdict(int)
+    preview_project_loads = defaultdict(int)
     for t in tasks:
         task_started = time.perf_counter()
         required_count = t.required_workers if t.required_workers is not None else max(1, top_k)
@@ -1964,19 +2032,38 @@ def _auto_assign_tasks_impl(
         if strict_crew:
             # Keep the full eligible pool, including crews larger than five,
             # and never rely on an LLM to validate skill or project scope.
-            requested_level = trade_levels.trade_level(t.trade)
-            if t.trade and not requested_level:
+            requested_level = effective_assignment_level(t.trade, t.required_specialty, inferred_specialty)
+            if t.trade and not trade_levels.trade_level(t.trade):
                 specialty_error = specialty_error or "Choose a valid required skill level."
-            ranked = sorted(candidates, key=lambda w: assignment_worker_sort_key(w, requested_level, inferred_specialty))
+            workloads = worker_active_workloads(db, candidates, project.manager_id if project else None,
+                                                t.project_id, t.task_id)
+            for wid, info in workloads.items():
+                if dry_run:
+                    info["active_task_count"] += preview_loads[wid]
+                    info["other_project_task_count"] += preview_loads[wid] - preview_project_loads[(wid, t.project_id)]
+            eligible = [w for w in candidates if assignment_worker_matches(w, requested_level, inferred_specialty)]
+            skill_count = sum(1 for w in candidates if level_rank(w.trade) > 0 and
+                              level_rank(w.trade) >= level_rank(requested_level))
+            ranked = sorted(eligible, key=lambda w: assignment_worker_sort_key(
+                w, requested_level, inferred_specialty, workloads[w.worker_id]["active_task_count"]))
+            diagnostics = {"required_count": required_count, "skill_eligible_count": skill_count,
+                           "eligible_count": len(eligible), "detected_specialty": inferred_specialty,
+                           "specialty_source": ("task_text" if t.required_specialty == "none" else "selected") if inferred_specialty else None}
             rec = {
                 "suggested_workers": [{"worker_id": w.worker_id, "name": w.name,
-                                       "trade": w.trade, "score": 100 if _worker_trade_group(w.trade) == requested_level else 80}
+                                       "trade": w.trade, "score": 100 if _worker_trade_group(w.trade) == requested_level else 80,
+                                       "matched_specialty": inferred_specialty if inferred_specialty in normalise_specialties(w.specialties) else None,
+                                       "reason": (f"Specialty match: {inferred_specialty}" if inferred_specialty and inferred_specialty in normalise_specialties(w.specialties)
+                                                  else "Support worker; specialty not recorded" if inferred_specialty
+                                                  else "Skill level matches the task"),
+                                       **workloads[w.worker_id]}
                                       for w in ranked],
                 "matched_trades": [requested_level] if requested_level else [],
                 "decision_source": "rule", "confidence": None,
                 "llm_used": False, "low_confidence": bool(t.trade and not requested_level),
             }
         else:
+            diagnostics = {}
             rec = recommend_workers_for_task(
                 db, task_info, project_id, top_k=max(1, required_count),
                 same_project_only=same_project_only, log_decision=False,
@@ -2035,7 +2122,7 @@ def _auto_assign_tasks_impl(
                 "task_id": t.task_id, "task_name": t.task_name,
                 "assigned_worker_id": None, "assigned_worker_ids": [],
                 "suggested_workers": [], "ai_used": bool(rec.get("llm_used")),
-                "skipped": True, "skip_reason": skip_reason, **decision_meta,
+                "skipped": True, "skip_reason": skip_reason, **decision_meta, **diagnostics,
             })
             _log(skip_reason=skip_reason)
             continue
@@ -2059,13 +2146,29 @@ def _auto_assign_tasks_impl(
             _log(skip_reason=skip_reason, source="skip")
             continue
 
+        if strict_crew and len(suggested) < required_count:
+            missing = required_count - len(suggested)
+            if skill_count < required_count:
+                detail = "not enough workers meet the required skill level"
+            elif inferred_specialty:
+                detail = f"not enough workers match the {inferred_specialty} specialty or support requirement"
+            else:
+                detail = "not enough eligible workers"
+            skip_reason = f"Need {required_count}; found {len(suggested)}; short by {missing}: {detail}."
+            assignments.append({"task_id": t.task_id, "task_name": t.task_name,
+                "assigned_worker_id": None, "assigned_worker_ids": [],
+                "suggested_workers": suggested, "ai_used": False, "skipped": True,
+                "skip_reason": skip_reason, **decision_meta, **diagnostics})
+            _log(skip_reason=skip_reason)
+            continue
+
         # Missing-trade guard: the task demands a trade but no worker in the
         # current pool belongs to it -> skip rather than assign a wrong-trade
         # worker (would repeat the old "electric task assigned to carpenter" bug).
         if matched_trades:
             pool_trade_hit = any(
                 (_worker_trade_group(w.trade) in matched_trades) or
-                (strict_crew and level_rank(w.trade) >= level_rank(t.trade) > 0)
+                (strict_crew and level_rank(w.trade) >= level_rank(requested_level) > 0)
                 for w in candidates
             )
             if not pool_trade_hit:
@@ -2088,7 +2191,7 @@ def _auto_assign_tasks_impl(
 
         required_specialty = inferred_specialty if strict_crew else normalise_specialty(t.required_specialty)
         if required_specialty and not any(
-            (assignment_worker_matches(worker, t.trade, required_specialty) if strict_crew else
+            (assignment_worker_matches(worker, requested_level, required_specialty) if strict_crew else
              required_specialty in normalise_specialties(worker.specialties))
             for worker in candidates
         ):
@@ -2116,7 +2219,7 @@ def _auto_assign_tasks_impl(
             if wid is None or int(wid) not in candidate_ids or int(wid) in chosen_ids:
                 continue
             worker = next((candidate for candidate in candidates if candidate.worker_id == int(wid)), None)
-            if strict_crew and not assignment_worker_matches(worker, t.trade, required_specialty):
+            if strict_crew and not assignment_worker_matches(worker, requested_level, required_specialty):
                 continue
             if not strict_crew and required_specialty and (
                 worker is None or required_specialty not in normalise_specialties(worker.specialties)
@@ -2145,7 +2248,7 @@ def _auto_assign_tasks_impl(
                               .order_by(Worker.worker_id).with_for_update().populate_existing().all())
             if len(locked_workers) != required_count or any(
                 (not manager_owns_worker(db, project.manager_id, w.worker_id) if project and project.manager_id else not worker_in_project(db, w, t.project_id)) or
-                not assignment_worker_matches(w, t.trade, required_specialty)
+                not assignment_worker_matches(w, requested_level, required_specialty)
                 for w in locked_workers
             ):
                 skip_reason = "Worker availability or qualifications changed; run auto-assign again"
@@ -2158,6 +2261,8 @@ def _auto_assign_tasks_impl(
                 _log(skip_reason=skip_reason)
                 continue
 
+        undo_links = None
+        undo_log_id = None
         if not dry_run and chosen_ids:
             if strict_crew:
                 for worker in locked_workers:
@@ -2173,6 +2278,16 @@ def _auto_assign_tasks_impl(
             db.expire(t, ["task_workers"])
             t.task_workers = [TaskWorker(worker_id=wid) for wid in chosen_ids]
             t.assigned_worker_id = chosen_ids[0]
+            db.flush()
+            if strict_crew and not (t.completion_assignee_worker_id is not None or
+                                    t.completion_photo_path or t.completion_note):
+                undo_links = sorted(link.link_id for link in t.task_workers)
+                undo_log_id = (db.query(func.max(TaskProgressLog.log_id))
+                               .filter(TaskProgressLog.task_id == t.task_id).scalar() or 0)
+        elif dry_run:
+            for wid in chosen_ids:
+                preview_loads[wid] += 1
+                preview_project_loads[(wid, t.project_id)] += 1
 
         assignments.append({
             "task_id": t.task_id,
@@ -2183,7 +2298,12 @@ def _auto_assign_tasks_impl(
             "ai_used": False if strict_crew else (bool(rec.get("llm_used")) or bool(_load_trade_matcher())),
             "skipped": False,
             "skip_reason": None,
-            **decision_meta,
+            "undo_assignment_links": undo_links,
+            "undo_worker_ids": chosen_ids if undo_links is not None else None,
+            "undo_progress_log_id": undo_log_id,
+            "undo_status": (t.status or "pending").lower() if undo_links is not None else None,
+            "undo_progress": t.progress if undo_links is not None else None,
+            **decision_meta, **diagnostics,
         })
         _log(chosen_ids=chosen_ids)
 

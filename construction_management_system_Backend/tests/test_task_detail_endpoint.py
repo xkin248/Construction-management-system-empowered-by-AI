@@ -93,9 +93,13 @@ def test_manager_edits_details_and_specialty_without_changing_history(client, db
     cleared = client.put(f'/api/tasks/{task.task_id}', headers=headers, json={
         'trade': None, 'required_specialty': None,
     })
+    assert cleared.status_code == 422
+    cleared = client.put(f'/api/tasks/{task.task_id}', headers=headers, json={
+        'trade': None, 'required_specialty': 'none',
+    })
     assert cleared.status_code == 200, cleared.text
     db.refresh(task)
-    assert task.trade is None and task.required_specialty is None
+    assert task.trade is None and task.required_specialty == 'none'
 
 
 def test_task_specialty_is_saved_on_creation_and_invalid_values_rejected(client, db):

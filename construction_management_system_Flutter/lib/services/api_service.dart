@@ -630,6 +630,40 @@ class ApiService {
                   : null))
           .data as List;
 
+  Future<Map> aiTaskMatchPreview(String requiredTrade, int projectId,
+          {required int requiredWorkers,
+          required String requiredSpecialty,
+          required String taskName,
+          required String description,
+          int? taskId}) async =>
+      Map.from((await dio.post('/ai/tasks/match-preview', queryParameters: {
+        'required_trade': requiredTrade,
+        'project_id': projectId,
+        'required_workers': requiredWorkers,
+        'required_specialty': requiredSpecialty,
+      }, data: {
+        'task_name': taskName,
+        'description': description,
+        if (taskId != null) 'task_id': taskId,
+      }))
+          .data);
+
+  Future<void> undoAutoAssignment(
+      int taskId,
+      List<int> assignmentLinks,
+      List<int> workerIds,
+      int progressLogId,
+      String status,
+      int? progress) async {
+    await dio.post('/tasks/$taskId/auto-assignment/undo', data: {
+      'assignment_links': assignmentLinks,
+      'worker_ids': workerIds,
+      'progress_log_id': progressLogId,
+      'status': status,
+      'progress': progress,
+    });
+  }
+
   Future<Map> progressPrediction(int projectId) async => Map.from(
       (await dio.get('/ai/projects/$projectId/progress-prediction')).data);
 

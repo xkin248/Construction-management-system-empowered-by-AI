@@ -11,6 +11,7 @@ import '../services/app_settings.dart';
 import '../services/project_cache.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_helper.dart';
+import 'auto_assignment_info.dart';
 
 /// Manager task form (create + edit).
 ///
@@ -46,6 +47,8 @@ class _TaskFormState extends State<TaskForm> {
   List<Map<String, dynamic>> _workers = [];
   final Map<int, String> _todayStatus = {};
   final Set<int> _selectedWorkerIds = {};
+  final Map<int, Map> _autoRecommendations = {};
+  Map? _autoMatchContext;
 
   int _requiredWorkers = 1;
   bool _assignmentTouched = false;
@@ -269,28 +272,47 @@ class _TaskFormState extends State<TaskForm> {
           'Masukkan tajuk tugas dahulu.'));
       return;
     }
+    if (specialty == null) {
+      _sayAuto(AppSettings.t('Choose a specialty or select None first.',
+          '请先选择专业，或选择 None。', 'Pilih kepakaran atau Tiada dahulu.'));
+      return;
+    }
     setState(() {
       _aiBusy = true;
       _autoAssignNotice = null;
     });
-    List raw = [];
+    Map preview = {};
     try {
-      raw = await ApiService().aiTaskMatch(level ?? 'any', pid,
+      preview = await ApiService().aiTaskMatchPreview(level ?? 'any', pid,
+          requiredWorkers: needed,
           requiredSpecialty: specialty,
           taskName: title,
           description: desc,
-          autoSelect: true);
+          taskId: widget.task?['task_id'] as int?);
     } on DioException catch (e) {
       if (mounted) setState(() => _aiBusy = false);
       final status = e.response?.statusCode;
+      final data = e.response?.data;
+      final detail =
+          data is Map ? (data['detail'] ?? '').toString().toLowerCase() : '';
       _sayAuto(status == 404
           ? AppSettings.t('No workers found in the Attendance roster.',
               'Attendance 名单里没有工人。', 'Tiada pekerja dalam senarai kehadiran.')
           : status == 422
-              ? AppSettings.t(
-                  'Check the task title, description and specialty; they may be unclear or conflict.',
-                  '请检查任务名称、描述和专业，内容可能不明确或互相冲突。',
-                  'Semak tajuk, penerangan dan kepakaran tugas.')
+              ? detail.contains('multiple specialties')
+                  ? AppSettings.t(
+                      'The task mentions multiple trades. Select the required specialty or split the work into separate tasks.',
+                      '任务包含多个工种。请选择所需专业，或把工作分成不同任务。',
+                      'Tugas melibatkan beberapa bidang. Pilih kepakaran atau asingkan tugas.')
+                  : detail.contains('not in the specialty list')
+                      ? AppSettings.t(
+                          'A trade in the task is not in the Specialty list. Select a specialty or assign manually.',
+                          '任务中的工种不在专业列表里。请选择专业或手动分配。',
+                          'Bidang tugas tiada dalam senarai. Pilih kepakaran atau tugaskan secara manual.')
+                      : AppSettings.t(
+                          'Check the task title, description and specialty; they may be unclear or conflict.',
+                          '请检查任务名称、描述和专业，内容可能不明确或互相冲突。',
+                          'Semak tajuk, penerangan dan kepakaran tugas.')
               : AppSettings.t(
                   'AI suggestions are unavailable right now — pick workers manually.',
                   '暂时无法获取 AI 推荐，请手动选择工人。',
@@ -319,6 +341,7 @@ class _TaskFormState extends State<TaskForm> {
           'Butiran berubah. Sila cuba lagi.'));
       return;
     }
+    final raw = (preview['workers'] as List?) ?? const [];
     final chosen = raw
         .whereType<Map>()
         .map((row) => row['worker_id'])
@@ -327,17 +350,20 @@ class _TaskFormState extends State<TaskForm> {
         .take(needed)
         .toSet();
     if (chosen.length < needed) {
-      _sayAuto(AppSettings.t(
-        'Not enough matching workers in the Attendance roster.',
-        'Attendance 名单里符合条件的工人人数不足。',
-        'Pekerja yang sepadan tidak mencukupi.',
-      ));
+      _sayAuto(autoAssignmentShortage(preview));
       return;
     }
     setState(() {
       _selectedWorkerIds
         ..clear()
         ..addAll(chosen);
+      _autoRecommendations
+        ..clear()
+        ..addEntries(raw
+            .whereType<Map>()
+            .where((row) => chosen.contains(row['worker_id']))
+            .map((row) => MapEntry(row['worker_id'] as int, row)));
+      _autoMatchContext = preview;
       _autoAssignInputs = _currentAutoAssignInputs();
       _assignmentTouched = true;
     });
@@ -566,6 +592,7 @@ class _TaskFormState extends State<TaskForm> {
                                     _workers = [];
                                     _todayStatus.clear();
                                     _selectedWorkerIds.clear();
+                                    _autoRecommendations.clear();
                                     _autoAssignInputs = null;
                                     _assignmentTouched = true;
                                   });
@@ -589,13 +616,12 @@ class _TaskFormState extends State<TaskForm> {
                   DropdownButtonFormField<String>(
                     initialValue: _requiredSpecialty,
                     isExpanded: true,
-                    decoration: _inputDeco('Required specialty (optional)'),
+                    decoration: _inputDeco('Required specialty *'),
+                    hint: Text(AppSettings.t(
+                        'Select specialty', '选择专业', 'Pilih kepakaran')),
                     items: [
                       const DropdownMenuItem<String>(
-                          value: null, child: Text('Any specialty')),
-                      const DropdownMenuItem<String>(
-                          value: 'none',
-                          child: Text('None — no specialty required')),
+                          value: 'none', child: Text('None')),
                       ...Specialties.trades
                           .map((specialty) => DropdownMenuItem<String>(
                                 value: specialty,
@@ -604,15 +630,19 @@ class _TaskFormState extends State<TaskForm> {
                     ],
                     onChanged: (value) =>
                         setState(() => _requiredSpecialty = value),
+                    validator: (value) => value == null
+                        ? AppSettings.t('Choose a specialty or select None.',
+                            '请选择专业或 None。', 'Pilih kepakaran atau Tiada.')
+                        : null,
                   ),
                   if (_requiredSpecialty == 'none')
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         AppSettings.t(
-                          'None means no specialist is required, even if the task mentions a trade. Check qualifications before assigning hazardous work.',
-                          '选择 None 表示不要求专业，即使任务提到工种也是如此。分配危险工作前请检查工人资质。',
-                          'Tiada bermaksud kepakaran tidak diperlukan. Semak kelayakan sebelum tugasan berbahaya.',
+                          'AI still checks the title and description for trades. Semi-skilled workers are support; check qualifications for hazardous work.',
+                          'AI 仍会根据任务名称和描述识别工种。半熟练工人作为辅助，危险工作前请检查资质。',
+                          'AI masih menyemak jenis kerja. Pekerja separa mahir ialah sokongan; semak kelayakan.',
                         ),
                         style: GoogleFonts.inter(
                             fontSize: 12, color: AppColors.textMuted),
@@ -853,6 +883,7 @@ class _TaskFormState extends State<TaskForm> {
             TextButton(
               onPressed: () => setState(() {
                 _selectedWorkerIds.clear();
+                _autoRecommendations.clear();
                 _autoAssignInputs = null;
                 _assignmentTouched = true;
               }),
@@ -862,13 +893,54 @@ class _TaskFormState extends State<TaskForm> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
-                AppSettings.t('Clear all', '全部清除', 'Kosongkan'),
+                _autoRecommendations.isNotEmpty
+                    ? AppSettings.t(
+                        'Undo recommendation', '撤销推荐', 'Buat asal cadangan')
+                    : AppSettings.t('Clear all', '全部清除', 'Kosongkan'),
                 style:
                     GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
               ),
             ),
         ]),
         const SizedBox(height: 6),
+        if (_autoRecommendations.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: AppColors.bgCard,
+                borderRadius: AppRadius.rMd,
+                border: Border.all(color: AppColors.border)),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  AppSettings.t(
+                      'Recommended workers', '推荐工人', 'Pekerja dicadangkan'),
+                  style: GoogleFonts.inter(
+                      fontWeight: FontWeight.w700, fontSize: 12)),
+              if (_autoMatchContext != null &&
+                  autoAssignmentSpecialty(_autoMatchContext!) != null)
+                Text(autoAssignmentSpecialty(_autoMatchContext!)!,
+                    style: GoogleFonts.inter(
+                        fontSize: 11, color: AppColors.textSecondary)),
+              ..._autoRecommendations.values.map((worker) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              '${worker['worker_name'] ?? worker['name'] ?? '-'} · ${worker['trade'] ?? '-'}',
+                              style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w600, fontSize: 12)),
+                          Text(autoAssignmentReason(worker),
+                              style: GoogleFonts.inter(fontSize: 11)),
+                          Text(autoAssignmentWorkload(worker),
+                              style: GoogleFonts.inter(
+                                  fontSize: 11, color: AppColors.textMuted)),
+                        ]),
+                  )),
+            ]),
+          ),
         if (_loadingWorkers)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 18),
@@ -942,6 +1014,7 @@ class _TaskFormState extends State<TaskForm> {
       onTap: () => setState(() {
         _assignmentTouched = true;
         _autoAssignInputs = null;
+        _autoRecommendations.clear();
         if (selected) {
           _selectedWorkerIds.remove(id);
         } else {
@@ -986,6 +1059,15 @@ class _TaskFormState extends State<TaskForm> {
                   ),
                 ),
               ]),
+              if (_autoRecommendations[id] case final recommendation?) ...[
+                const SizedBox(height: 3),
+                Text(autoAssignmentReason(recommendation),
+                    style: GoogleFonts.inter(
+                        fontSize: 11, color: AppColors.textSecondary)),
+                Text(autoAssignmentWorkload(recommendation),
+                    style: GoogleFonts.inter(
+                        fontSize: 11, color: AppColors.textMuted)),
+              ],
             ]),
           ),
           const SizedBox(width: 8),

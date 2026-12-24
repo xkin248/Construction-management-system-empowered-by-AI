@@ -291,10 +291,14 @@ class TaskProgressLogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 class AIMatchResult(BaseModel):
     worker_id: int; worker_name: str; trade: str; match_score: float; reason: str
+    active_task_count: int = 0
+    other_project_task_count: int = 0
+    matched_specialty: Optional[str] = None
 
 class AIMatchContext(BaseModel):
     task_name: str = Field("", max_length=200)
     description: str = Field("", max_length=10000)
+    task_id: Optional[int] = None
 
 # 6. (Issue and Daily Report were retired: the manager no longer files a
 #    daily report and defects are tracked as Toolbox issues / task notes only.)
@@ -439,6 +443,16 @@ class AIAutoAssignItem(BaseModel):
     ai_used: bool = False
     skipped: bool = False
     skip_reason: Optional[str] = None
+    required_count: Optional[int] = None
+    skill_eligible_count: Optional[int] = None
+    eligible_count: Optional[int] = None
+    detected_specialty: Optional[str] = None
+    specialty_source: Optional[str] = None
+    undo_assignment_links: Optional[List[int]] = None
+    undo_worker_ids: Optional[List[int]] = None
+    undo_progress_log_id: Optional[int] = None
+    undo_status: Optional[str] = None
+    undo_progress: Optional[int] = None
     # Why this verdict was produced: "rule" / "semantic" / "llm" / "skip".
     # Exposed so the app can show *how* the worker was chosen instead of a bare
     # name, and so a degraded (rule-only) run is visible rather than hidden.
@@ -452,6 +466,14 @@ class AIAutoAssignResponse(BaseModel):
     project_id: int
     dry_run: bool
     assignments: List[AIAutoAssignItem]
+
+
+class UndoAutoAssignmentRequest(BaseModel):
+    assignment_links: List[int] = Field(..., min_length=1, max_length=20)
+    worker_ids: List[int] = Field(..., min_length=1, max_length=20)
+    progress_log_id: int = Field(..., ge=0)
+    status: str = Field(..., min_length=1, max_length=50)
+    progress: Optional[int] = None
 
 # 15. Notifications
 class NotificationBase(BaseModel):

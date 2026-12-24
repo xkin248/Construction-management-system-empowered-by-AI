@@ -158,7 +158,8 @@ def test_create_task_endpoint_normalises_legal_and_legacy_trade(client, db):
     project = make_project(db)
     resp = client.post(
         "/api/tasks",
-        json={"task_name": "Clean task", "project_id": project.project_id, "trade": "Electrician"},
+        json={"task_name": "Clean task", "project_id": project.project_id, "trade": "Electrician",
+              "required_specialty": "electrical"},
         headers=manager_headers(),
     )
     assert resp.status_code == 200, resp.text

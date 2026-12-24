@@ -10,10 +10,11 @@ from app.database import get_db
 from app.models import Project, ProjectWorker, Task, TaskProgressLog, TaskWorker, Worker
 from app.worker_pool import get_project_workers, worker_in_project, manager_owns_worker, get_manager_workers, join_project
 from app.ai_service import (mark_decision_overridden, record_ai_decision,
-    resolve_assignment_specialty, assignment_worker_matches, assignment_worker_sort_key)
+    resolve_assignment_specialty, effective_assignment_level, assignment_worker_matches,
+    assignment_worker_sort_key, worker_active_workloads)
 from app.schemas import (
     AIMatchResult, AIMatchContext, TaskOut, TaskProgressLogOut,
-    WorkerTaskItem, WorkerTaskBoardResponse, CurrentUser,
+    WorkerTaskItem, WorkerTaskBoardResponse, CurrentUser, UndoAutoAssignmentRequest,
 )
 from app.routers.auth import (
     project_for_user,
@@ -74,9 +75,12 @@ def _trade_from_payload(payload: Dict[str, Any]) -> Optional[str]:
 
 
 def _specialty_from_payload(payload: Dict[str, Any]) -> Optional[str]:
-    """Validate the optional specialty on both create and manager edit."""
+    """Require an explicit specialty or the explicit no-specialty choice."""
     try:
-        return normalise_specialty(payload.get("required_specialty"))
+        specialty = normalise_specialty(payload.get("required_specialty"))
+        if specialty is None:
+            raise HTTPException(422, "Choose a specialty or select None")
+        return specialty
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -339,12 +343,13 @@ def _validate_auto_selection(db: Session, task: Task, worker_ids: List[int]) -> 
     )
     if reason:
         raise HTTPException(422, reason)
+    effective_level = effective_assignment_level(task.trade, task.required_specialty, specialty)
     workers = (db.query(Worker).filter(Worker.worker_id.in_(worker_ids))
                .order_by(Worker.worker_id).with_for_update().populate_existing().all())
     project = db.get(Project, task.project_id)
     if len(workers) != count or any(
         not project or not project.manager_id or not manager_owns_worker(db, project.manager_id, w.worker_id) or
-        not assignment_worker_matches(w, task.trade, specialty)
+        not assignment_worker_matches(w, effective_level, specialty)
         for w in workers
     ):
         raise HTTPException(409, "Worker availability or qualifications changed; run auto-assign again")
@@ -935,6 +940,43 @@ def assign_completion_photo_worker(
     return _serialize_task(task)
 
 
+@router.post("/tasks/{task_id}/auto-assignment/undo")
+def undo_auto_assignment(
+    task_id: int,
+    payload: UndoAutoAssignmentRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_site_manager),
+):
+    """Undo only the exact unchanged crew returned by an auto-assign call."""
+    task = db.query(Task).filter(Task.task_id == task_id).with_for_update().first()
+    if not task:
+        raise HTTPException(404, "Task does not exist")
+    project_for_user(db, user, task.project_id, manager_only=True)
+    current_links = sorted(link.link_id for link in task.task_workers)
+    current_workers = sorted(link.worker_id for link in task.task_workers)
+    latest_log = db.query(func.max(TaskProgressLog.log_id)).filter(
+        TaskProgressLog.task_id == task_id).scalar() or 0
+    if (len(set(payload.assignment_links)) != len(payload.assignment_links) or
+            len(set(payload.worker_ids)) != len(payload.worker_ids) or
+            sorted(payload.assignment_links) != current_links or not current_links or
+            sorted(payload.worker_ids) != current_workers or
+            task.assigned_worker_id != payload.worker_ids[0] or
+            latest_log != payload.progress_log_id or
+            (task.status or "pending").lower() != payload.status.lower() or
+            (task.status or "pending").lower() not in {"pending", "in_progress", "rejected"} or
+            task.progress != payload.progress or task.completion_assignee_worker_id is not None or
+            task.completion_photo_path or task.completion_note):
+        raise HTTPException(409, "Assignment or task progress changed; refresh before adjusting workers")
+    for link in list(task.task_workers):
+        db.delete(link)
+    task.assigned_worker_id = None
+    db.add(TaskProgressLog(task_id=task_id, from_status=task.status, to_status=task.status,
+        action="assignment_undo", changed_by_id=user.id, changed_by_name=user.name,
+        note="Manager undid the auto-assigned crew"))
+    db.commit()
+    return {"status": "ok", "task_id": task_id}
+
+
 @router.put("/tasks/{task_id}")
 def update_task(
     task_id: int,
@@ -1321,15 +1363,21 @@ def ai_match(
     """
     project_for_user(db, user, project_id, manager_only=True)
     workers = get_manager_workers(db, user.id) if auto_select else get_project_workers(db, project_id)
-    if not workers:
+    if not workers and not auto_select:
         raise HTTPException(404, "No workers found")
 
     any_level = str(required_trade or '').strip().lower() in ('', 'any')
     requested_level = trade_level(required_trade) if auto_select else trade_level(required_trade) or DEFAULT_LEVEL
     requested_rank = TRADE_LEVEL_RANK.get(requested_level, 1)
-    specialty = normalise_specialty(required_specialty)
+    try:
+        specialty = normalise_specialty(required_specialty)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
     if auto_select:
-        from app.ai_service import resolve_assignment_specialty
+        if context and context.task_id is not None:
+            original_task = db.get(Task, context.task_id)
+            if not original_task or original_task.project_id != project_id:
+                raise HTTPException(404, "Task not found in this project")
         task_name = context.task_name if context else ""
         description = context.description if context else ""
         if not task_name.strip():
@@ -1339,6 +1387,10 @@ def ai_match(
         specialty, reason = resolve_assignment_specialty(task_name, description, specialty, requested_level)
         if reason:
             raise HTTPException(422, reason)
+        requested_level = effective_assignment_level(requested_level, required_specialty, specialty)
+        requested_rank = TRADE_LEVEL_RANK.get(requested_level, 1)
+    workloads = worker_active_workloads(db, workers, user.id, project_id,
+        context.task_id if auto_select and context else None) if auto_select else {}
     results = []
     for worker in workers:
         worker_level = trade_level(worker.trade)
@@ -1373,14 +1425,45 @@ def ai_match(
                 trade=worker.trade or "-",
                 match_score=round(score, 2),
                 reason=reason,
+                matched_specialty=specialty if specialty and has_specialty else None,
+                **workloads.get(worker.worker_id, {}),
             )
         )
     if auto_select:
         by_id = {worker.worker_id: worker for worker in workers}
-        results.sort(key=lambda row: assignment_worker_sort_key(by_id[row.worker_id], requested_level, specialty))
+        results.sort(key=lambda row: assignment_worker_sort_key(
+            by_id[row.worker_id], requested_level, specialty, row.active_task_count))
     else:
         results.sort(key=lambda row: row.match_score, reverse=True)
     return results
+
+
+@router.post("/ai/tasks/match-preview")
+def ai_match_preview(
+    required_trade: str,
+    project_id: int,
+    required_workers: int = Query(..., ge=1, le=20),
+    required_specialty: Optional[str] = None,
+    context: AIMatchContext = Body(...),
+    user: CurrentUser = Depends(require_site_manager),
+    db: Session = Depends(get_db),
+):
+    """Manager-scoped preview with shortage diagnostics; never assigns."""
+    rows = ai_match(required_trade, project_id, required_specialty, True, context, user, db)
+    specialty, error = resolve_assignment_specialty(
+        context.task_name, context.description, required_specialty, trade_level(required_trade))
+    if error:
+        raise HTTPException(422, error)
+    level = effective_assignment_level(trade_level(required_trade), required_specialty, specialty)
+    rank = level_rank(level)
+    workers = get_manager_workers(db, user.id)
+    skill_count = sum(1 for worker in workers if level_rank(worker.trade) > 0 and
+                      level_rank(worker.trade) >= rank)
+    return {"workers": [row.model_dump() for row in rows],
+            "required_count": required_workers, "eligible_count": len(rows),
+            "skill_eligible_count": skill_count, "detected_specialty": specialty,
+            "specialty_source": ("task_text" if normalise_specialty(required_specialty) == "none" else "selected") if specialty else None,
+            "shortage": max(0, required_workers - len(rows))}
 
 
 

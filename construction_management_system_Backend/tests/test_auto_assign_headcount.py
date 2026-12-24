@@ -16,7 +16,7 @@ def _workers(db, project_id, count, specialty='electrical', trade='skilled worke
 def _task(api, scoped, count=2, title='Install electrical wiring', **kwargs):
     payload = {'project_id': scoped['project_a'], 'task_name': title,
                'description': 'Install wiring', 'trade': 'skilled worker',
-               'required_workers': count, **kwargs}
+               'required_workers': count, 'required_specialty': 'electrical', **kwargs}
     response = api.post('/api/tasks', json=payload, headers=scoped['alpha'])
     assert response.status_code == 200, response.text
     return response.json()
@@ -29,7 +29,7 @@ def test_match_uses_title_description_level_specialty_and_project(api, scoped, d
     _workers(db, scoped['project_b'], 1)
     response = api.post('/api/ai/tasks/match', params={
         'project_id': scoped['project_a'], 'required_trade': 'skilled worker',
-        'auto_select': 'true',
+        'auto_select': 'true', 'required_specialty': 'electrical',
     }, json={'task_name': 'Install wiring', 'description': 'Electrical wiring'}, headers=scoped['alpha'])
     assert response.status_code == 200
     rows = response.json()
@@ -43,6 +43,7 @@ def test_any_level_infers_trade_from_title_and_uses_attendance_roster(api, scope
     _workers(db, scoped['project_a'], 1, 'none', 'general worker')
     response = api.post('/api/ai/tasks/match', params={
         'project_id': scoped['project_a'], 'required_trade': 'any', 'auto_select': 'true',
+        'required_specialty': 'none',
     }, json={'task_name': 'Electric wiring', 'description': 'Install cables'}, headers=scoped['alpha'])
     assert response.status_code == 200, response.text
     ids = [row['worker_id'] for row in response.json()]
@@ -50,12 +51,12 @@ def test_any_level_infers_trade_from_title_and_uses_attendance_roster(api, scope
     assert ids == [electrical.worker_id]
     created = api.post('/api/tasks', json={
         'project_id': scoped['project_a'], 'task_name': 'Electric wiring', 'trade': None,
-        'required_workers': 1, 'worker_ids': ids, 'auto_assignment': True,
+        'required_workers': 1, 'required_specialty': 'none', 'worker_ids': ids, 'auto_assignment': True,
     }, headers=scoped['alpha'])
     assert created.status_code == 200, created.text
 
 
-def test_none_specialty_prefers_general_and_semi_even_with_trade_word(api, scoped, db):
+def test_none_specialty_with_trade_word_selects_semi_and_matching_skilled(api, scoped, db):
     _workers(db, scoped['project_a'], 1, 'electrical')
     _workers(db, scoped['project_a'], 1, 'none', 'general worker')
     _workers(db, scoped['project_a'], 1, 'none', 'semi skilled worker')
@@ -68,7 +69,7 @@ def test_none_specialty_prefers_general_and_semi_even_with_trade_word(api, scope
         'required_specialty': 'none', 'auto_select': 'true',
     }, json={'task_name': 'Electric support'}, headers=scoped['alpha'])
     assert result.status_code == 200, result.text
-    assert [r['trade'] for r in result.json()[:2]] == ['general worker', 'semi skilled worker']
+    assert [r['trade'] for r in result.json()] == ['semi skilled worker', 'skilled worker']
     created = api.post('/api/tasks', json={
         'project_id': scoped['project_a'], 'task_name': 'Electric support', 'trade': None,
         'required_specialty': 'none', 'required_workers': 2,
@@ -79,7 +80,84 @@ def test_none_specialty_prefers_general_and_semi_even_with_trade_word(api, scope
     }, headers=scoped['alpha'])
     assert assigned.status_code == 200, assigned.text
     ids = assigned.json()['assignments'][0]['assigned_worker_ids']
-    assert [db.get(Worker, wid).trade for wid in ids] == ['general worker', 'semi skilled worker']
+    assert [db.get(Worker, wid).trade for wid in ids] == ['semi skilled worker', 'skilled worker']
+
+
+def test_specialty_is_required_for_task_and_auto_match(api, scoped, db):
+    missing = api.post('/api/tasks', json={
+        'project_id': scoped['project_a'], 'task_name': 'Plumber', 'required_workers': 1,
+    }, headers=scoped['alpha'])
+    assert missing.status_code == 422
+    null = api.post('/api/tasks', json={
+        'project_id': scoped['project_a'], 'task_name': 'Plumber', 'required_workers': 1,
+        'required_specialty': None,
+    }, headers=scoped['alpha'])
+    assert null.status_code == 422
+    preview = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'any', 'auto_select': 'true',
+    }, json={'task_name': 'Plumber'}, headers=scoped['alpha'])
+    assert preview.status_code == 422
+    legacy = Task(project_id=scoped['project_a'], task_name='Plumber',
+                  required_workers=1, required_specialty=None, status='pending')
+    db.add(legacy)
+    db.commit()
+    skipped = api.post('/api/ai/tasks/auto-assign', json={
+        'project_id': scoped['project_a'], 'task_ids': [legacy.task_id], 'dry_run': False,
+    }, headers=scoped['alpha'])
+    assert skipped.status_code == 200
+    assert skipped.json()['assignments'][0]['skipped'] is True
+    assert 'specialty' in skipped.json()['assignments'][0]['skip_reason'].lower()
+
+
+def test_plumber_none_finds_semi_support_and_plumbing_specialist(api, scoped, db):
+    _workers(db, scoped['project_a'], 1, 'none', 'general worker')
+    _workers(db, scoped['project_a'], 1, 'none', 'semi skilled worker')
+    _workers(db, scoped['project_a'], 1, 'plumbing', 'skilled worker')
+    _workers(db, scoped['project_a'], 1, 'electrical', 'skilled worker')
+    semi = db.query(Worker).filter(Worker.trade == 'semi skilled worker').one()
+    db.add(AttendanceLog(project_id=scoped['project_a'], worker_id=semi.worker_id,
+                         status='checked_in', check_in_time=datetime.utcnow()))
+    db.commit()
+    result = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'any',
+        'required_specialty': 'none', 'auto_select': 'true',
+    }, json={'task_name': 'Plumber'}, headers=scoped['alpha'])
+    assert result.status_code == 200, result.text
+    assert [r['trade'] for r in result.json()] == ['semi skilled worker', 'skilled worker']
+    ids = [r['worker_id'] for r in result.json()]
+    created = api.post('/api/tasks', json={
+        'project_id': scoped['project_a'], 'task_name': 'Plumber', 'trade': None,
+        'required_specialty': 'none', 'required_workers': 2,
+        'worker_ids': ids, 'auto_assignment': True,
+    }, headers=scoped['alpha'])
+    assert created.status_code == 200, created.text
+    skilled = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'skilled worker',
+        'required_specialty': 'none', 'auto_select': 'true',
+    }, json={'task_name': 'Plumber'}, headers=scoped['alpha'])
+    assert [r['trade'] for r in skilled.json()] == ['skilled worker']
+    existing = api.post('/api/tasks', json={
+        'project_id': scoped['project_a'], 'task_name': 'Plumber', 'trade': None,
+        'required_specialty': 'none', 'required_workers': 2,
+    }, headers=scoped['alpha'])
+    assert existing.status_code == 200, existing.text
+    assigned = api.post('/api/ai/tasks/auto-assign', json={
+        'project_id': scoped['project_a'], 'task_ids': [existing.json()['task_id']], 'dry_run': False,
+    }, headers=scoped['alpha'])
+    assert assigned.status_code == 200, assigned.text
+    assert set(assigned.json()['assignments'][0]['assigned_worker_ids']) == set(ids)
+
+
+def test_none_without_trade_keyword_still_prefers_general_and_semi(api, scoped, db):
+    _workers(db, scoped['project_a'], 1, 'none', 'general worker')
+    _workers(db, scoped['project_a'], 1, 'none', 'semi skilled worker')
+    _workers(db, scoped['project_a'], 1, 'electrical', 'skilled worker')
+    result = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'any',
+        'required_specialty': 'none', 'auto_select': 'true',
+    }, json={'task_name': 'Clean the site'}, headers=scoped['alpha'])
+    assert result.status_code == 200, result.text
+    assert [r['trade'] for r in result.json()[:2]] == ['general worker', 'semi skilled worker']
 
 
 def test_semi_skilled_support_can_match_electrical_without_a_specialty_field(api, scoped, db):

@@ -11,6 +11,7 @@ import '../constants/trade_levels.dart';
 import '../widgets/tasks/assign_worker_tile.dart';
 import '../widgets/tasks/timeline_tile.dart';
 import '../widgets/task_form.dart';
+import '../widgets/auto_assignment_info.dart';
 
 // ──────────────── Task Detail Page ────────────────
 class TaskDetailPage extends StatefulWidget {
@@ -118,10 +119,13 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     super.dispose();
   }
 
-  Future<void> _loadWorkers() async {
+  Future<bool> _loadWorkers() async {
     try {
       _projectWorkers = await ApiService().getWorkers();
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Fetch the task timeline (status/progress history), newest first.
@@ -431,6 +435,14 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       toast('Auto assign unavailable for this task');
       return;
     }
+    if ((_task['required_specialty'] as String?)?.trim().isEmpty ?? true) {
+      toast(AppSettings.t(
+        'Edit the task and choose a specialty or None before auto-assigning.',
+        '请先编辑任务并选择专业或 None，再自动分配。',
+        'Sunting tugas dan pilih kepakaran atau Tiada sebelum auto-tugasan.',
+      ));
+      return;
+    }
     final requiredWorkers = _task['required_workers'];
     if (requiredWorkers is! int ||
         requiredWorkers < 1 ||
@@ -469,7 +481,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       if (skipped != null) {
         final reason = (skipped['skip_reason'] as String?) ??
             'task text is too vague or no matching trade worker is available';
-        if (mounted) _showAutoAssignSkipped(reason);
+        if (mounted) _showAutoAssignSkipped(reason, skipped);
         return;
       }
       final item = _assignmentFor(result, tid);
@@ -480,10 +492,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       }
       final refreshed = await _refreshTaskFromServer();
       if (mounted) {
-        toast(refreshed
-            ? _autoAssignSummary(item)
-            : AppSettings.t('Assignment saved, but refresh failed.',
-                '已分配，但刷新失败。', 'Tugasan disimpan, tetapi muat semula gagal.'));
+        TaskStatusNotifier.notify();
+        if (!refreshed) {
+          toast(AppSettings.t('Assignment saved, but refresh failed.',
+              '已分配，但刷新失败。', 'Tugasan disimpan, tetapi muat semula gagal.'));
+        }
+        if (item != null) await _showAutoAssignResult(item, tid);
       }
     } catch (e) {
       if (mounted) toast('Auto assign failed: $e');
@@ -539,11 +553,137 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     return buffer.toString();
   }
 
-  void _showAutoAssignSkipped(String reason) {
+  Future<void> _showAutoAssignResult(Map item, int taskId) async {
+    final selected =
+        ((item['assigned_worker_ids'] as List?) ?? const []).toSet();
+    final rows = ((item['suggested_workers'] as List?) ?? const [])
+        .whereType<Map>()
+        .where((worker) => selected.contains(worker['worker_id']))
+        .toList();
+    final links = ((item['undo_assignment_links'] as List?) ?? const [])
+        .whereType<int>()
+        .toList();
+    final progressLog = item['undo_progress_log_id'];
+    final undoWorkers = ((item['undo_worker_ids'] as List?) ?? const [])
+        .whereType<int>()
+        .toList();
+    final undoStatus = item['undo_status'];
+    final undoProgress = item['undo_progress'];
+    final canUndo = links.isNotEmpty &&
+        undoWorkers.isNotEmpty &&
+        progressLog is int &&
+        undoStatus is String;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(AppSettings.t('Workers auto-assigned', '已自动分配工人',
+            'Pekerja ditugaskan secara automatik')),
+        content: SingleChildScrollView(
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_autoAssignSummary(item)),
+                if (autoAssignmentSpecialty(item) case final specialty?)
+                  Text(specialty),
+                const SizedBox(height: 10),
+                ...rows.map((worker) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                '${worker['name'] ?? '-'} · ${worker['trade'] ?? '-'}',
+                                style: GoogleFonts.inter(
+                                    fontWeight: FontWeight.w700)),
+                            Text(autoAssignmentReason(worker)),
+                            Text(autoAssignmentWorkload(worker)),
+                          ]),
+                    )),
+                Text(canUndo
+                    ? AppSettings.t(
+                        'Task counts are a workload reference, not proof of availability. Undo removes this task assignment only and works while it remains unchanged.',
+                        '任务数量仅供参考，不代表工人一定有空。撤销只移除此任务的派工，保留项目关系；任务和分配须未改变。',
+                        'Bilangan tugas ialah rujukan, bukan pengesahan ketersediaan.')
+                    : AppSettings.t(
+                        'Task counts are a workload reference, not proof of availability. Undo is unavailable for this assignment; use Adjust.',
+                        '任务数量仅供参考，不代表工人一定有空。此分配无法直接撤销，可使用调整。',
+                        'Bilangan tugas ialah rujukan. Buat asal tidak tersedia; gunakan Laraskan.')),
+              ]),
+        ),
+        actions: [
+          if (canUndo)
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 'undo'),
+                child: Text(AppSettings.t('Undo', '撤销', 'Buat asal'))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'adjust'),
+              child: Text(AppSettings.t('Adjust', '调整', 'Laraskan'))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'done'),
+              child: Text(AppSettings.t('Done', '完成', 'Selesai'))),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'adjust') {
+      final loaded = await _loadWorkers();
+      if (!mounted) return;
+      if (loaded) {
+        _openAssignSheet();
+      } else {
+        toast(AppSettings.t('Could not load workers. Please try again.',
+            '无法加载工人，请重试。', 'Tidak dapat memuatkan pekerja. Sila cuba lagi.'));
+      }
+    } else if (action == 'undo' &&
+        progressLog is int &&
+        links.isNotEmpty &&
+        undoStatus is String) {
+      try {
+        await ApiService().undoAutoAssignment(taskId, links, undoWorkers,
+            progressLog, undoStatus, undoProgress is int ? undoProgress : null);
+        TaskStatusNotifier.notify();
+        final refreshed = await _refreshTaskFromServer();
+        await _loadLogs();
+        if (mounted)
+          toast(refreshed
+              ? AppSettings.t('Auto-assignment undone.', '已撤销自动分配。',
+                  'Auto-tugasan dibatalkan.')
+              : AppSettings.t('Assignment undone, but refresh failed.',
+                  '已撤销，但刷新失败。', 'Dibatalkan, tetapi muat semula gagal.'));
+      } catch (_) {
+        await _refreshTaskFromServer();
+        if (mounted)
+          toast(AppSettings.t(
+              'Could not undo: the assignment or task may have changed. Refresh and adjust the workers.',
+              '无法撤销：分配或任务可能已更改。请刷新后调整工人。',
+              'Tidak dapat buat asal; tugasan mungkin telah berubah.'));
+      }
+    }
+  }
+
+  void _showAutoAssignSkipped(String reason, [Map? item]) {
     final lower = reason.toLowerCase();
     final isWorkerShortage = lower.contains('no worker with required') ||
         lower.contains('not enough workers match') ||
-        lower.contains('no workers were assigned');
+        lower.contains('no workers were assigned') ||
+        lower.startsWith('need ');
+    final explanation = item != null &&
+            reason.startsWith('Need ') &&
+            item['required_count'] is int &&
+            item['eligible_count'] is int
+        ? autoAssignmentShortage(item)
+        : lower.contains('multiple specialties')
+            ? AppSettings.t(
+                'The task mentions multiple trades. Select the required specialty or split the work into separate tasks.',
+                '任务包含多个工种。请选择所需专业，或把工作分成不同任务。',
+                'Tugas melibatkan beberapa bidang. Pilih kepakaran atau asingkan tugas.')
+            : lower.contains('not in the specialty list')
+                ? AppSettings.t(
+                    'A trade in the task is not in the Specialty list. Select a specialty or assign manually.',
+                    '任务中的工种不在专业列表里。请选择专业或手动分配。',
+                    'Bidang tugas tiada dalam senarai. Pilih kepakaran atau tugaskan secara manual.')
+                : reason;
     final guidance = isWorkerShortage
         ? AppSettings.t(
             'Check that enough workers in Attendance have the required skill level and specialty.',
@@ -559,7 +699,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         title: Text(AppSettings.t(
             'Not auto-assigned', '未自动分配', 'Tidak ditugaskan secara automatik')),
         content: Text(
-          '$reason\n\n$guidance',
+          '$explanation\n\n$guidance',
           style: GoogleFonts.inter(fontSize: 14),
         ),
         actions: [
@@ -626,6 +766,15 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                                       fontSize: 14, color: AppColors.textMuted),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis),
+                              const SizedBox(height: 6),
+                              Text(
+                                  AppSettings.t(
+                                      'Manual selections may not meet the task requirements. Check qualifications.',
+                                      '手动选择的工人可能不符合任务要求，请确认资质。',
+                                      'Pilihan manual mungkin tidak memenuhi keperluan. Semak kelayakan.'),
+                                  style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      color: AppColors.textMuted)),
                             ]),
                       ),
                       // All workers
