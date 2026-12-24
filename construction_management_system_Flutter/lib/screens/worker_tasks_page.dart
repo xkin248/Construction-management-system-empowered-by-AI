@@ -106,17 +106,15 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
 
   List<Map<String, dynamic>> _bucket(int tab) {
     final now = DateTime.now();
-    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59);
     final out = <Map<String, dynamic>>[];
     for (final t in _tasks) {
       final completed = _isCompleted(t);
-      final due = _due(t);
       if (tab == 2) {
         if (completed) out.add(t);
         continue;
       }
       if (completed) continue;
-      final isToday = due == null || !due.isAfter(todayEnd);
+      final isToday = wIsTaskDueToday(t, now: now);
       if (tab == 0 ? isToday : !isToday) out.add(t);
     }
     out.sort((a, b) {
@@ -198,7 +196,8 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: _tab == i ? AppColors.accentSolid : AppColors.transparent,
+                  color:
+                      _tab == i ? AppColors.accentSolid : AppColors.transparent,
                   borderRadius: AppRadius.rSm,
                 ),
                 child: FittedBox(
@@ -387,7 +386,9 @@ class _TaskCard extends StatelessWidget {
                 WStatusChip(status: task['status'], compact: true),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(
-                    _overdue ? Icons.warning_amber_rounded : Icons.event_rounded,
+                    _overdue
+                        ? Icons.warning_amber_rounded
+                        : Icons.event_rounded,
                     size: 16,
                     color: _overdue ? AppColors.red : AppColors.textMuted,
                   ),

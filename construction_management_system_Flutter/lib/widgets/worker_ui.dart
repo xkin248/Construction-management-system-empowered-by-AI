@@ -30,16 +30,33 @@ bool wIsTerminalStatus(dynamic status) {
   return key == 'approved' || key == 'completed' || key == 'verified';
 }
 
+/// Match the worker task list's Today bucket: undated and overdue tasks are
+/// actionable today; tasks due on a later calendar day are Upcoming.
+bool wIsTaskDueToday(Map task, {DateTime? now}) {
+  final raw = task['due_date'] ?? task['due'];
+  final due = raw == null ? null : DateTime.tryParse(raw.toString());
+  if (due == null) return true;
+  final current = now ?? DateTime.now();
+  final tomorrow = DateTime(current.year, current.month, current.day + 1);
+  return due.isBefore(tomorrow);
+}
+
+/// Counts only actionable tasks in the Today bucket on the dashboard.
+bool wIsOpenTaskToday(Map task, {DateTime? now}) =>
+    !wIsTerminalStatus(task['status']) && wIsTaskDueToday(task, now: now);
+
 /// Resolved trade-level key for any stored worker `trade` value, or `''` when
 /// the value is missing or unrecognised. The whitelist itself is [TradeLevels]
 /// (the same four levels the register screen writes), so a dirty payload such
 /// as `426788` normalises to nothing instead of reaching the screen.
-String wTradeKey(dynamic trade) => TradeLevels.normalise(trade?.toString()) ?? '';
+String wTradeKey(dynamic trade) =>
+    TradeLevels.normalise(trade?.toString()) ?? '';
 
 /// Localised label for a whitelisted trade level, or `''` when the value is
 /// missing or unrecognised. Callers render their own placeholder (`—` /
 /// `Not set`) when this returns an empty string.
-String wTradeLabel(dynamic trade) => TradeLevels.strict(trade?.toString()) ?? '';
+String wTradeLabel(dynamic trade) =>
+    TradeLevels.strict(trade?.toString()) ?? '';
 
 /// Status colour contract from the reference flow:
 /// green = done / verified, orange = to-do / in progress / awaiting review,

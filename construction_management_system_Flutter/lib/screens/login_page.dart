@@ -226,7 +226,7 @@ class _LoginPageState extends State<LoginPage> {
             fontSize: 26,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.6,
-            color: AppColors.navy,
+            color: AppColors.navyText,
           ),
         ),
         const SizedBox(height: 5),

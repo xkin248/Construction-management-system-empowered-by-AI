@@ -1161,7 +1161,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     final board = _taskBoard;
     if (board == null) return 0;
     final tasks = (board['tasks'] as List?) ?? [];
-    return tasks.where((e) => !wIsTerminalStatus((e as Map)['status'])).length;
+    final now = DateTime.now();
+    return tasks.where((e) => wIsOpenTaskToday(e as Map, now: now)).length;
   }
 
   /// Spec A3: "N Tasks Today" has to read as a sentence, not just as a bare
