@@ -4,7 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_theme.dart';
 import '../../services/api_service.dart';
 import '../../services/task_status_notifier.dart';
-import '../../services/photo_capture.dart';
+import '../../services/app_settings.dart';
 import '../../utils/date_helper.dart';
 import '../../l10n/app_strings.dart';
 import '../../constants/trade_levels.dart';
@@ -130,112 +130,31 @@ class TaskCardState extends State<TaskCard> {
 
   Future<void> _setStatus(String newStatus) async {
     if (newStatus == _status) return;
-    // Completing a task is a forward-only transition (the backend rejects
-    // completed -> pending), so require an explicit confirmation first, and
-    // the completion note is mandatory (the backend enforces it too).
-    if (newStatus == 'completed') {
-      final noteCtrl = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, _) => AlertDialog(
-            title: Text(AppStrings.t('tasks.confirmCompleteTitle')),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(AppStrings.t('tasks.confirmCompleteBody'),
-                    style: GoogleFonts.inter(
-                        fontSize: 13, color: AppColors.textSecondary)),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: noteCtrl,
-                  autofocus: true,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: AppStrings.t('tasks.completionNoteLabel'),
-                    hintText: AppStrings.t('tasks.completionNoteHint'),
-                    border: OutlineInputBorder(borderRadius: AppRadius.rMd),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // The camera opens right after this dialog is confirmed; warn
-                // about it here so cancelling the shot is not a surprise.
-                Row(children: [
-                  Icon(Icons.photo_camera_outlined,
-                      size: 15, color: AppColors.textMuted),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(AppStrings.t('tasks.photoRequired'),
-                        style: GoogleFonts.inter(
-                            fontSize: 12, color: AppColors.textMuted)),
-                  ),
-                ]),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppStrings.t('common.cancel')),
-              ),
-              TextButton(
-                onPressed: () {
-                  if (noteCtrl.text.trim().isEmpty) {
-                    toast(AppStrings.t('tasks.completionNoteRequired'));
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-                style: TextButton.styleFrom(foregroundColor: AppColors.green),
-                child: Text(AppStrings.t('common.confirm')),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (ok != true || !mounted) return;
-      // The site photo is the completion evidence, so it is captured BEFORE the
-      // request. A cancelled or failed capture aborts the whole submission —
-      // the task must never be marked done without a photo, and the backend
-      // rejects a completed task with no photo as well.
-      final CapturedPhoto shot;
-      try {
-        shot = await PhotoCapture.takeEvidencePhoto();
-      } on PhotoCaptureException catch (e) {
-        toast(e.cancelled
-            ? AppStrings.t('tasks.photoCancelled')
-            : AppStrings.t('tasks.photoFailed'));
-        return;
-      }
-      if (!mounted) return;
-      try {
-        await ApiService().updateTask(widget.task['task_id'], {
-          'status': newStatus,
-          'completion_note': noteCtrl.text.trim(),
-          'photo_base64': shot.base64,
-          'photo_mime_type': shot.mimeType,
-        });
-        setState(() => _status = newStatus);
-        widget.task['status'] = newStatus;
-        widget.onChanged?.call();
-        TaskStatusNotifier.notify();
-        toast(AppStrings.t('tasks.statusUpdated'));
-      } catch (e) {
-        toast(AppStrings.t('tasks.statusFailed'));
-      }
-      return;
-    }
     try {
       await ApiService()
           .updateTask(widget.task['task_id'], {'status': newStatus});
+      if (!mounted) return;
       setState(() => _status = newStatus);
       widget.task['status'] = newStatus;
       widget.onChanged?.call();
       TaskStatusNotifier.notify();
       toast(AppStrings.t('tasks.statusUpdated'));
-    } catch (e) {
-      toast(AppStrings.t('tasks.statusFailed'));
+    } catch (_) {
+      if (mounted) toast(AppStrings.t('tasks.statusFailed'));
     }
+  }
+
+  Future<void> _openPhotoAssignment() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TaskDetailPage(
+          task: Map<String, dynamic>.from(widget.task),
+          openPhotoAssigneeOnLoad: true,
+        ),
+      ),
+    );
+    if (mounted) widget.onChanged?.call();
   }
 
   Future<void> _reviewTask(String decision) async {
@@ -554,8 +473,8 @@ class TaskCardState extends State<TaskCard> {
                           icon: Icons.engineering_rounded,
                           label: widget.task['trade'] != null
                               ? (TradeLevels.strict(
-                                        widget.task['trade'] as String) ??
-                                    '—')
+                                      widget.task['trade'] as String) ??
+                                  '—')
                               : AppStrings.t('tasks.generalWorker'),
                           fg: AppColors.accent,
                           bg: AppColors.accent.withValues(alpha: 0.10),
@@ -662,7 +581,8 @@ class TaskCardState extends State<TaskCard> {
             const SizedBox(width: 8),
             _statusBtn(AppStrings.t('tasks.inProgress'), 'in_progress'),
             const SizedBox(width: 8),
-            _statusBtn(AppStrings.t('tasks.completed'), 'completed'),
+            _statusBtn(AppSettings.t('Assign photo', '指定拍照', 'Pilih foto'),
+                'completed'),
           ]),
       ]),
     );
@@ -670,6 +590,9 @@ class TaskCardState extends State<TaskCard> {
 
   Widget _statusBtn(String label, String statusValue) {
     final active = _status == statusValue;
+    final canChangeStatus = (statusValue == 'in_progress' &&
+            (_status == 'pending' || _status == 'rejected')) ||
+        (statusValue == 'pending' && _status == 'in_progress');
     Color bg;
     Color fg;
     switch (statusValue) {
@@ -693,7 +616,11 @@ class TaskCardState extends State<TaskCard> {
       child: SizedBox(
         height: 32,
         child: ElevatedButton(
-          onPressed: () => _setStatus(statusValue),
+          onPressed: statusValue == 'completed'
+              ? _openPhotoAssignment
+              : canChangeStatus
+                  ? () => _setStatus(statusValue)
+                  : null,
           style: ElevatedButton.styleFrom(
             backgroundColor: bg,
             foregroundColor: fg,

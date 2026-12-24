@@ -7,6 +7,88 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('requesting rework sends its required reason', (tester) async {
+    final api = ApiService()..init();
+    final task = <String, dynamic>{
+      'task_id': 4,
+      'project_id': 7,
+      'task_name': 'Paint wall',
+      'status': 'submitted',
+      'priority': 'medium',
+      'assigned_workers': <dynamic>[],
+    };
+    Map? review;
+    final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+      dynamic data;
+      if (options.path == '/tasks/4/review') {
+        review = Map.from(options.data as Map);
+        task['status'] = 'rejected';
+        data = task;
+      } else if (options.path == '/tasks/4') {
+        data = task;
+      } else if (options.path == '/workers' ||
+          options.path == '/tasks/4/logs') {
+        data = <dynamic>[];
+      } else {
+        throw StateError('Unexpected request: ${options.path}');
+      }
+      handler.resolve(
+          Response(requestOptions: options, data: data, statusCode: 200));
+    });
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester.pumpWidget(MaterialApp(home: TaskDetailPage(task: task)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Request rework'));
+    await tester.tap(find.text('Request rework'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Fix the paint');
+    await tester.tap(find.text('Request rework').last);
+    await tester.pumpAndSettle();
+    expect(review?['decision'], 'rejected');
+    expect(review?['reason'], 'Fix the paint');
+  });
+
+  testWidgets('submitted task can be approved from task details',
+      (tester) async {
+    final api = ApiService()..init();
+    final task = <String, dynamic>{
+      'task_id': 3,
+      'project_id': 7,
+      'task_name': 'Finish wall',
+      'status': 'submitted',
+      'priority': 'medium',
+      'assigned_workers': <Map<String, dynamic>>[],
+    };
+    String? decision;
+    final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+      dynamic data;
+      if (options.path == '/tasks/3/review') {
+        decision = (options.data as Map)['decision'] as String?;
+        task['status'] = decision;
+        data = task;
+      } else if (options.path == '/tasks/3') {
+        data = task;
+      } else if (options.path == '/workers' ||
+          options.path == '/tasks/3/logs') {
+        data = [];
+      } else {
+        throw StateError('Unexpected request: ${options.path}');
+      }
+      handler.resolve(
+          Response(requestOptions: options, data: data, statusCode: 200));
+    });
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester.pumpWidget(MaterialApp(home: TaskDetailPage(task: task)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Approve'));
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    expect(decision, 'approved');
+    expect(find.text('Approve'), findsNothing);
+  });
+
   testWidgets('manager can designate a worker without replacing the task crew',
       (tester) async {
     final api = ApiService()..init();

@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import '../services/api_service.dart';
-import '../services/photo_capture.dart';
 import '../services/app_settings.dart';
 import '../services/project_cache.dart';
 import '../services/task_status_notifier.dart';
@@ -503,20 +502,30 @@ class _ProjectsPageState extends State<ProjectsPage> {
     if (pid is! int) return;
     setState(() => _deletingProject = true);
     try {
-      final confirmed = await confirmProjectDeletion(context, '${p['project_name'] ?? ''}');
+      final confirmed =
+          await confirmProjectDeletion(context, '${p['project_name'] ?? ''}');
       if (!confirmed || !mounted) return;
       await ApiService().deleteProject(pid);
       ProjectCache.invalidate();
       if (!mounted) return;
-      toast(_t('Project deleted.', '项目已删除。', 'Projek dipadam.'));
+      toast(_t(
+          'Project deleted. Files and photos will be cleaned up in the background.',
+          '项目已删除，文件和照片将在后台清理。',
+          'Projek dipadam. Fail dan foto akan dibersihkan di latar belakang.'));
       await _load(forceRefresh: true);
     } on DioException catch (e) {
       if (!mounted) return;
       toast(e.response?.statusCode == 409
-          ? _t('Cannot delete: this project has related records.', '无法删除：此项目仍有关联资料。', 'Tidak dapat memadam: projek ini mempunyai rekod berkaitan.')
-          : _t('Failed to delete project. Please try again.', '删除项目失败，请重试。', 'Gagal memadam projek. Sila cuba lagi.'));
+          ? _t(
+              'Cannot delete this project. Please try again or contact support.',
+              '无法删除项目，请重试或联系技术人员。',
+              'Tidak dapat memadam projek. Cuba lagi atau hubungi sokongan.')
+          : _t('Failed to delete project. Please try again.', '删除项目失败，请重试。',
+              'Gagal memadam projek. Sila cuba lagi.'));
     } catch (_) {
-      if (mounted) toast(_t('Failed to delete project. Please try again.', '删除项目失败，请重试。', 'Gagal memadam projek. Sila cuba lagi.'));
+      if (mounted)
+        toast(_t('Failed to delete project. Please try again.', '删除项目失败，请重试。',
+            'Gagal memadam projek. Sila cuba lagi.'));
     } finally {
       if (mounted) setState(() => _deletingProject = false);
     }
@@ -1809,8 +1818,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                         decoration: BoxDecoration(
                           color: AppColors.onNavyWash,
                           borderRadius: AppRadius.rMd,
-                          border: Border.all(
-                              color: AppColors.onNavyBorder),
+                          border: Border.all(color: AppColors.onNavyBorder),
                         ),
                         child: const Row(
                             mainAxisSize: MainAxisSize.min,
@@ -2036,7 +2044,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           }),
       ]);
 
-
   // ── Attendance tab ──
   Widget _attendanceTab() {
     if (_attendance.isEmpty) {
@@ -2170,8 +2177,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     return sectionCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(Icons.fact_check_rounded,
-              size: 18, color: AppColors.accent),
+          Icon(Icons.fact_check_rounded, size: 18, color: AppColors.accent),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -2207,7 +2213,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
         else if (active.isEmpty)
           Text(
             t('proj.inspectionRosterEmpty'),
-            style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted),
+            style:
+                GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted),
           )
         else
           Wrap(
@@ -2323,8 +2330,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                   Expanded(
                     child: FilledButton(
                       onPressed: () async {
-                        final ok = await _saveInspectionRoster(
-                            selected.toList());
+                        final ok =
+                            await _saveInspectionRoster(selected.toList());
                         if (ok && ctx.mounted) Navigator.pop(ctx, true);
                       },
                       style: FilledButton.styleFrom(
@@ -2347,8 +2354,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
 
   Future<bool> _saveInspectionRoster(List<int> workerIds) async {
     try {
-      _inspectionRoster = await ApiService()
-          .setInspectionRoster(widget.projectId, workerIds);
+      _inspectionRoster =
+          await ApiService().setInspectionRoster(widget.projectId, workerIds);
       if (mounted) setState(() {});
       return true;
     } on DioException catch (e) {
@@ -2362,8 +2369,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     try {
       await ApiService()
           .deleteInspectionRosterMember(widget.projectId, workerId);
-      _inspectionRoster =
-          await ApiService().inspectionRoster(widget.projectId);
+      _inspectionRoster = await ApiService().inspectionRoster(widget.projectId);
       if (mounted) setState(() {});
       toast(AppStrings.t('proj.inspectionSaved'));
     } on DioException catch (e) {
@@ -2530,121 +2536,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
 
   Future<void> _setTaskStatus(Map t, String newStatus) async {
     final taskId = t['task_id'];
-    if (taskId == null) {
+    if (taskId is! int) {
       toast('Invalid task');
-      return;
-    }
-    // Completing a task is a forward-only transition (the backend rejects
-    // completed -> pending), so require an explicit confirmation and a
-    // non-empty completion note (the backend enforces it too).
-    if (newStatus == 'completed') {
-      final noteCtrl = TextEditingController();
-      // Completion evidence captured in the dialog below; kept outside the
-      // builder so the preview survives rebuilds.
-      CapturedPhoto? photo;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setLocal) => AlertDialog(
-            title: Text(AppStrings.t('tasks.confirmCompleteTitle')),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(AppStrings.t('tasks.confirmCompleteBody'),
-                    style: GoogleFonts.inter(
-                        fontSize: 13, color: AppColors.textSecondary)),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: noteCtrl,
-                  autofocus: true,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: AppStrings.t('tasks.completionNoteLabel'),
-                    hintText: AppStrings.t('tasks.completionNoteHint'),
-                    border: OutlineInputBorder(borderRadius: AppRadius.rMd),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // The backend rejects completion without a site photo, so it is
-                // captured here rather than failing after the dialog closes.
-                Row(children: [
-                  Icon(
-                    photo == null
-                        ? Icons.camera_alt_outlined
-                        : Icons.check_circle_rounded,
-                    size: 18,
-                    color:
-                        photo == null ? AppColors.textMuted : AppColors.green,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      photo == null
-                          ? 'Site photo required'
-                          : 'Site photo captured',
-                      style: GoogleFonts.inter(
-                          fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () async {
-                      try {
-                        final shot = await PhotoCapture.takeEvidencePhoto();
-                        setLocal(() => photo = shot);
-                      } on PhotoCaptureException catch (e) {
-                        if (!e.cancelled) toast(e.message);
-                      }
-                    },
-                    icon: const Icon(Icons.photo_camera_rounded, size: 18),
-                    label: Text(photo == null ? 'Take photo' : 'Retake'),
-                  ),
-                ]),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppStrings.t('common.cancel')),
-              ),
-              TextButton(
-                onPressed: () {
-                  if (noteCtrl.text.trim().isEmpty) {
-                    toast(AppStrings.t('tasks.completionNoteRequired'));
-                    return;
-                  }
-                  if (photo == null) {
-                    toast('Take a site photo to complete this task');
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-                style: TextButton.styleFrom(foregroundColor: AppColors.green),
-                child: Text(AppStrings.t('common.confirm')),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (ok != true || !mounted) return;
-      try {
-        // Bind to a local so the null-check above is honoured by the analyzer
-        // and the two photo fields always describe the same capture.
-        final shot = photo!;
-        await ApiService().updateTask(taskId, {
-          'status': newStatus,
-          'completion_note': noteCtrl.text.trim(),
-          'photo_base64': shot.base64,
-          'photo_mime_type': shot.mimeType,
-        });
-        t['status'] = newStatus;
-        t['completion_note'] = noteCtrl.text.trim();
-        toast('Task marked $newStatus');
-        TaskStatusNotifier.notify();
-        if (mounted) _load();
-      } catch (e) {
-        toast('Failed to update task: $e');
-      }
       return;
     }
     try {
@@ -2653,18 +2546,42 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       toast('Task marked $newStatus');
       TaskStatusNotifier.notify();
       if (mounted) _load();
-    } catch (e) {
-      toast('Failed to update task: $e');
+    } catch (_) {
+      if (mounted) toast('Could not update task status. Please try again.');
     }
   }
 
   Widget _quickStatusBtn(Map t, String value, IconData icon, Color color) {
     final active = t['status'] == value;
+    final status = (t['status'] ?? '').toString().toLowerCase();
+    // The checkmark opens the evidence workflow, never the legacy direct
+    // pending -> completed update. Submitted tasks open the review surface.
+    final canChangeStatus = (value == 'in_progress' &&
+            (status == 'pending' || status == 'rejected')) ||
+        (value == 'pending' && status == 'in_progress');
     return IconButton(
-      onPressed: () => _setTaskStatus(t, value),
+      onPressed: value == 'completed'
+          ? () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TaskDetailPage(
+                    task: Map<String, dynamic>.from(t),
+                    openPhotoAssigneeOnLoad: true,
+                  ),
+                ),
+              );
+              if (mounted) _load();
+            }
+          : canChangeStatus
+              ? () => _setTaskStatus(t, value)
+              : null,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-      tooltip: value.replaceAll('_', ' '),
+      tooltip: value == 'completed'
+          ? AppSettings.t('Completion photo / review', '完成照片 / 审核',
+              'Foto penyiapan / semakan')
+          : value.replaceAll('_', ' '),
       icon: Icon(icon, size: 18, color: active ? color : AppColors.textMuted),
     );
   }

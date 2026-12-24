@@ -10,9 +10,9 @@ Future<bool> confirmProjectDeletion(BuildContext context, String name) async {
     builder: (dialogContext) => AlertDialog(
       title: Text(AppSettings.t('Delete project?', '删除项目？', 'Padam projek?')),
       content: Text(AppSettings.t(
-        'Do you want to delete "$name"? Projects with associated records cannot be deleted.',
-        '确定要删除“$name”吗？有关联资料的项目不能删除。',
-        'Padam "$name"? Projek yang mempunyai rekod berkaitan tidak boleh dipadam.',
+        'Delete "$name" and its tasks, attendance, files and photos? Worker accounts will be kept.',
+        '删除“$name”及其任务、考勤、文件和照片？工人账号会保留。',
+        'Padam "$name" serta tugas, kehadiran, fail dan foto? Akaun pekerja akan dikekalkan.',
       )),
       actions: [
         TextButton(
@@ -31,9 +31,9 @@ Future<bool> confirmProjectDeletion(BuildContext context, String name) async {
           title: Text(
               AppSettings.t('Confirm deletion', '再次确认删除', 'Sahkan pemadaman')),
           content: Text(AppSettings.t(
-            'This permanently deletes "$name". This action cannot be undone. Delete it now?',
-            '这会永久删除“$name”，无法撤销。确定现在删除吗？',
-            'Ini memadam "$name" secara kekal dan tidak boleh dibatalkan. Padam sekarang?',
+            'This permanently deletes "$name" and its records. Stored files and photos are cleaned up in the background. This cannot be undone.',
+            '这会永久删除“$name”及其记录，文件和照片将在后台清理，无法撤销。',
+            'Ini memadam "$name" dan rekodnya secara kekal. Fail dan foto dibersihkan di latar belakang. Tindakan ini tidak boleh dibatalkan.',
           )),
           actions: [
             TextButton(

@@ -15,23 +15,28 @@ import '../widgets/task_form.dart';
 // ──────────────── Task Detail Page ────────────────
 class TaskDetailPage extends StatefulWidget {
   final Map task;
-  const TaskDetailPage({super.key, required this.task});
+  final bool openPhotoAssigneeOnLoad;
+  const TaskDetailPage(
+      {super.key, required this.task, this.openPhotoAssigneeOnLoad = false});
   @override
   State<TaskDetailPage> createState() => _TaskDetailPageState();
 }
 
 class _TaskDetailPageState extends State<TaskDetailPage> {
-  List _assignedWorkers = [];    // currently-assigned workers (mutable)
-  List _projectWorkers = [];     // all workers in the project
+  List _assignedWorkers = []; // currently-assigned workers (mutable)
+  List _projectWorkers = []; // all workers in the project
   late Map _task;
-  bool _autoAssigning = false;   // auto-assign request in flight
+  bool _autoAssigning = false; // auto-assign request in flight
   bool _editing = false;
   bool _assigningPhoto = false;
-  bool _autoAssignSameProject = true; // keep automatic assignment on this project by default
-  List _logs = [];               // task timeline entries (newest first)
-  bool _logsLoading = true;      // timeline fetch in flight
-  double _progressInput = 50;    // progress slider draft
+  bool _reviewing = false;
+  bool _autoAssignSameProject =
+      true; // keep automatic assignment on this project by default
+  List _logs = []; // task timeline entries (newest first)
+  bool _logsLoading = true; // timeline fetch in flight
+  double _progressInput = 50; // progress slider draft
   final _progressNoteCtrl = TextEditingController();
+  final _reworkReasonCtrl = TextEditingController();
   // Completion evidence (worker's site photo). Kept in separate fields because
   // they are refreshed from the API: the list row this page is opened from can
   // be stale once the worker submits the photo from their phone.
@@ -57,7 +62,25 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     _loadLogs();
     // The list row this page is opened from may predate the worker's photo
     // submission, so pull the fresh row to show the latest evidence.
-    _refreshTaskFromServer();
+    if (widget.openPhotoAssigneeOnLoad) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final refreshed = await _refreshTaskFromServer();
+        if (!mounted) return;
+        if (!refreshed) {
+          toast(AppSettings.t('Could not load task. Please try again.',
+              '无法加载任务，请重试。', 'Tidak dapat memuatkan tugas. Sila cuba lagi.'));
+          return;
+        }
+        final status = (_task['status'] ?? '').toString().toLowerCase();
+        if (status == 'pending' ||
+            status == 'in_progress' ||
+            status == 'rejected') {
+          await _assignCompletionPhoto();
+        }
+      });
+    } else {
+      _refreshTaskFromServer();
+    }
   }
 
   /// Copy the completion-evidence fields out of a task payload.
@@ -93,6 +116,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   @override
   void dispose() {
     _progressNoteCtrl.dispose();
+    _reworkReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -223,10 +247,17 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       TaskStatusNotifier.notify();
       final refreshed = await _refreshTaskFromServer();
       if (mounted && !refreshed) {
-        toast(AppSettings.t('Saved, but failed to refresh task details.', '已保存，但无法刷新任务详情。', 'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
+        toast(AppSettings.t(
+            'Saved, but failed to refresh task details.',
+            '已保存，但无法刷新任务详情。',
+            'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
       }
     } catch (_) {
-      if (mounted) toast(AppSettings.t('Could not load task for editing. Please try again.', '无法加载任务进行编辑，请重试。', 'Tidak dapat memuatkan tugas untuk disunting. Sila cuba lagi.'));
+      if (mounted)
+        toast(AppSettings.t(
+            'Could not load task for editing. Please try again.',
+            '无法加载任务进行编辑，请重试。',
+            'Tidak dapat memuatkan tugas untuk disunting. Sila cuba lagi.'));
     } finally {
       if (mounted) setState(() => _editing = false);
     }
@@ -241,22 +272,31 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     try {
       final workers = await ApiService().getWorkers(pid: projectId);
       if (!mounted) return;
-      final eligible = workers.whereType<Map>().where((w) => w['project_id'] == projectId && w['worker_id'] is int).toList();
+      final eligible = workers
+          .whereType<Map>()
+          .where((w) => w['project_id'] == projectId && w['worker_id'] is int)
+          .toList();
       final selected = await showDialog<int>(
         context: context,
         builder: (dialogContext) => SimpleDialog(
-          title: Text(AppSettings.t('Who will take the completion photo?', '谁负责拍摄完成照片？', 'Siapa akan mengambil foto penyiapan?')),
+          title: Text(AppSettings.t('Who will take the completion photo?',
+              '谁负责拍摄完成照片？', 'Siapa akan mengambil foto penyiapan?')),
           children: [
             if (eligible.isEmpty)
-              Padding(padding: const EdgeInsets.all(16), child: Text(AppSettings.t('No workers in this project.', '该项目没有工人。', 'Tiada pekerja dalam projek ini.'))),
+              Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(AppSettings.t('No workers in this project.',
+                      '该项目没有工人。', 'Tiada pekerja dalam projek ini.'))),
             ...eligible.map((w) => SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, w['worker_id'] as int),
-              child: Text('${w['name'] ?? ''}'),
-            )),
+                  onPressed: () =>
+                      Navigator.pop(dialogContext, w['worker_id'] as int),
+                  child: Text('${w['name'] ?? ''}'),
+                )),
             if (_task['completion_assignee_worker_id'] != null)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(dialogContext, 0),
-                child: Text(AppSettings.t('Clear photo responsibility', '取消照片负责人', 'Kosongkan penanggungjawab foto')),
+                child: Text(AppSettings.t('Clear photo responsibility',
+                    '取消照片负责人', 'Kosongkan penanggungjawab foto')),
               ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(dialogContext),
@@ -266,16 +306,91 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         ),
       );
       if (selected == null || !mounted) return;
-      await ApiService().assignCompletionPhoto(taskId, selected == 0 ? null : selected);
+      await ApiService()
+          .assignCompletionPhoto(taskId, selected == 0 ? null : selected);
       TaskStatusNotifier.notify();
       final refreshed = await _refreshTaskFromServer();
-      if (mounted) toast(refreshed
-          ? AppSettings.t('Photo responsibility updated.', '照片负责人已更新。', 'Penanggungjawab foto dikemas kini.')
-          : AppSettings.t('Saved, but failed to refresh task details.', '已保存，但无法刷新任务详情。', 'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
+      if (mounted)
+        toast(refreshed
+            ? AppSettings.t('Photo responsibility updated.', '照片负责人已更新。',
+                'Penanggungjawab foto dikemas kini.')
+            : AppSettings.t(
+                'Saved, but failed to refresh task details.',
+                '已保存，但无法刷新任务详情。',
+                'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
     } catch (_) {
-      if (mounted) toast(AppSettings.t('Could not assign photo responsibility. Please try again.', '无法指定照片负责人，请重试。', 'Tidak dapat menetapkan penanggungjawab foto. Sila cuba lagi.'));
+      if (mounted)
+        toast(AppSettings.t(
+            'Could not assign photo responsibility. Please try again.',
+            '无法指定照片负责人，请重试。',
+            'Tidak dapat menetapkan penanggungjawab foto. Sila cuba lagi.'));
     } finally {
       if (mounted) setState(() => _assigningPhoto = false);
+    }
+  }
+
+  Future<void> _reviewCompletion(String decision) async {
+    if (_reviewing) return;
+    final taskId = _task['task_id'];
+    if (taskId is! int) return;
+    String? reason;
+    if (decision == 'rejected') {
+      final controller = _reworkReasonCtrl;
+      controller.clear();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+              AppSettings.t('Request rework', '要求返工', 'Minta kerja semula')),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: 3,
+            decoration: InputDecoration(
+                labelText: AppSettings.t(
+                    'Reason for rework', '返工原因', 'Sebab kerja semula')),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(AppSettings.t('Cancel', '取消', 'Batal'))),
+            TextButton(
+                onPressed: () {
+                  if (controller.text.trim().isEmpty) {
+                    toast(AppSettings.t('Please enter a reason.', '请输入返工原因。',
+                        'Sila masukkan sebab.'));
+                    return;
+                  }
+                  Navigator.pop(dialogContext, true);
+                },
+                child: Text(AppSettings.t(
+                    'Request rework', '要求返工', 'Minta kerja semula'))),
+          ],
+        ),
+      );
+      reason = controller.text.trim();
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _reviewing = true);
+    try {
+      await ApiService().reviewTask(taskId, decision, reason: reason);
+      TaskStatusNotifier.notify();
+      final refreshed = await _refreshTaskFromServer();
+      await _loadLogs();
+      if (mounted) {
+        toast(refreshed
+            ? AppSettings.t('Review saved.', '审核已保存。', 'Semakan disimpan.')
+            : AppSettings.t(
+                'Saved, but failed to refresh task details.',
+                '已保存，但无法刷新任务详情。',
+                'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
+      }
+    } catch (_) {
+      if (mounted)
+        toast(AppSettings.t('Could not save the review. Please try again.',
+            '无法保存审核，请重试。', 'Tidak dapat menyimpan semakan. Sila cuba lagi.'));
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
     }
   }
 
@@ -321,11 +436,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     setState(() => _autoAssigning = true);
     try {
       final result = await ApiService().aiAutoAssign(
-            pid,
-            taskIds: [tid],
-            dryRun: false,
-            sameProjectOnly: _autoAssignSameProject,
-          );
+        pid,
+        taskIds: [tid],
+        dryRun: false,
+        sameProjectOnly: _autoAssignSameProject,
+      );
       // Backend guards against mis-assignment: low-confidence/vague tasks are
       // skipped with a reason instead of being randomly assigned.
       Map? skipped;
@@ -451,8 +566,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                 Center(
                   child: Container(
                     margin: const EdgeInsets.symmetric(vertical: 12),
-                    width: 36, height: 4,
-                    decoration: BoxDecoration(color: AppColors.border, borderRadius: AppRadius.rHair),
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: AppColors.border, borderRadius: AppRadius.rHair),
                   ),
                 ),
                 Expanded(
@@ -460,29 +577,43 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     controller: sc,
                     padding: const EdgeInsets.only(bottom: 16),
                     children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(AppStrings.t('tasks.assignWorkersTitle'), style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w800)),
-                    Text(_task['task_name'] ?? '', style: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ]),
-                ),
-                // All workers
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Text(AppStrings.t('tasks.allWorkers'), style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
-                ),
-                ..._projectWorkers.map((w) => WorkerTile(
-                    worker: w,
-                    selected: selectedIds.contains(w['worker_id']),
-                    onToggle: () {
-                      setS(() {
-                        final id = w['worker_id'] as int?;
-                        if (id == null) return;
-                        if (!selectedIds.add(id)) selectedIds.remove(id);
-                      });
-                    },
-                  )),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(AppStrings.t('tasks.assignWorkersTitle'),
+                                  style: GoogleFonts.inter(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800)),
+                              Text(_task['task_name'] ?? '',
+                                  style: GoogleFonts.inter(
+                                      fontSize: 14, color: AppColors.textMuted),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis),
+                            ]),
+                      ),
+                      // All workers
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: Text(AppStrings.t('tasks.allWorkers'),
+                            style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textSecondary)),
+                      ),
+                      ..._projectWorkers.map((w) => WorkerTile(
+                            worker: w,
+                            selected: selectedIds.contains(w['worker_id']),
+                            onToggle: () {
+                              setS(() {
+                                final id = w['worker_id'] as int?;
+                                if (id == null) return;
+                                if (!selectedIds.add(id))
+                                  selectedIds.remove(id);
+                              });
+                            },
+                          )),
                     ],
                   ),
                 ),
@@ -501,9 +632,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         backgroundColor: AppColors.accent,
                         foregroundColor: AppColors.accentInk,
                         padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
+                        shape:
+                            RoundedRectangleBorder(borderRadius: AppRadius.rMd),
                       ),
-                      child: Text('Save Assignment (${selectedIds.length})', style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800)),
+                      child: Text('Save Assignment (${selectedIds.length})',
+                          style: GoogleFonts.inter(
+                              fontSize: 14, fontWeight: FontWeight.w800)),
                     ),
                   ),
                 ),
@@ -524,7 +658,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(AppStrings.t('tasks.taskDetails'), style: GoogleFonts.inter(fontWeight: FontWeight.w800)),
+        title: Text(AppStrings.t('tasks.taskDetails'),
+            style: GoogleFonts.inter(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
             onPressed: _editing ? null : _editTask,
@@ -534,28 +669,33 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           if (_assignedWorkers.isNotEmpty)
             TextButton(
               onPressed: _unassign,
-              child: Text(AppStrings.t('tasks.unassign'), style: GoogleFonts.inter(color: AppColors.red, fontWeight: FontWeight.w700, fontSize: 13)),
+              child: Text(AppStrings.t('tasks.unassign'),
+                  style: GoogleFonts.inter(
+                      color: AppColors.red,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13)),
             ),
           IconButton(
             onPressed: _deleteTask,
             tooltip: AppStrings.t('common.delete'),
-            icon: Icon(Icons.delete_outline_rounded, color: AppColors.red, size: 20),
+            icon: Icon(Icons.delete_outline_rounded,
+                color: AppColors.red, size: 20),
           ),
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-          AppPageIntro(
-            icon: Icons.assignment_turned_in_rounded,
-            enTitle: 'TASK DETAILS',
-            msTitle: 'BUTIRAN TUGAS',
-            zhTitle: '任务详情',
-            enSubtitle: 'Work progress, assigned team and timeline',
-            msSubtitle: 'Kemajuan, pasukan dan rekod',
-            zhSubtitle: '工作进度、团队和时间线',
-            worker: false,
-          ),
-          const SizedBox(height: 14),
-                  // Status + priority pills
+        AppPageIntro(
+          icon: Icons.assignment_turned_in_rounded,
+          enTitle: 'TASK DETAILS',
+          msTitle: 'BUTIRAN TUGAS',
+          zhTitle: '任务详情',
+          enSubtitle: 'Work progress, assigned team and timeline',
+          msSubtitle: 'Kemajuan, pasukan dan rekod',
+          zhSubtitle: '工作进度、团队和时间线',
+          worker: false,
+        ),
+        const SizedBox(height: 14),
+        // Status + priority pills
         Row(children: [
           statusPill(status),
           const SizedBox(width: 8),
@@ -565,298 +705,466 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
         // Task name
         Text(t['task_name'] ?? '-',
-            style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            style: GoogleFonts.inter(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary)),
         if ((t['description'] as String? ?? '').isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(t['description'], style: GoogleFonts.inter(color: AppColors.textSecondary, fontSize: 13.5, height: 1.5)),
+          Text(t['description'],
+              style: GoogleFonts.inter(
+                  color: AppColors.textSecondary, fontSize: 13.5, height: 1.5)),
         ],
         const SizedBox(height: 24),
 
-        if (status == 'pending' || status == 'in_progress' || status == 'rejected')
+        if (status == 'pending' ||
+            status == 'in_progress' ||
+            status == 'rejected')
           sectionCard(
             margin: const EdgeInsets.only(bottom: 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(AppSettings.t('Completion photo responsibility', '完成照片负责人', 'Penanggungjawab foto penyiapan'), style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  AppSettings.t('Completion photo responsibility', '完成照片负责人',
+                      'Penanggungjawab foto penyiapan'),
+                  style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              Text(_assignedWorkers.whereType<Map>().where((w) => w['worker_id'] == t['completion_assignee_worker_id']).map((w) => '${w['name']}').firstOrNull ?? AppSettings.t('No worker designated', '尚未指定工人', 'Belum ada pekerja dipilih'), style: GoogleFonts.inter(color: AppColors.textSecondary)),
+              Text(
+                  _assignedWorkers
+                          .whereType<Map>()
+                          .where((w) =>
+                              w['worker_id'] ==
+                              t['completion_assignee_worker_id'])
+                          .map((w) => '${w['name']}')
+                          .firstOrNull ??
+                      AppSettings.t('No worker designated', '尚未指定工人',
+                          'Belum ada pekerja dipilih'),
+                  style: GoogleFonts.inter(color: AppColors.textSecondary)),
               const SizedBox(height: 8),
-              Text(AppSettings.t('The selected worker will submit a photo for your review.', '所选工人会提交照片供你审核。', 'Pekerja yang dipilih akan menghantar foto untuk semakan anda.'), style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary)),
-              TextButton.icon(onPressed: _assigningPhoto ? null : _assignCompletionPhoto, icon: const Icon(Icons.person_add_alt_1), label: Text(AppSettings.t('Choose worker', '选择工人', 'Pilih pekerja'))),
+              Text(
+                  AppSettings.t(
+                      'The selected worker will submit a photo for your review.',
+                      '所选工人会提交照片供你审核。',
+                      'Pekerja yang dipilih akan menghantar foto untuk semakan anda.'),
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: AppColors.textSecondary)),
+              TextButton.icon(
+                  onPressed: _assigningPhoto ? null : _assignCompletionPhoto,
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: Text(
+                      AppSettings.t('Choose worker', '选择工人', 'Pilih pekerja'))),
             ]),
           ),
 
         // Progress card
-        sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(Icons.trending_up_rounded, size: 16, color: AppColors.blue),
-            const SizedBox(width: 8),
-            Text(AppStrings.t('tasks.progress'), style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
-            const Spacer(),
-            Text('${progress.toStringAsFixed(0)}%', style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: AppColors.blue, fontSize: 15)),
-          ]),
-          const SizedBox(height: 12),
-          ClipRRect(borderRadius: AppRadius.rMd, child: LinearProgressIndicator(
-            value: progress / 100, minHeight: 10, backgroundColor: AppColors.blueLight,
-            valueColor: AlwaysStoppedAnimation(AppColors.blue),
-          )),
-        ])),
+        sectionCard(
+            margin: const EdgeInsets.only(bottom: 12),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.trending_up_rounded,
+                    size: 16, color: AppColors.blue),
+                const SizedBox(width: 8),
+                Text(AppStrings.t('tasks.progress'),
+                    style: GoogleFonts.inter(
+                        fontSize: 13, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                Text('${progress.toStringAsFixed(0)}%',
+                    style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.blue,
+                        fontSize: 15)),
+              ]),
+              const SizedBox(height: 12),
+              ClipRRect(
+                  borderRadius: AppRadius.rMd,
+                  child: LinearProgressIndicator(
+                    value: progress / 100,
+                    minHeight: 10,
+                    backgroundColor: AppColors.blueLight,
+                    valueColor: AlwaysStoppedAnimation(AppColors.blue),
+                  )),
+            ])),
 
         // Completion evidence: the site photo the worker had to take before the
         // task could be marked done, plus its submission time. This is the
         // manager's review surface — without it the photo would be stored
         // but invisible.
         if (_completionPhotoUrl != null && _completionPhotoUrl!.isNotEmpty)
-          sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.photo_camera_outlined, size: 16, color: AppColors.green),
-              const SizedBox(width: 8),
-              Text('Completion Photo',
-                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text(DateHelper.tryFormatShort(_completionPhotoAt),
-                  style: GoogleFonts.inter(
-                      fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-            ]),
-            const SizedBox(height: 12),
-            GestureDetector(
-              onTap: _openEvidencePhoto,
-              child: ClipRRect(
-                borderRadius: AppRadius.rMd,
-                child: Image.network(
-                  ApiService().taskCompletionPhotoUrl(
-                      (_task['task_id'] as num).toInt()),
-                  headers: ApiService().authHeaders,
-                  height: 200,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  loadingBuilder: (c, child, progress) => progress == null
-                      ? child
-                      : Container(
+          sectionCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Icon(Icons.photo_camera_outlined,
+                          size: 16, color: AppColors.green),
+                      const SizedBox(width: 8),
+                      Text('Completion Photo',
+                          style: GoogleFonts.inter(
+                              fontSize: 13, fontWeight: FontWeight.w700)),
+                      const Spacer(),
+                      Text(DateHelper.tryFormatShort(_completionPhotoAt),
+                          style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                              fontWeight: FontWeight.w600)),
+                    ]),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: _openEvidencePhoto,
+                      child: ClipRRect(
+                        borderRadius: AppRadius.rMd,
+                        child: Image.network(
+                          ApiService().taskCompletionPhotoUrl(
+                              (_task['task_id'] as num).toInt()),
+                          headers: ApiService().authHeaders,
                           height: 200,
-                          alignment: Alignment.center,
-                          color: AppColors.border,
-                          child: const SizedBox(
-                              width: 20, height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2)),
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          loadingBuilder: (c, child, progress) =>
+                              progress == null
+                                  ? child
+                                  : Container(
+                                      height: 200,
+                                      alignment: Alignment.center,
+                                      color: AppColors.border,
+                                      child: const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2)),
+                                    ),
+                          errorBuilder: (c, e, s) => Container(
+                            height: 120,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                                color: AppColors.border,
+                                borderRadius: AppRadius.rMd),
+                            child: Text('Photo unavailable',
+                                style: GoogleFonts.inter(
+                                    fontSize: 12, color: AppColors.textMuted)),
+                          ),
                         ),
-                  errorBuilder: (c, e, s) => Container(
-                    height: 120,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                        color: AppColors.border, borderRadius: AppRadius.rMd),
-                    child: Text('Photo unavailable',
-                        style: GoogleFonts.inter(
-                            fontSize: 12, color: AppColors.textMuted)),
-                  ),
-                ),
-              ),
-            ),
-            if (_completionNote != null && _completionNote!.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(_completionNote!,
-                  style: GoogleFonts.inter(
-                      fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-            ],
-          ])),
+                      ),
+                    ),
+                    if (_completionNote != null &&
+                        _completionNote!.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(_completionNote!,
+                          style: GoogleFonts.inter(
+                              fontSize: 13,
+                              color: AppColors.textSecondary,
+                              height: 1.4)),
+                    ],
+                  ])),
+
+        if (status == 'submitted')
+          sectionCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(AppSettings.t(
+                      'Review the worker’s completion photo before approving.',
+                      '请先查看工人提交的完成照片，再决定是否通过。',
+                      'Semak foto penyiapan pekerja sebelum meluluskan.')),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, children: [
+                    ElevatedButton.icon(
+                      onPressed: _reviewing
+                          ? null
+                          : () => _reviewCompletion('approved'),
+                      icon: const Icon(Icons.verified_rounded),
+                      label: Text(AppSettings.t('Approve', '通过', 'Luluskan')),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _reviewing
+                          ? null
+                          : () => _reviewCompletion('rejected'),
+                      icon: const Icon(Icons.assignment_late_rounded),
+                      label: Text(AppSettings.t(
+                          'Request rework', '要求返工', 'Minta kerja semula')),
+                    ),
+                  ]),
+                ],
+              )),
 
         // Progress update entry (only while the task is in progress)
         if (status == 'in_progress')
-          sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.tune_rounded, size: 16, color: AppColors.blue),
-              const SizedBox(width: 8),
-              Text(AppStrings.t('tasks.updateProgress'), style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
-            ]),
-            const SizedBox(height: 4),
-            Row(children: [
-              Expanded(child: Slider(
-                value: _progressInput,
-                min: 0, max: 100, divisions: 20,
-                label: '${_progressInput.round()}%',
-                onChanged: (v) => setState(() => _progressInput = v),
-              )),
-              Text('${_progressInput.round()}%',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: AppColors.blue, fontSize: 14)),
-            ]),
-            TextField(
-              controller: _progressNoteCtrl,
-              maxLines: 2,
-              decoration: InputDecoration(
-                hintText: AppStrings.t('tasks.progressNoteHint'),
-                isDense: true,
-                border: OutlineInputBorder(borderRadius: AppRadius.rMd),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(width: double.infinity, child: ElevatedButton(
-              onPressed: _saveProgress,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.blue, foregroundColor: AppColors.onAccent,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              child: Text(AppStrings.t('tasks.saveProgress'),
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 13)),
-            )),
-          ])),
+          sectionCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Icon(Icons.tune_rounded, size: 16, color: AppColors.blue),
+                      const SizedBox(width: 8),
+                      Text(AppStrings.t('tasks.updateProgress'),
+                          style: GoogleFonts.inter(
+                              fontSize: 13, fontWeight: FontWeight.w700)),
+                    ]),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      Expanded(
+                          child: Slider(
+                        value: _progressInput,
+                        min: 0,
+                        max: 100,
+                        divisions: 20,
+                        label: '${_progressInput.round()}%',
+                        onChanged: (v) => setState(() => _progressInput = v),
+                      )),
+                      Text('${_progressInput.round()}%',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.blue,
+                              fontSize: 14)),
+                    ]),
+                    TextField(
+                      controller: _progressNoteCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: AppStrings.t('tasks.progressNoteHint'),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: AppRadius.rMd),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: _saveProgress,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.blue,
+                            foregroundColor: AppColors.onAccent,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: Text(AppStrings.t('tasks.saveProgress'),
+                              style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w700, fontSize: 13)),
+                        )),
+                  ])),
 
         // Timeline: automatic status/progress history
-        sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(Icons.history_rounded, size: 16, color: AppColors.textMuted),
-            const SizedBox(width: 8),
-            Text(AppStrings.t('tasks.timeline'), style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
-          ]),
-          const SizedBox(height: 12),
-          if (_logsLoading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
-            ),
-          if (!_logsLoading && _logs.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(AppStrings.t('tasks.noTimeline'),
-                  style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted)),
-            ),
-          ..._logs.asMap().entries.map((e) => TimelineTile(entry: e.value, isFirst: e.key == 0)),
-        ])),
+        sectionCard(
+            margin: const EdgeInsets.only(bottom: 12),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.history_rounded,
+                    size: 16, color: AppColors.textMuted),
+                const SizedBox(width: 8),
+                Text(AppStrings.t('tasks.timeline'),
+                    style: GoogleFonts.inter(
+                        fontSize: 13, fontWeight: FontWeight.w700)),
+              ]),
+              const SizedBox(height: 12),
+              if (_logsLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Center(
+                      child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))),
+                ),
+              if (!_logsLoading && _logs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(AppStrings.t('tasks.noTimeline'),
+                      style: GoogleFonts.inter(
+                          fontSize: 13, color: AppColors.textMuted)),
+                ),
+              ..._logs.asMap().entries.map(
+                  (e) => TimelineTile(entry: e.value, isFirst: e.key == 0)),
+            ])),
 
         // Due date
         if (t['due_date'] != null)
-          sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Row(children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: AppColors.yellowLight, borderRadius: AppRadius.rMd),
-              child: Icon(Icons.event_outlined, size: 16, color: AppColors.yellow),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(AppStrings.t('tasks.dueDate'), style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-                Text(DateHelper.tryFormatShort(t['due_date']),
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 14)),
-              ]),
-            ),
-          ])),
-
-        // Assigned worker card
-        sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(Icons.person_outline_rounded, size: 16, color: AppColors.textMuted),
-            const SizedBox(width: 8),
-            Text(AppStrings.t('tasks.assignedWorker'), style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
-          ]),
-          const SizedBox(height: 12),
-          if (_assignedWorkers.isNotEmpty) ...[
-            ..._assignedWorkers.map((w) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(children: [
-                initialsAvatar(w['name'] ?? '?', radius: 22),
-                const SizedBox(width: 12),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(w['name'] ?? '-', style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15)),
-                  Text(TradeLevels.strict(w['trade'] as String?) ?? '—', style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 14)),
-                ])),
-                Icon(Icons.check_circle_rounded, color: AppColors.green, size: 20),
-              ]),
-            )),
-            const SizedBox(height: 8),
-          ] else
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+          sectionCard(
+              margin: const EdgeInsets.only(bottom: 12),
               child: Row(children: [
                 Container(
-                  width: 44, height: 44,
-                  decoration: BoxDecoration(color: AppColors.border, shape: BoxShape.circle),
-                  child: Icon(Icons.person_add_outlined, color: AppColors.textMuted, size: 20),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                      color: AppColors.yellowLight,
+                      borderRadius: AppRadius.rMd),
+                  child: Icon(Icons.event_outlined,
+                      size: 16, color: AppColors.yellow),
                 ),
                 const SizedBox(width: 12),
-                Text(AppStrings.t('tasks.noWorkerAssigned'), style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 13)),
-              ]),
-            ),
-          // Auto Assign (AI suggestion) button
-          if (!_autoAssigning) ...[
-            const SizedBox(height: 4),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _autoAssign,
-                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: const Text('Auto Assign Worker',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: AppColors.accentInk,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(AppStrings.t('tasks.dueDate'),
+                            style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: AppColors.textMuted,
+                                fontWeight: FontWeight.w600)),
+                        Text(DateHelper.tryFormatShort(t['due_date']),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                                fontWeight: FontWeight.w700, fontSize: 14)),
+                      ]),
                 ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(children: [
-              Expanded(
-                child: Text(AppStrings.t('tasks.autoAssignSameProject'),
+              ])),
+
+        // Assigned worker card
+        sectionCard(
+            margin: const EdgeInsets.only(bottom: 12),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.person_outline_rounded,
+                    size: 16, color: AppColors.textMuted),
+                const SizedBox(width: 8),
+                Text(AppStrings.t('tasks.assignedWorker'),
                     style: GoogleFonts.inter(
-                        fontSize: 12, color: AppColors.textSecondary)),
-              ),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary)),
+              ]),
+              const SizedBox(height: 12),
+              if (_assignedWorkers.isNotEmpty) ...[
+                ..._assignedWorkers.map((w) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(children: [
+                        initialsAvatar(w['name'] ?? '?', radius: 22),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(w['name'] ?? '-',
+                                  style: GoogleFonts.inter(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15)),
+                              Text(
+                                  TradeLevels.strict(w['trade'] as String?) ??
+                                      '—',
+                                  style: GoogleFonts.inter(
+                                      color: AppColors.textMuted,
+                                      fontSize: 14)),
+                            ])),
+                        Icon(Icons.check_circle_rounded,
+                            color: AppColors.green, size: 20),
+                      ]),
+                    )),
+                const SizedBox(height: 8),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                          color: AppColors.border, shape: BoxShape.circle),
+                      child: Icon(Icons.person_add_outlined,
+                          color: AppColors.textMuted, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(AppStrings.t('tasks.noWorkerAssigned'),
+                        style: GoogleFonts.inter(
+                            color: AppColors.textMuted, fontSize: 13)),
+                  ]),
+                ),
+              // Auto Assign (AI suggestion) button
+              if (!_autoAssigning) ...[
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _autoAssign,
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: const Text('Auto Assign Worker',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: AppColors.accentInk,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape:
+                          RoundedRectangleBorder(borderRadius: AppRadius.rMd),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Expanded(
+                    child: Text(AppStrings.t('tasks.autoAssignSameProject'),
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+                  SizedBox(
+                    height: 28,
+                    child: FittedBox(
+                      child: Switch(
+                        value: _autoAssignSameProject,
+                        activeTrackColor: AppColors.green,
+                        onChanged: (v) =>
+                            setState(() => _autoAssignSameProject = v),
+                      ),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+              ] else ...[
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: null,
+                    icon: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AppColors.accentInk),
+                    ),
+                    label: const Text('Assigning…',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: AppColors.accentInk,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape:
+                          RoundedRectangleBorder(borderRadius: AppRadius.rMd),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              // Change / Assign button
               SizedBox(
-                height: 28,
-                child: FittedBox(
-                  child: Switch(
-                    value: _autoAssignSameProject,
-                    activeTrackColor: AppColors.green,
-                    onChanged: (v) =>
-                        setState(() => _autoAssignSameProject = v),
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _openAssignSheet,
+                  icon: Icon(
+                    _assignedWorkers.isNotEmpty
+                        ? Icons.swap_horiz_rounded
+                        : Icons.person_search_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    _assignedWorkers.isNotEmpty
+                        ? AppStrings.t('tasks.changeAssignment')
+                        : AppStrings.t('tasks.assignWorker'),
+                    style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.accent,
+                    side: BorderSide(color: AppColors.accent),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
                   ),
                 ),
               ),
-            ]),
-            const SizedBox(height: 8),
-          ] else ...[
-            const SizedBox(height: 4),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: null,
-                icon: SizedBox(
-                  width: 16, height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentInk),
-                ),
-                label: const Text('Assigning…',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: AppColors.accentInk,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-          // Change / Assign button
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _openAssignSheet,
-              icon: Icon(
-                _assignedWorkers.isNotEmpty ? Icons.swap_horiz_rounded : Icons.person_search_rounded,
-                size: 18,
-              ),
-              label: Text(
-                _assignedWorkers.isNotEmpty ? AppStrings.t('tasks.changeAssignment') : AppStrings.t('tasks.assignWorker'),
-                style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                side: BorderSide(color: AppColors.accent),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
-              ),
-            ),
-          ),
-        ])),
+            ])),
       ]),
     );
   }

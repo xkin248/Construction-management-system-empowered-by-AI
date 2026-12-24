@@ -68,7 +68,12 @@ def _bootstrap_database() -> None:
         renamed = ensure_manager_rename(engine)
         if renamed:
             logger.info("Supervisor->Manager migration: %s", ", ".join(renamed))
-        Base.metadata.create_all(bind=engine)
+        # Keep creation and protection of the deletion queue in one database
+        # transaction: Supabase exposes public tables through its data API.
+        with engine.begin() as conn:
+            Base.metadata.create_all(bind=conn)
+            if conn.dialect.name == "postgresql":
+                conn.execute(text("ALTER TABLE public.project_deletion_objects ENABLE ROW LEVEL SECURITY"))
         # Existing SQLite databases don't get new columns via create_all — patch them.
         ensure_settings_columns(engine)
         ensure_fcm_columns(engine)
@@ -164,9 +169,12 @@ async def lifespan(_app: FastAPI):
     instead of failing the platform's port scan.
     """
     _start_background_sweeper()
+    from app import project_cleanup_scheduler
+    project_cleanup_scheduler.start()
     try:
         yield
     finally:
+        project_cleanup_scheduler.stop()
         _stop_background_sweeper()
 
 

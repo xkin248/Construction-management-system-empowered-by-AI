@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from typing import List
 from datetime import date, datetime, time as dtime
 
-from app.database import Base, get_db
+from app.database import get_db
+from app.project_deletion import delete_project_records
 from app.models import Project, Worker, Task, AttendanceLog
 from app.schemas import ProjectCreate, ProjectOut, DashboardKPI
 from app.schemas import CurrentUser
@@ -132,23 +132,15 @@ def dp(
     p = db.query(Project).filter(Project.project_id == pid).with_for_update().one_or_none()
     if p is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    # Preserve workers and field/audit records.  Do not rely on ORM cascades
-    # (which may detach workers) or SQLite's optional foreign-key enforcement.
-    for table in Base.metadata.tables.values():
-        for column in table.columns:
-            if any(fk.target_fullname == "projects.project_id" for fk in column.foreign_keys):
-                if db.execute(select(column).where(column == pid).limit(1)).first() is not None:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Project has associated records and cannot be deleted. Keep its tasks, workers, attendance and evidence safe.",
-                    )
     try:
-        db.delete(p)
-        db.commit()
+        queued = delete_project_records(db, p)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Project has associated records and cannot be deleted.")
-    return {"status":"ok","msg":"Deleted successfully"}
+        raise HTTPException(status_code=409, detail="Project changed while deleting. Please try again.")
+    except ValueError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project contains an unsafe file path; contact support.")
+    return {"status": "ok", "msg": "Project deleted; stored files are queued for cleanup", "objects_queued": queued}
 
 @router.get("/dashboard/kpi", response_model=DashboardKPI)
 def kpi(user: CurrentUser = Depends(require_site_manager), db=Depends(get_db)):

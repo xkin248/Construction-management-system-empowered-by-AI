@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.database import get_db
-from app.models import Project, Manager, Task, Worker, AttendanceLog
+from app.models import Project, Manager, Task, Worker, AttendanceLog, ProjectDeletionObject
 from app.routers.ai import router as ai_router
 from app.routers.ai_task import router as tasks_router
 from app.routers.auth import mk_tok
@@ -85,34 +85,39 @@ def test_manager_can_delete_own_empty_project_but_worker_cannot(api, scoped, db)
     assert db.get(Project, project_id) is None
 
 
-def test_project_deletion_preserves_workers_and_tasks(api, scoped, db):
+def test_project_deletion_keeps_worker_account_but_removes_tasks(api, scoped, db):
     project_id = scoped['project_a']
-    assert api.delete(f'/api/projects/{project_id}', headers=scoped['alpha']).status_code == 409
-    assert db.get(Project, project_id) is not None
-    assert db.get(Worker, scoped['worker_id']).project_id == project_id
-    assert db.get(Task, scoped['own_task']).project_id == project_id
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['alpha']).status_code == 200
+    db.expire_all()
+    assert db.get(Project, project_id) is None
+    assert db.get(Worker, scoped['worker_id']).project_id is None
+    assert db.get(Task, scoped['own_task']) is None
+    assert db.get(Project, scoped['project_b']) is not None
 
 
-def test_project_deletion_preserves_attendance_evidence(api, scoped, db):
+def test_project_deletion_queues_attendance_evidence(api, scoped, db):
     project_id = scoped['project_b']
     record = AttendanceLog(project_id=project_id, in_photo_path='private-evidence.jpg')
     db.add(record)
     db.commit()
     attendance_id = record.attendance_id
-    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 409
-    assert db.get(AttendanceLog, attendance_id).project_id == project_id
-    assert db.get(Project, project_id) is not None
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 200
+    db.expire_all()
+    assert db.get(AttendanceLog, attendance_id) is None
+    assert db.get(Project, project_id) is None
+    assert db.query(ProjectDeletionObject).filter_by(object_key='private-evidence.jpg').count() == 1
 
 
-def test_project_deletion_preserves_unassigned_tasks(api, scoped, db):
+def test_project_deletion_removes_unassigned_tasks(api, scoped, db):
     project_id = scoped['project_b']
     task = Task(task_name='Scheduled work', project_id=project_id)
     db.add(task)
     db.commit()
     task_id = task.task_id
-    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 409
-    assert db.get(Task, task_id).project_id == project_id
-    assert db.get(Project, project_id) is not None
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 200
+    db.expire_all()
+    assert db.get(Task, task_id) is None
+    assert db.get(Project, project_id) is None
 
 
 def test_worker_only_reads_and_updates_an_assigned_task(api, scoped):

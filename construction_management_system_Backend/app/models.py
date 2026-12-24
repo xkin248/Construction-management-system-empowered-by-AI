@@ -37,6 +37,17 @@ class Project(Base):
     workers = relationship("Worker", back_populates="project")
     tasks = relationship("Task", back_populates="project")
 
+
+class ProjectDeletionObject(Base):
+    """Durable retry queue for objects belonging to deleted projects."""
+    __tablename__ = "project_deletion_objects"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    object_key = Column(String(1000), nullable=False)
+    bucket = Column(String(200), nullable=False)
+    attempts = Column(Integer, nullable=False, server_default="0")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("bucket", "object_key", name="uq_project_deletion_object"),)
+
 class Worker(Base):
     __tablename__ = "workers"
     worker_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
