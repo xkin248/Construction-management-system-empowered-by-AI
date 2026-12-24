@@ -46,6 +46,9 @@ class _FilesPageState extends State<FilesPage> {
   String _selectedCategory = kFileCategories.first;
   bool _gridMode = true;
   int? _pendingPreviewFileId;
+  int _loadVersion = 0;
+  int? _loadedProjectId;
+  String? _loadedCategory;
 
   /// Drives the always-available scrollbar of the list/grid.
   final ScrollController _scrollCtrl = ScrollController();
@@ -106,9 +109,15 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   Future<void> _load() async {
+    final version = ++_loadVersion;
+    final requestedProject = _selectedProjectId;
+    final requestedCategory = _selectedCategory;
     setState(() {
       _loading = true;
       _loadError = null;
+      if (_loadedProjectId != requestedProject || _loadedCategory != requestedCategory) {
+        _files = [];
+      }
     });
     try {
       // One directory at a time: every chip maps to a single backend category.
@@ -117,28 +126,34 @@ class _FilesPageState extends State<FilesPage> {
         // deleted project must not remain selected after the user retries.
         ProjectCache.get(ApiService(), forceRefresh: true),
         ApiService().getFiles(
-          pid: _selectedProjectId,
-          category: _selectedCategory,
+          pid: requestedProject,
+          category: requestedCategory,
         ),
       ];
       final results = await Future.wait(futures);
+      if (!mounted || version != _loadVersion) return;
       _projects = results[0].cast<Map<String, dynamic>>();
       final validIds =
           _projects.map((p) => p['project_id']).whereType<int>().toSet();
       if (_selectedProjectId != null &&
           !validIds.contains(_selectedProjectId)) {
         _selectedProjectId = null;
+        await _load();
+        return;
       }
       final rawFiles = <dynamic>[...results[1] as List];
       _files = rawFiles
           .map((e) => FileItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
+      _loadedProjectId = requestedProject;
+      _loadedCategory = requestedCategory;
       _openPendingPreview();
     } catch (e) {
+      if (!mounted || version != _loadVersion) return;
       _loadError = e;
       toast('Failed to load files: $e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
     }
   }
 
@@ -567,7 +582,9 @@ class _FilesPageState extends State<FilesPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<int?>(
-                    value: _selectedProjectId,
+                    value: _projects.any((p) => p['project_id'] == _selectedProjectId)
+                        ? _selectedProjectId
+                        : null,
                     isExpanded: true,
                     icon: Padding(
                       padding: EdgeInsets.only(right: 8),
@@ -598,7 +615,16 @@ class _FilesPageState extends State<FilesPage> {
                             child: Text(p['project_name'] ?? ''),
                           ))),
                     ],
-                    onChanged: (v) => ProjectScope.select(v),
+                    onChanged: (v) {
+                      if (ProjectScope.activeProjectId.value == v) {
+                        if (_selectedProjectId != v) {
+                          setState(() => _selectedProjectId = v);
+                          _load();
+                        }
+                      } else {
+                        ProjectScope.select(v);
+                      }
+                    },
                   ),
                 ),
               ),
@@ -629,6 +655,20 @@ class _FilesPageState extends State<FilesPage> {
           ]),
         ),
         // â”€â”€ Category filter chips â”€â”€
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              AppSettings.t(
+                'These four folders are available automatically for every project. Select a project above to see its files.',
+                '每个项目都会自动拥有这四个文件夹。请在上方选择项目，查看该项目的文件。',
+                'Empat folder ini tersedia secara automatik untuk setiap projek. Pilih projek di atas untuk melihat failnya.',
+              ),
+              style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary),
+            ),
+          ),
+        ),
         SizedBox(
           height: 48,
           child: ListView.separated(

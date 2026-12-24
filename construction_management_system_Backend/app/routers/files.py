@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
@@ -101,9 +101,24 @@ async def upload_file(
     file: UploadFile,
     file_category: Optional[str] = None,
     project_id: Optional[int] = None,
+    form_file_category: Optional[str] = Form(None, alias="file_category"),
+    form_project_id: Optional[int] = Form(None, alias="project_id"),
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_site_manager)
 ):
+    # The mobile/web clients send these alongside the file as multipart form
+    # fields; older integrations may supply the same names in the query string.
+    # Never silently choose between contradictory destinations.
+    if project_id is not None and form_project_id is not None and project_id != form_project_id:
+        raise HTTPException(status_code=400, detail="Conflicting project IDs")
+    if file_category is not None and form_file_category is not None:
+        try:
+            if normalise_category(file_category) != normalise_category(form_file_category):
+                raise HTTPException(status_code=400, detail="Conflicting file categories")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    project_id = project_id if project_id is not None else form_project_id
+    file_category = file_category if file_category is not None else form_file_category
     if project_id is not None:
         project_for_user(db, current_user, project_id, manager_only=True)
     # The Files tab has exactly four drawers. An explicit value must be one of

@@ -62,6 +62,9 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
   bool get _isClosed =>
       _status == 'completed' || _status == 'approved' || _status == 'verified';
   bool get _isRejected => _status == 'rejected';
+  bool get _canSubmitCompletion =>
+      _task?['completion_assignee_worker_id'] == null ||
+      _task?['can_submit_completion'] == true;
 
   int get _progress {
     final raw = _task?['progress'];
@@ -429,6 +432,13 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
         if (_isSubmittedState && !_isClosed) _reviewBanner(),
         if (_isClosed) _reviewBanner(isClosed: true),
         if (_isRejected) _reviewBanner(isRejected: true),
+        if (t['completion_assignee_worker_id'] != null && !_isClosed && !_isSubmittedState)
+          _card(
+            title: wT(en: 'Completion photo', ms: 'Foto penyiapan', zh: '完成照片'),
+            child: Text(_canSubmitCompletion
+                ? wT(en: 'Your manager asked you to take and submit the completion photo.', ms: 'Pengurus meminta anda mengambil dan menghantar foto penyiapan.', zh: '经理指定你拍摄并提交完成照片。')
+                : wT(en: 'Your manager assigned another worker to submit the completion photo.', ms: 'Pengurus telah memilih pekerja lain untuk menghantar foto penyiapan.', zh: '经理已指定其他工人提交完成照片。')),
+          ),
 
         _card(
           title: wT(en: 'Details', ms: 'Butiran', zh: '任务信息'),
@@ -796,7 +806,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             loading: _busy,
             loadingLabel:
                 wT(en: 'Submitting…', ms: 'Menghantar…', zh: '正在提交…'),
-            onPressed: _busy ? null : _markCompleted,
+            onPressed: _busy || !_canSubmitCompletion ? null : _markCompleted,
             height: 52,
           ),
         ],
@@ -810,7 +820,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             loading: _busy,
             loadingLabel: wT(
                 en: 'Submitting...', ms: 'Menghantar...', zh: 'Submitting...'),
-            onPressed: _busy ? null : _markCompleted,
+            onPressed: _busy || !_canSubmitCompletion ? null : _markCompleted,
             height: 52,
           ),
         if (!canStart && !canAct && !canResubmit) ...[

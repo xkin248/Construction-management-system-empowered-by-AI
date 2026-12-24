@@ -71,6 +71,14 @@ def _trade_from_payload(payload: Dict[str, Any]) -> Optional[str]:
         raise HTTPException(422, str(exc))
 
 
+def _specialty_from_payload(payload: Dict[str, Any]) -> Optional[str]:
+    """Validate the optional specialty on both create and manager edit."""
+    try:
+        return normalise_specialty(payload.get("required_specialty"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 def _authorize_task_access(db: Session, task: Task, user: CurrentUser) -> None:
     """Enforce ownership before exposing or changing a task."""
     if user.user_type == "manager":
@@ -305,6 +313,8 @@ def _set_task_workers(db: Session, task: Task, worker_ids: List[int]) -> List[in
         worker = _validate_worker(db, task.project_id, wid)
         if worker and worker.worker_id not in valid_ids:
             valid_ids.append(worker.worker_id)
+    if task.completion_assignee_worker_id is not None and task.completion_assignee_worker_id not in valid_ids:
+        raise HTTPException(409, "Clear or change the completion photo assignee before removing them from the task")
     # Explicitly delete existing links before writing the new assignment, then
     # flush so the DELETE is emitted before the new INSERTs. Under SQLAlchemy
     # 2.0, replacing task.task_workers with a new list does NOT remove the old
@@ -581,6 +591,7 @@ def create_task(
         priority=str(payload.get("priority") or "medium").strip().lower(),
         status=status,
         trade=_trade_from_payload(payload),
+        required_specialty=_specialty_from_payload(payload),
         due_date=_parse_date(payload.get("due_date") or payload.get("due")),
         # Planned start of the work window (manager form). Optional: when it
         # is omitted the column stays empty and is stamped automatically the
@@ -614,7 +625,7 @@ def complete_task_with_photo(
     photo is stored on the task row and replayed through the authenticated
     ``GET /tasks/{id}/completion-photo`` endpoint.
     """
-    task = db.query(Task).options(*_task_load_options()).get(task_id)
+    task = db.query(Task).filter(Task.task_id == task_id).with_for_update().first()
     if not task:
         raise HTTPException(404, "Task does not exist")
 
@@ -627,6 +638,14 @@ def complete_task_with_photo(
     )
     if not assigned:
         raise HTTPException(403, "This task is not assigned to you")
+
+    if task.completion_assignee_worker_id is not None:
+        if task.completion_assignee_worker_id != worker.worker_id:
+            raise HTTPException(403, "Another worker has been assigned to submit the completion photo")
+        if worker.project_id != task.project_id:
+            raise HTTPException(403, "The completion photo assignee is no longer in this project")
+        if not str(payload.get("photo_base64") or "").strip():
+            raise HTTPException(400, "A new completion photo is required")
 
     old_status = (task.status or "pending").lower()
     is_resubmission = old_status == "rejected"
@@ -797,6 +816,62 @@ def get_task(
     if not task:
         raise HTTPException(404, "Task does not exist")
     _authorize_task_access(db, task, user)
+    result = _serialize_task(task)
+    result["can_submit_completion"] = (
+        user.user_type == "worker"
+        and (task.completion_assignee_worker_id is None or task.completion_assignee_worker_id == user.id)
+    )
+    return result
+
+
+@router.put("/tasks/{task_id}/completion-assignee")
+def assign_completion_photo_worker(
+    task_id: int,
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: CurrentUser = Depends(require_site_manager),
+    db: Session = Depends(get_db),
+):
+    """Designate one project worker to submit completion evidence, or clear it."""
+    task = db.query(Task).filter(Task.task_id == task_id).with_for_update().first()
+    if not task:
+        raise HTTPException(404, "Task does not exist")
+    _authorize_task_access(db, task, user)
+    if (task.status or "pending").lower() not in {"pending", "in_progress", "rejected"}:
+        raise HTTPException(409, "Photo responsibility can only be changed on an open task")
+    if "worker_id" not in payload:
+        raise HTTPException(422, "worker_id is required; use null to clear the assignee")
+    worker_id = payload["worker_id"]
+    if worker_id is not None and (isinstance(worker_id, bool) or not isinstance(worker_id, int) or worker_id <= 0):
+        raise HTTPException(422, "worker_id must be a positive integer or null")
+    worker = db.get(Worker, worker_id) if worker_id is not None else None
+    if worker_id is not None and not worker:
+        raise HTTPException(404, "Worker does not exist")
+    if worker is not None and worker.project_id != task.project_id:
+        raise HTTPException(403, "Worker must belong to this project")
+    if task.completion_assignee_worker_id == worker_id:
+        return _serialize_task(task)
+    if worker is not None:
+        existing_ids = {link.worker_id for link in task.task_workers}
+        if worker.worker_id not in existing_ids:
+            task.task_workers.append(TaskWorker(worker_id=worker.worker_id))
+        if task.assigned_worker_id is None:
+            task.assigned_worker_id = worker.worker_id
+        from app.models import WorkerNotification
+        from app.services.fcm import send_to_device
+        title = "Completion photo requested"
+        content = f'Please take and submit the completion photo for "{task.task_name}".'
+        db.add(WorkerNotification(worker_id=worker.worker_id, title=title, content=content,
+                                  related_entity_type="task", related_entity_id=task.task_id))
+        if worker.fcm_token:
+            send_to_device(worker.fcm_token, title, content, {"type": "task_assigned", "task_id": str(task.task_id), "project_id": str(task.project_id)})
+    task.completion_assignee_worker_id = worker_id
+    db.add(TaskProgressLog(
+        task_id=task.task_id, from_status=task.status, to_status=task.status,
+        action="photo_assignment", changed_by_id=user.id, changed_by_name=user.name,
+        note=(f"Completion photo assigned to {worker.name}" if worker else "Completion photo assignment cleared"),
+    ))
+    db.commit()
+    task = db.query(Task).options(*_task_load_options()).get(task_id)
     return _serialize_task(task)
 
 
@@ -815,7 +890,7 @@ def update_task(
     ``POST /tasks/{id}/complete`` instead, so the photo gate lives on both
     paths.
     """
-    task = db.query(Task).options(*_task_load_options()).get(task_id)
+    task = db.query(Task).filter(Task.task_id == task_id).with_for_update().first()
     if not task:
         raise HTTPException(404, "Task does not exist")
     old_project_id = task.project_id
@@ -849,6 +924,8 @@ def update_task(
     if "project_id" in payload or "project" in payload:
         project = _project_from_payload(payload, db)
         project_for_user(db, user, project.project_id, manager_only=True)
+        if task.completion_assignee_worker_id is not None and project.project_id != task.project_id:
+            raise HTTPException(409, "Clear the completion photo assignment before moving the task")
         task.project_id = project.project_id
 
     if "priority" in payload and payload.get("priority") is not None:
@@ -950,6 +1027,9 @@ def update_task(
         # the pair (prediction, corrected label) can be used for evaluation.
         if (new_trade or "") != (previous_trade or ""):
             mark_decision_overridden(db, task.task_id, new_trade)
+
+    if "required_specialty" in payload:
+        task.required_specialty = _specialty_from_payload(payload)
 
     if "due_date" in payload or "due" in payload:
         task.due_date = _parse_date(payload.get("due_date") or payload.get("due"))

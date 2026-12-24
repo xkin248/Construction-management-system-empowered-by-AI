@@ -19,6 +19,7 @@ import '../widgets/loading_skeleton.dart';
 import '../widgets/failure_state.dart';
 import '../widgets/app_scrollbar.dart';
 import '../widgets/project_card.dart';
+import '../widgets/project_delete_confirmation.dart';
 import '../widgets/worker_list_card.dart';
 import '../widgets/file_tiles.dart';
 import 'tasks_page.dart' show TaskDetailPage;
@@ -174,6 +175,7 @@ class ProjectsPage extends StatefulWidget {
 }
 
 class _ProjectsPageState extends State<ProjectsPage> {
+  bool _deletingProject = false;
   bool ld = true;
   List projects = [];
   Object? _loadError;
@@ -495,6 +497,31 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
+  Future<void> _deleteProject(Map p) async {
+    if (_deletingProject) return;
+    final pid = p['project_id'];
+    if (pid is! int) return;
+    setState(() => _deletingProject = true);
+    try {
+      final confirmed = await confirmProjectDeletion(context, '${p['project_name'] ?? ''}');
+      if (!confirmed || !mounted) return;
+      await ApiService().deleteProject(pid);
+      ProjectCache.invalidate();
+      if (!mounted) return;
+      toast(_t('Project deleted.', '项目已删除。', 'Projek dipadam.'));
+      await _load(forceRefresh: true);
+    } on DioException catch (e) {
+      if (!mounted) return;
+      toast(e.response?.statusCode == 409
+          ? _t('Cannot delete: this project has related records.', '无法删除：此项目仍有关联资料。', 'Tidak dapat memadam: projek ini mempunyai rekod berkaitan.')
+          : _t('Failed to delete project. Please try again.', '删除项目失败，请重试。', 'Gagal memadam projek. Sila cuba lagi.'));
+    } catch (_) {
+      if (mounted) toast(_t('Failed to delete project. Please try again.', '删除项目失败，请重试。', 'Gagal memadam projek. Sila cuba lagi.'));
+    } finally {
+      if (mounted) setState(() => _deletingProject = false);
+    }
+  }
+
   /// Builds one lazy list item; the card itself lives in its own widget so a
   /// scroll rebuild does not re-run this page's whole builder closure.
   Widget _buildCard(Map p, {bool inGrid = false}) {
@@ -507,6 +534,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
           MaterialPageRoute(
               builder: (_) => ProjectDetailPage(projectId: p['project_id']))),
       onEdit: () => _openProjectForm(existing: Map<String, dynamic>.from(p)),
+      onDelete: _deletingProject ? null : () => _deleteProject(p),
       onMarkComplete: () => _markProjectComplete(p),
     );
   }

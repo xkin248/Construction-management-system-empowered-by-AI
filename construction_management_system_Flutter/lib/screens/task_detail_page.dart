@@ -3,12 +3,14 @@ import '../widgets/app_page_intro.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/app_settings.dart';
 import '../services/task_status_notifier.dart';
 import '../utils/date_helper.dart';
 import '../l10n/app_strings.dart';
 import '../constants/trade_levels.dart';
 import '../widgets/tasks/assign_worker_tile.dart';
 import '../widgets/tasks/timeline_tile.dart';
+import '../widgets/task_form.dart';
 
 // ──────────────── Task Detail Page ────────────────
 class TaskDetailPage extends StatefulWidget {
@@ -23,6 +25,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   List _projectWorkers = [];     // all workers in the project
   late Map _task;
   bool _autoAssigning = false;   // auto-assign request in flight
+  bool _editing = false;
+  bool _assigningPhoto = false;
   bool _autoAssignSameProject = true; // keep automatic assignment on this project by default
   List _logs = [];               // task timeline entries (newest first)
   bool _logsLoading = true;      // timeline fetch in flight
@@ -176,20 +180,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   /// Re-fetch this task from the server and sync its worker display.
-  Future<void> _refreshTaskFromServer() async {
-    final pid = _task['project_id'] as int?;
+  Future<bool> _refreshTaskFromServer() async {
     final tid = _task['task_id'];
-    if (pid == null || tid == null) return;
+    if (tid is! int) return false;
     try {
-      final tasks = await ApiService().getTasks(pid);
-      Map? fresh;
-      for (final x in tasks) {
-        if (x['task_id'] == tid) {
-          fresh = Map.from(x);
-          break;
-        }
-      }
-      if (fresh == null || !mounted) return;
+      final fresh = await ApiService().getTask(tid);
+      if (!mounted) return false;
       List assigned = [];
       final raw = fresh['assigned_workers'];
       if (raw is List && raw.isNotEmpty) {
@@ -199,12 +195,87 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         if (single != null) assigned = [single];
       }
       setState(() {
-        _task = fresh!;
+        _task = fresh;
         _assignedWorkers = assigned;
         _readEvidence(_task);
       });
+      return true;
     } catch (_) {
       // Refresh is best-effort; keep showing the current (possibly stale) data.
+      return false;
+    }
+  }
+
+  Future<void> _editTask() async {
+    if (_editing) return;
+    final tid = _task['task_id'];
+    if (tid is! int) return;
+    setState(() => _editing = true);
+    try {
+      // Never open an edit form populated from a stale list item.
+      final latest = await ApiService().getTask(tid);
+      if (!mounted) return;
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (_) => TaskForm(task: Map<String, dynamic>.from(latest)),
+      );
+      if (saved != true || !mounted) return;
+      TaskStatusNotifier.notify();
+      final refreshed = await _refreshTaskFromServer();
+      if (mounted && !refreshed) {
+        toast(AppSettings.t('Saved, but failed to refresh task details.', '已保存，但无法刷新任务详情。', 'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
+      }
+    } catch (_) {
+      if (mounted) toast(AppSettings.t('Could not load task for editing. Please try again.', '无法加载任务进行编辑，请重试。', 'Tidak dapat memuatkan tugas untuk disunting. Sila cuba lagi.'));
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
+  }
+
+  Future<void> _assignCompletionPhoto() async {
+    if (_assigningPhoto) return;
+    final taskId = _task['task_id'];
+    final projectId = _task['project_id'];
+    if (taskId is! int || projectId is! int) return;
+    setState(() => _assigningPhoto = true);
+    try {
+      final workers = await ApiService().getWorkers(pid: projectId);
+      if (!mounted) return;
+      final eligible = workers.whereType<Map>().where((w) => w['project_id'] == projectId && w['worker_id'] is int).toList();
+      final selected = await showDialog<int>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: Text(AppSettings.t('Who will take the completion photo?', '谁负责拍摄完成照片？', 'Siapa akan mengambil foto penyiapan?')),
+          children: [
+            if (eligible.isEmpty)
+              Padding(padding: const EdgeInsets.all(16), child: Text(AppSettings.t('No workers in this project.', '该项目没有工人。', 'Tiada pekerja dalam projek ini.'))),
+            ...eligible.map((w) => SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, w['worker_id'] as int),
+              child: Text('${w['name'] ?? ''}'),
+            )),
+            if (_task['completion_assignee_worker_id'] != null)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, 0),
+                child: Text(AppSettings.t('Clear photo responsibility', '取消照片负责人', 'Kosongkan penanggungjawab foto')),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(AppSettings.t('Cancel', '取消', 'Batal')),
+            ),
+          ],
+        ),
+      );
+      if (selected == null || !mounted) return;
+      await ApiService().assignCompletionPhoto(taskId, selected == 0 ? null : selected);
+      TaskStatusNotifier.notify();
+      final refreshed = await _refreshTaskFromServer();
+      if (mounted) toast(refreshed
+          ? AppSettings.t('Photo responsibility updated.', '照片负责人已更新。', 'Penanggungjawab foto dikemas kini.')
+          : AppSettings.t('Saved, but failed to refresh task details.', '已保存，但无法刷新任务详情。', 'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
+    } catch (_) {
+      if (mounted) toast(AppSettings.t('Could not assign photo responsibility. Please try again.', '无法指定照片负责人，请重试。', 'Tidak dapat menetapkan penanggungjawab foto. Sila cuba lagi.'));
+    } finally {
+      if (mounted) setState(() => _assigningPhoto = false);
     }
   }
 
@@ -455,6 +526,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       appBar: AppBar(
         title: Text(AppStrings.t('tasks.taskDetails'), style: GoogleFonts.inter(fontWeight: FontWeight.w800)),
         actions: [
+          IconButton(
+            onPressed: _editing ? null : _editTask,
+            tooltip: AppSettings.t('Edit task', '编辑任务', 'Sunting tugas'),
+            icon: const Icon(Icons.edit_outlined),
+          ),
           if (_assignedWorkers.isNotEmpty)
             TextButton(
               onPressed: _unassign,
@@ -495,6 +571,19 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           Text(t['description'], style: GoogleFonts.inter(color: AppColors.textSecondary, fontSize: 13.5, height: 1.5)),
         ],
         const SizedBox(height: 24),
+
+        if (status == 'pending' || status == 'in_progress' || status == 'rejected')
+          sectionCard(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(AppSettings.t('Completion photo responsibility', '完成照片负责人', 'Penanggungjawab foto penyiapan'), style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              Text(_assignedWorkers.whereType<Map>().where((w) => w['worker_id'] == t['completion_assignee_worker_id']).map((w) => '${w['name']}').firstOrNull ?? AppSettings.t('No worker designated', '尚未指定工人', 'Belum ada pekerja dipilih'), style: GoogleFonts.inter(color: AppColors.textSecondary)),
+              const SizedBox(height: 8),
+              Text(AppSettings.t('The selected worker will submit a photo for your review.', '所选工人会提交照片供你审核。', 'Pekerja yang dipilih akan menghantar foto untuk semakan anda.'), style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary)),
+              TextButton.icon(onPressed: _assigningPhoto ? null : _assignCompletionPhoto, icon: const Icon(Icons.person_add_alt_1), label: Text(AppSettings.t('Choose worker', '选择工人', 'Pilih pekerja'))),
+            ]),
+          ),
 
         // Progress card
         sectionCard(margin: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -35,7 +35,6 @@ class _TaskFormState extends State<TaskForm> {
   final _fk = GlobalKey<FormState>();
   late final TextEditingController _title;
   late final TextEditingController _desc;
-  late final TextEditingController _hours;
 
   DateTime? _start;
   DateTime? _due;
@@ -54,6 +53,7 @@ class _TaskFormState extends State<TaskForm> {
 
   bool _loadingProjects = true;
   bool _loadingWorkers = false;
+  bool _workersLoadError = false;
   bool _submitting = false;
   bool _aiBusy = false;
 
@@ -65,7 +65,6 @@ class _TaskFormState extends State<TaskForm> {
     final t = widget.task;
     _title = TextEditingController(text: t?['task_name'] ?? '');
     _desc = TextEditingController(text: t?['description'] ?? '');
-    _hours = TextEditingController(text: t?['estimated_hours']?.toString() ?? '');
     _priority = t?['priority'] as String? ?? 'medium';
     _projectId = t?['project_id'] as int? ?? widget.initialProjectId;
     _trade = TradeLevels.normalise(t?['trade'] as String?);
@@ -85,6 +84,9 @@ class _TaskFormState extends State<TaskForm> {
         }
       }
     }
+    if (_selectedWorkerIds.isEmpty && t?['assigned_worker_id'] is int) {
+      _selectedWorkerIds.add(t!['assigned_worker_id'] as int);
+    }
     if (_selectedWorkerIds.isNotEmpty) _requiredWorkers = _selectedWorkerIds.length;
 
     _loadProjects();
@@ -94,7 +96,6 @@ class _TaskFormState extends State<TaskForm> {
   void dispose() {
     _title.dispose();
     _desc.dispose();
-    _hours.dispose();
     super.dispose();
   }
 
@@ -115,7 +116,8 @@ class _TaskFormState extends State<TaskForm> {
         _projectId = _projects.first['project_id'];
       }
     } catch (_) {}
-    if (mounted) setState(() => _loadingProjects = false);
+    if (!mounted) return;
+    setState(() => _loadingProjects = false);
     await _loadWorkers();
   }
 
@@ -125,7 +127,10 @@ class _TaskFormState extends State<TaskForm> {
   Future<void> _loadWorkers() async {
     final pid = _projectId;
     if (pid == null) return;
-    setState(() => _loadingWorkers = true);
+    setState(() {
+      _loadingWorkers = true;
+      _workersLoadError = false;
+    });
     List workers = [];
     Map attendance = {};
     try {
@@ -135,7 +140,15 @@ class _TaskFormState extends State<TaskForm> {
       ]);
       workers = res[0] as List;
       attendance = res[1] as Map;
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadingWorkers = false;
+          _workersLoadError = true;
+        });
+      }
+      return;
+    }
     if (!mounted) return;
     final rows = (attendance['rows'] ?? attendance['workers'] ?? attendance['records'] ?? []) as List;
     _todayStatus.clear();
@@ -151,9 +164,6 @@ class _TaskFormState extends State<TaskForm> {
           .whereType<Map>()
           .map((w) => Map<String, dynamic>.from(w))
           .toList();
-      // Drop selections that no longer belong to the project.
-      final ids = _workers.map((w) => w['worker_id'] as int?).toSet();
-      _selectedWorkerIds.removeWhere((id) => !ids.contains(id));
     });
   }
 
@@ -316,7 +326,9 @@ class _TaskFormState extends State<TaskForm> {
       _say(AppSettings.t('Select a project first', '请先选择项目', 'Pilih projek dahulu'));
       return;
     }
-    if (_start != null && _due != null && _start!.isAfter(_due!)) {
+    if (_start != null && _due != null &&
+        DateTime(_start!.year, _start!.month, _start!.day)
+            .isAfter(DateTime(_due!.year, _due!.month, _due!.day))) {
       _say(AppSettings.t(
         'The start date must be before the due date.',
         '开始日期不能晚于截止日期。',
@@ -339,15 +351,14 @@ class _TaskFormState extends State<TaskForm> {
         'project_id': _projectId,
         'priority': _priority,
         'due_date': _due?.toIso8601String().split('T').first,
-        'estimated_hours': double.tryParse(_hours.text.trim()) ?? 0,
-        if (_trade != null) 'trade': _trade,
-        if (_requiredSpecialty != null) 'required_specialty': _requiredSpecialty,
-        if (_start != null) 'started_at': _start!.toIso8601String(),
+        'trade': _trade,
+        'required_specialty': _requiredSpecialty,
+        if (!_isEdit && _start != null) 'started_at': _start!.toIso8601String(),
       };
       // Send the assignment only when it is meaningful: on create always, on
       // edit only after the manager touched the list — otherwise an empty
       // selection (e.g. workers failed to load) would wipe the existing crew.
-      if (!_isEdit || _assignmentTouched || _selectedWorkerIds.isNotEmpty) {
+      if (!_isEdit || _assignmentTouched) {
         data['worker_ids'] = _selectedWorkerIds.toList();
       }
       if (_isEdit) {
@@ -443,7 +454,7 @@ class _TaskFormState extends State<TaskForm> {
                                         style: GoogleFonts.inter(fontSize: 13)),
                                   ))
                               .toList(),
-                          onChanged: (v) {
+                          onChanged: _isEdit ? null : (v) {
                             if (v == _projectId) return;
                             setState(() {
                               _projectId = v;
@@ -502,7 +513,7 @@ class _TaskFormState extends State<TaskForm> {
                           _fieldLabel(
                               AppSettings.t('Start Date', '开始日期', 'Tarikh Mula')),
                           const SizedBox(height: 6),
-                          _dateButton(_start, _pickStart),
+                          _dateButton(_start, _isEdit ? null : _pickStart),
                         ],
                       ),
                     ),
@@ -522,9 +533,9 @@ class _TaskFormState extends State<TaskForm> {
                   const SizedBox(height: 12),
                   Text(
                     AppSettings.t(
-                      'The start date is the planned kick-off recorded on the task; the crew still only moves it to In Progress once work actually begins.',
-                      '开始日期是记录在任务上的计划开工时间；实际开工仍由现场将任务推进为「进行中」时确认。',
-                      'Tarikh mula ialah permulaan terancang yang direkodkan pada tugas; kerja sebenar tetap ditanda oleh pasukan.',
+                      _isEdit ? 'Start date is read-only to preserve the task history.' : 'The start date is the planned kick-off recorded on the task; the crew still only moves it to In Progress once work actually begins.',
+                      _isEdit ? '开始日期只读，以保留任务历史记录。' : '开始日期是记录在任务上的计划开工时间；实际开工仍由现场将任务推进为「进行中」时确认。',
+                      _isEdit ? 'Tarikh mula hanya boleh dibaca untuk mengekalkan sejarah tugas.' : 'Tarikh mula ialah permulaan terancang yang direkodkan pada tugas; kerja sebenar tetap ditanda oleh pasukan.',
                     ),
                     style: GoogleFonts.inter(fontSize: 11, color: AppColors.textMuted),
                   ),
@@ -547,22 +558,6 @@ class _TaskFormState extends State<TaskForm> {
                                     ))
                                 .toList(),
                             onChanged: (v) => setState(() => _priority = v!),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _fieldLabel(
-                              AppSettings.t('Estimated Days', '预估天数', 'Anggaran Hari')),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            controller: _hours,
-                            keyboardType: TextInputType.number,
-                            decoration: _inputDeco('e.g. 10'),
                           ),
                         ],
                       ),
@@ -641,7 +636,7 @@ class _TaskFormState extends State<TaskForm> {
         Row(children: [
           Expanded(child: _sectionLabel('ASSIGNMENT', '指派工人', 'PENUGASAN')),
           OutlinedButton.icon(
-            onPressed: _aiBusy ? null : _openAiSuggest,
+            onPressed: _aiBusy || _loadingWorkers || _workersLoadError ? null : _openAiSuggest,
             icon: _aiBusy
                 ? const SizedBox(
                     height: 14,
@@ -670,7 +665,7 @@ class _TaskFormState extends State<TaskForm> {
                 color: ready ? AppColors.green : AppColors.textMuted),
           ),
           const Spacer(),
-          if (_selectedWorkerIds.isNotEmpty)
+          if (_selectedWorkerIds.isNotEmpty && !_loadingWorkers && !_workersLoadError)
             TextButton(
               onPressed: () => setState(() {
                 _selectedWorkerIds.clear();
@@ -696,6 +691,12 @@ class _TaskFormState extends State<TaskForm> {
                     height: 18,
                     width: 18,
                     child: CircularProgressIndicator(strokeWidth: 2))),
+          )
+        else if (_workersLoadError)
+          TextButton.icon(
+            onPressed: _loadWorkers,
+            icon: const Icon(Icons.refresh),
+            label: Text(AppSettings.t('Could not load workers. Tap to retry.', '无法加载工人，请点击重试。', 'Tidak dapat memuatkan pekerja. Cuba lagi.')),
           )
         else if (_workers.isEmpty)
           Container(
@@ -876,7 +877,7 @@ class _TaskFormState extends State<TaskForm> {
     );
   }
 
-  Widget _dateButton(DateTime? value, VoidCallback onTap) {
+  Widget _dateButton(DateTime? value, VoidCallback? onTap) {
     return SizedBox(
       height: 46,
       child: OutlinedButton.icon(

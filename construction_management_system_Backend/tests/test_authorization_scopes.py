@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.database import get_db
-from app.models import Project, Manager, Task, Worker
+from app.models import Project, Manager, Task, Worker, AttendanceLog
 from app.routers.ai import router as ai_router
 from app.routers.ai_task import router as tasks_router
 from app.routers.auth import mk_tok
@@ -75,6 +75,44 @@ def test_manager_cannot_access_another_managers_project(api, scoped):
     assert api.get(f"/api/projects/{scoped['project_b']}", headers=scoped["alpha"]).status_code == 403
     assert api.get(f"/api/projects/{scoped['project_b']}/tasks", headers=scoped["alpha"]).status_code == 403
     assert api.delete(f"/api/projects/{scoped['project_b']}", headers=scoped["alpha"]).status_code == 403
+    assert api.put(f"/api/tasks/{scoped['own_task']}", headers=scoped['beta'], json={'task_name': 'Unauthorized'}).status_code == 403
+
+
+def test_manager_can_delete_own_empty_project_but_worker_cannot(api, scoped, db):
+    project_id = scoped['project_b']
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['worker']).status_code == 403
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 200
+    assert db.get(Project, project_id) is None
+
+
+def test_project_deletion_preserves_workers_and_tasks(api, scoped, db):
+    project_id = scoped['project_a']
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['alpha']).status_code == 409
+    assert db.get(Project, project_id) is not None
+    assert db.get(Worker, scoped['worker_id']).project_id == project_id
+    assert db.get(Task, scoped['own_task']).project_id == project_id
+
+
+def test_project_deletion_preserves_attendance_evidence(api, scoped, db):
+    project_id = scoped['project_b']
+    record = AttendanceLog(project_id=project_id, in_photo_path='private-evidence.jpg')
+    db.add(record)
+    db.commit()
+    attendance_id = record.attendance_id
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 409
+    assert db.get(AttendanceLog, attendance_id).project_id == project_id
+    assert db.get(Project, project_id) is not None
+
+
+def test_project_deletion_preserves_unassigned_tasks(api, scoped, db):
+    project_id = scoped['project_b']
+    task = Task(task_name='Scheduled work', project_id=project_id)
+    db.add(task)
+    db.commit()
+    task_id = task.task_id
+    assert api.delete(f'/api/projects/{project_id}', headers=scoped['beta']).status_code == 409
+    assert db.get(Task, task_id).project_id == project_id
+    assert db.get(Project, project_id) is not None
 
 
 def test_worker_only_reads_and_updates_an_assigned_task(api, scoped):

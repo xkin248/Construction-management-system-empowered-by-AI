@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
+import '../services/app_settings.dart';
 import '../utils/date_helper.dart';
 import 'a11y.dart';
 
@@ -16,6 +17,7 @@ class ProjectCard extends StatelessWidget {
     this.inGrid = false,
     required this.onOpen,
     required this.onEdit,
+    this.onDelete,
     this.onMarkComplete,
   });
 
@@ -23,6 +25,7 @@ class ProjectCard extends StatelessWidget {
   final bool inGrid;
   final VoidCallback onOpen;
   final VoidCallback onEdit;
+  final VoidCallback? onDelete;
 
   /// Only invoked when the card shows the "mark complete" affordance.
   final VoidCallback? onMarkComplete;
@@ -86,6 +89,12 @@ class ProjectCard extends StatelessWidget {
                     child: Icon(Icons.edit_outlined, size: 14, color: AppColors.textMuted),
                   ),
                 )),
+                if (onDelete != null)
+                  IconButton(
+                    tooltip: AppSettings.t('Delete project', '删除项目', 'Padam projek'),
+                    onPressed: onDelete,
+                    icon: Icon(Icons.delete_outline_rounded, color: AppColors.red),
+                  ),
               ]),
             ]),
             const SizedBox(height: 4),

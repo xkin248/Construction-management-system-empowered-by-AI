@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:buildsmart/screens/forgot_password_page.dart';
 import 'package:buildsmart/theme/app_theme.dart';
+import 'package:buildsmart/widgets/app_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,5 +48,55 @@ void main() {
 
     final field = tester.widget<TextField>(find.byType(TextField).first);
     expect(field.controller?.text, 'boss@site.com');
+  });
+
+  testWidgets('waits for sending and requires six digits before password entry',
+      (tester) async {
+    final request = Completer<void>();
+    String? requestedEmail;
+    await tester.pumpWidget(wrap(ForgotPasswordPage(
+      initialEmail: 'worker@example.com',
+      requestCode: (email) {
+        requestedEmail = email;
+        return request.future;
+      },
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send verification code'));
+    await tester.pump();
+    expect(requestedEmail, 'worker@example.com');
+    expect(find.text('Step 1 of 2'), findsOneWidget);
+    expect(find.text('New password'), findsNothing);
+
+    request.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Step 2 of 2'), findsOneWidget);
+    final fields = find.byType(TextField);
+    expect(tester.widget<TextField>(fields.at(1)).enabled, false);
+    expect(tester.widget<TextField>(fields.at(2)).enabled, false);
+    final reset = find.widgetWithText(AppButton, 'Reset password');
+    expect(tester.widget<AppButton>(reset).onPressed, isNull);
+
+    await tester.enterText(fields.at(0), '12345');
+    await tester.pump();
+    expect(tester.widget<TextField>(fields.at(1)).enabled, false);
+    await tester.enterText(fields.at(0), '123456');
+    await tester.pump();
+    expect(tester.widget<TextField>(fields.at(1)).enabled, true);
+    expect(tester.widget<TextField>(fields.at(2)).enabled, true);
+    expect(tester.widget<AppButton>(reset).onPressed, isNotNull);
+  });
+
+  testWidgets('a failed send request does not open password entry',
+      (tester) async {
+    await tester.pumpWidget(wrap(ForgotPasswordPage(
+      initialEmail: 'worker@example.com',
+      requestCode: (_) async => throw Exception('Network unavailable'),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send verification code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 1 of 2'), findsOneWidget);
+    expect(find.text('New password'), findsNothing);
   });
 }

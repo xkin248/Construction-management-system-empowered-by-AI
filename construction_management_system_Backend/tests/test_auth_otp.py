@@ -158,6 +158,29 @@ def test_password_reset_requires_single_use_otp_without_email_enumeration(otp_ap
     assert replay.status_code == 400
 
 
+def test_wrong_password_reset_code_does_not_change_password(otp_api, supabase_otp, db):
+    worker = Worker(
+        name="Reset Worker",
+        email="reset-worker@example.com",
+        password_hash=auth.hpw("old-password"),
+        role="worker",
+    )
+    db.add(worker)
+    db.commit()
+    assert otp_api.post(
+        "/api/auth/otp/password-reset/request", json={"email": worker.email}
+    ).status_code == 202
+
+    response = otp_api.post(
+        "/api/auth/password/reset",
+        json={"email": worker.email, "otp_code": "999999", "password": "new-password"},
+    )
+    assert response.status_code == 400
+    db.refresh(worker)
+    assert auth.vpw("old-password", worker.password_hash)
+    assert not auth.vpw("new-password", worker.password_hash)
+
+
 def test_only_site_manager_can_bypass_public_registration_otp(otp_api, db):
     manager = Manager(
         full_name="Owner",

@@ -24,11 +24,16 @@ import '../widgets/app_button.dart';
 /// (`/auth/otp/password-reset/request` and `/auth/password/reset`); the page
 /// holds no secret of its own.
 class ForgotPasswordPage extends StatefulWidget {
-  const ForgotPasswordPage({super.key, this.initialEmail = ''});
+  const ForgotPasswordPage(
+      {super.key, this.initialEmail = '', this.requestCode});
 
   /// Email already typed on the sign-in form. Only pre-fills the field — the
   /// user may still correct it before a code is requested.
   final String initialEmail;
+
+  /// Allows widget tests to control when the send request completes.
+  @visibleForTesting
+  final Future<void> Function(String email)? requestCode;
 
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
@@ -89,13 +94,15 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       _error = null;
     });
     try {
-      await ApiService().requestPasswordResetOtp(email);
+      await (widget.requestCode ?? ApiService().requestPasswordResetOtp)(email);
       if (!mounted) return;
       setState(() {
         _sending = false;
         _step = 2;
         // A fresh code is a fresh attempt: never carry the old digits forward.
         _otp.clear();
+        _password.clear();
+        _confirmation.clear();
       });
       toast(AppSettings.t(
         resend
@@ -188,6 +195,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       setState(() {
         _step = 1;
         _error = null;
+        _otp.clear();
+        _password.clear();
+        _confirmation.clear();
       });
       return;
     }
@@ -345,6 +355,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   // ── step 2: code + new password twice ────────────────────────────────────
 
   List<Widget> _stepTwoBody() {
+    final canEnterPassword = _otp.text.length == 6 && !_sending && !_resetting;
     return [
       Text(
         AppSettings.t(
@@ -356,11 +367,22 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             fontSize: 13.5, height: 1.45, color: AppColors.textSecondary),
       ),
       const SizedBox(height: 16),
+      Text(
+        AppSettings.t(
+          'First enter the 6-digit code from your email. It will be verified when you reset your password.',
+          '请先输入邮件里的 6 位验证码。提交重置时系统会验证验证码。',
+          'Masukkan dahulu kod 6 digit daripada e-mel. Kod akan disahkan apabila anda menetapkan semula kata laluan.',
+        ),
+        style:
+            GoogleFonts.inter(fontSize: 12.5, color: AppColors.textSecondary),
+      ),
+      const SizedBox(height: 16),
       _label(AppSettings.t('Verification code', '验证码', 'Kod pengesahan')),
       const SizedBox(height: 6),
       TextField(
         controller: _otp,
-        enabled: !_resetting,
+        enabled: !_resetting && !_sending,
+        onChanged: (_) => setState(() {}),
         keyboardType: TextInputType.number,
         textInputAction: TextInputAction.next,
         inputFormatters: [
@@ -400,7 +422,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       const SizedBox(height: 6),
       TextField(
         controller: _password,
-        enabled: !_resetting,
+        enabled: canEnterPassword,
         obscureText: _obscure,
         autocorrect: false,
         enableSuggestions: false,
@@ -413,7 +435,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           hint: '••••••••',
           icon: Icons.lock_outline_rounded,
           suffix: IconButton(
-            onPressed: () => setState(() => _obscure = !_obscure),
+            onPressed: canEnterPassword
+                ? () => setState(() => _obscure = !_obscure)
+                : null,
             tooltip: _obscure
                 ? AppSettings.t('Show password', '显示密码', 'Tunjuk kata laluan')
                 : AppSettings.t(
@@ -434,7 +458,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       const SizedBox(height: 6),
       TextField(
         controller: _confirmation,
-        enabled: !_resetting,
+        enabled: canEnterPassword,
         obscureText: _obscure,
         autocorrect: false,
         enableSuggestions: false,
@@ -458,7 +482,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         loading: _resetting,
         height: 52,
         icon: Icons.check_rounded,
-        onPressed: _resetPassword,
+        onPressed: canEnterPassword ? _resetPassword : null,
       ),
     ];
   }

@@ -57,7 +57,7 @@ class Worker(Base):
     fcm_token = Column(String(500), nullable=True)  # FCM push token (optional, gitignored creds)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     project = relationship("Project", back_populates="workers")
-    tasks = relationship("Task", back_populates="assigned_worker")
+    tasks = relationship("Task", back_populates="assigned_worker", foreign_keys="Task.assigned_worker_id")
     task_links = relationship("TaskWorker", back_populates="worker", cascade="all, delete-orphan")
     attendance_logs = relationship("AttendanceLog", back_populates="worker")
 
@@ -104,6 +104,7 @@ class Task(Base):
     task_name = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     assigned_worker_id = Column(Integer, ForeignKey("workers.worker_id"), nullable=True)
+    completion_assignee_worker_id = Column(Integer, ForeignKey("workers.worker_id"), nullable=True)
     project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=False)
     priority = Column(String(50), default="medium")
     status = Column(String(50), default="pending")
@@ -119,7 +120,7 @@ class Task(Base):
     # be marked completed. The path is relative to UPLOAD_DIR (see task_photo.py).
     completion_photo_path = Column(String(500), nullable=True)
     completion_photo_at = Column(DateTime(timezone=True), nullable=True)  # when the photo was submitted
-    assigned_worker = relationship("Worker", back_populates="tasks")
+    assigned_worker = relationship("Worker", back_populates="tasks", foreign_keys=[assigned_worker_id])
     task_workers = relationship("TaskWorker", back_populates="task", cascade="all, delete-orphan")
     project = relationship("Project", back_populates="tasks")
     progress_logs = relationship("TaskProgressLog", back_populates="task", cascade="all, delete-orphan", order_by="TaskProgressLog.log_id")

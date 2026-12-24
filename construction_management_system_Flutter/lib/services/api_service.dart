@@ -477,6 +477,7 @@ class ApiService {
       Map.from((await dio.post('/projects', data: d)).data);
   Future<Map> updateProject(int pid, Map d) async =>
       Map.from((await dio.put('/projects/$pid', data: d)).data);
+  Future<void> deleteProject(int pid) async => dio.delete('/projects/$pid');
   Future<Map> kpi() async => Map.from((await dio.get('/dashboard/kpi')).data);
 
   Future<Map> checkIn({
@@ -536,6 +537,9 @@ class ApiService {
       Map.from((await dio.post('/tasks', data: d)).data);
   Future<Map> updateTask(int taskId, Map d) async =>
       Map.from((await dio.put('/tasks/$taskId', data: d)).data);
+  Future<Map> assignCompletionPhoto(int taskId, int? workerId) async =>
+      Map.from((await dio.put('/tasks/$taskId/completion-assignee',
+          data: {'worker_id': workerId})).data);
 
   /// Worker-only: close a task with the mandatory site photo.
   ///

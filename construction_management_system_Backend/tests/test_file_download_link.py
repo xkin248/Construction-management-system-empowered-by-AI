@@ -34,6 +34,7 @@ from app.file_tokens import (
 from app.models import File as DBFile, Project, Manager, Worker
 from app.routers.auth import mk_tok
 from app.routers.files import router as files_router
+from app.routers import files as files_module
 
 
 # ── fixtures ────────────────────────────────────────────────────────────────
@@ -105,6 +106,77 @@ def make_file(db, tmp_path, name="site-plan.pdf", content=b"PDF-BYTES", project_
 
 def auth(email="boss@buildsmart.com", user_type="manager"):
     return {"Authorization": f"Bearer {mk_tok(email, user_type)}"}
+
+
+def test_multipart_uploads_stay_in_their_project_and_category(client, db, tmp_path, monkeypatch):
+    manager = make_manager(db)
+    p1 = Project(project_name='Project One', location_address='A', manager_id=manager.manager_id)
+    p2 = Project(project_name='Project Two', location_address='B', manager_id=manager.manager_id)
+    db.add_all([p1, p2])
+    db.commit()
+
+    async def fake_save(upload):
+        content = await upload.read()
+        path = tmp_path / upload.filename
+        path.write_bytes(content)
+        return str(path), upload.filename, len(content), 'application/octet-stream'
+
+    monkeypatch.setattr(files_module, 'save_upload_file', fake_save)
+    monkeypatch.setattr(files_module, 'create_thumbnail', lambda *args: None)
+    monkeypatch.setattr(files_module.storage_service, 'save_object', lambda key, *args, **kwargs: key)
+    categories = ['daily_site_photo', 'drawings', 'delivery_order', 'request_for_inspection']
+    expected = {}
+    for project in [p1, p2]:
+        for category in categories:
+            name = f'{project.project_id}-{category}.bin'
+            response = client.post('/api/files/upload', headers=auth(),
+                data={'project_id': str(project.project_id), 'file_category': category},
+                files={'file': (name, b'test content', 'application/octet-stream')})
+            assert response.status_code == 200, response.text
+            assert response.json()['project_id'] == project.project_id
+            assert response.json()['file_category'] == category
+            expected[project.project_id, category] = response.json()['file_id']
+
+    for project in [p1, p2]:
+        for category in categories:
+            response = client.get('/api/files', headers=auth(), params={
+                'project_id': project.project_id, 'file_category': category,
+            })
+            assert response.status_code == 200, response.text
+            assert [row['file_id'] for row in response.json()] == [expected[project.project_id, category]]
+
+    legacy = client.post('/api/files/upload', headers=auth(),
+        params={'project_id': p1.project_id, 'file_category': 'drawings'},
+        files={'file': ('legacy.bin', b'test', 'application/octet-stream')})
+    assert legacy.status_code == 200, legacy.text
+    assert legacy.json()['project_id'] == p1.project_id
+    assert legacy.json()['file_category'] == 'drawings'
+
+
+def test_upload_rejects_conflicting_form_and_query_destinations(client, db):
+    manager = make_manager(db)
+    project = Project(project_name='Site', location_address='A', manager_id=manager.manager_id)
+    db.add(project)
+    db.commit()
+    response = client.post('/api/files/upload', headers=auth(),
+        params={'project_id': project.project_id, 'file_category': 'drawings'},
+        data={'project_id': str(project.project_id), 'file_category': 'delivery_order'},
+        files={'file': ('test.pdf', b'test', 'application/pdf')})
+    assert response.status_code == 400
+    assert db.query(DBFile).count() == 0
+
+
+def test_multipart_upload_cannot_target_another_managers_project(client, db):
+    owner = make_manager(db)
+    outsider = make_manager(db, 'outsider@buildsmart.com', 'Outsider')
+    project = Project(project_name='Private', location_address='A', manager_id=owner.manager_id)
+    db.add(project)
+    db.commit()
+    response = client.post('/api/files/upload', headers=auth(outsider.email),
+        data={'project_id': str(project.project_id), 'file_category': 'drawings'},
+        files={'file': ('test.pdf', b'test', 'application/pdf')})
+    assert response.status_code == 403
+    assert db.query(DBFile).count() == 0
 
 
 def test_foreign_manager_cannot_list_or_mutate_project_file(client, db, tmp_path):

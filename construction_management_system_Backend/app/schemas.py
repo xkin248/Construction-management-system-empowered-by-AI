@@ -270,6 +270,7 @@ class TaskCreate(TaskBase):
     required_specialty: Specialty = None
 class TaskOut(TaskBase):
     task_id: int; assigned_worker: Optional[WorkerOut] = None; project: Optional[ProjectOut] = None
+    completion_assignee_worker_id: Optional[int] = None
     assigned_workers: List[WorkerRef] = []      # full multi-worker list (worker_id/name/trade)
     model_config = ConfigDict(from_attributes=True)
 class TaskProgressLogOut(BaseModel):

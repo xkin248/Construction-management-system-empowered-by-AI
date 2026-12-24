@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from typing import List
 from datetime import date, datetime, time as dtime
 
-from app.database import get_db
+from app.database import Base, get_db
 from app.models import Project, Worker, Task, AttendanceLog
 from app.schemas import ProjectCreate, ProjectOut, DashboardKPI
 from app.schemas import CurrentUser
@@ -125,8 +127,28 @@ def dp(
     user: CurrentUser = Depends(require_site_manager),
     db=Depends(get_db),
 ):
-    p = project_for_user(db, user, pid, manager_only=True)
-    db.delete(p); db.commit(); return {"status":"ok","msg":"Deleted successfully"}
+    project_for_user(db, user, pid, manager_only=True)
+    # Serialize deletion against new foreign-key references on PostgreSQL.
+    p = db.query(Project).filter(Project.project_id == pid).with_for_update().one_or_none()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    # Preserve workers and field/audit records.  Do not rely on ORM cascades
+    # (which may detach workers) or SQLite's optional foreign-key enforcement.
+    for table in Base.metadata.tables.values():
+        for column in table.columns:
+            if any(fk.target_fullname == "projects.project_id" for fk in column.foreign_keys):
+                if db.execute(select(column).where(column == pid).limit(1)).first() is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Project has associated records and cannot be deleted. Keep its tasks, workers, attendance and evidence safe.",
+                    )
+    try:
+        db.delete(p)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project has associated records and cannot be deleted.")
+    return {"status":"ok","msg":"Deleted successfully"}
 
 @router.get("/dashboard/kpi", response_model=DashboardKPI)
 def kpi(user: CurrentUser = Depends(require_site_manager), db=Depends(get_db)):
