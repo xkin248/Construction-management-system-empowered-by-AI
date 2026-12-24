@@ -257,6 +257,38 @@ def ensure_required_workers_column(engine) -> list:
     return ["tasks.required_workers"]
 
 
+def ensure_project_worker_membership(engine) -> list:
+    """Add manager ownership and backfill legacy primary project memberships."""
+    from app.models import ProjectWorker
+
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if not {"workers", "projects", "managers"}.issubset(tables):
+        return []
+    added = []
+    with engine.begin() as conn:
+        if "owner_manager_id" not in {c["name"] for c in inspector.get_columns("workers")}:
+            qualifier = "IF NOT EXISTS " if conn.dialect.name == "postgresql" else ""
+            conn.execute(text(f"ALTER TABLE workers ADD COLUMN {qualifier}owner_manager_id INTEGER REFERENCES managers(manager_id)"))
+            added.append("workers.owner_manager_id")
+        ProjectWorker.__table__.create(bind=conn, checkfirst=True)
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_project_workers_worker_id ON project_workers (worker_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_workers_owner_manager_id ON workers (owner_manager_id)"))
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE project_workers ENABLE ROW LEVEL SECURITY"))
+        conn.execute(text("""
+            UPDATE workers SET owner_manager_id =
+              (SELECT manager_id FROM projects WHERE projects.project_id = workers.project_id)
+            WHERE owner_manager_id IS NULL AND project_id IS NOT NULL
+        """))
+        conn.execute(text("""
+            INSERT INTO project_workers (project_id, worker_id)
+            SELECT project_id, worker_id FROM workers WHERE project_id IS NOT NULL
+            ON CONFLICT (project_id, worker_id) DO NOTHING
+        """))
+    return added
+
+
 def ensure_specialty_columns(engine) -> list:
     """Add optional worker/task specialty fields without touching old rows."""
     added = []

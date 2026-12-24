@@ -9,7 +9,7 @@ from app.models import (
     AIDecisionLog, AttendanceLog, CommonTaskInstance, File, FileLink,
     InspectionWorker, Notification, PredictionHistory, Project,
     ProjectDeletionObject, Task, TaskProgressLog, TaskWorker, ToolboxIssue,
-    Worker, WorkerNotification,
+    Worker, WorkerNotification, ProjectWorker,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,7 +93,15 @@ def delete_project_records(db, project):
     db.query(AIDecisionLog).filter(ai_condition).delete(synchronize_session=False)
     for model in (AttendanceLog, CommonTaskInstance, InspectionWorker, ToolboxIssue, PredictionHistory, File, Task):
         db.query(model).filter(model.project_id == pid).delete(synchronize_session=False)
-    db.query(Worker).filter(Worker.project_id == pid).update({Worker.project_id: None}, synchronize_session=False)
+    for worker in db.query(Worker).filter(Worker.project_id == pid).all():
+        if worker.owner_manager_id is None:
+            worker.owner_manager_id = project.manager_id
+        other = (db.query(ProjectWorker.project_id).filter(
+            ProjectWorker.worker_id == worker.worker_id, ProjectWorker.project_id != pid
+        ).order_by(ProjectWorker.project_id).first())
+        worker.project_id = other[0] if other else None
+    db.flush()
+    db.query(ProjectWorker).filter(ProjectWorker.project_id == pid).delete(synchronize_session=False)
     # Use a bulk delete: ORM relationship cascades must not null other records.
     db.query(Project).filter(Project.project_id == pid).delete(synchronize_session=False)
     db.commit()

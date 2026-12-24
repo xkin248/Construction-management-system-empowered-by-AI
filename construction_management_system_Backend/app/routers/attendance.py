@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 from app.database import get_db, settings
 from app.models import AttendanceLog, Worker, Project, Settings
-from app.worker_pool import get_project_workers
+from app.worker_pool import get_project_workers, worker_in_project, manager_owns_worker, manager_worker_filter
 from app.schemas import (
     CheckInReq, CheckOutReq, HeartbeatReq, AttendanceOut,
     WorkerWithStatus, AttendanceSummary,
@@ -369,8 +369,8 @@ def worker_today(
         raise HTTPException(404, "Worker does not exist")
     if user.user_type == "worker" and user.id != wid:
         raise HTTPException(403, "You can only view your own attendance")
-    if user.user_type == "manager" and worker.project_id is not None:
-        project_for_user(db, user, worker.project_id, manager_only=True)
+    if user.user_type == "manager" and not manager_owns_worker(db, user.id, wid):
+        raise HTTPException(403, "You do not manage this worker")
 
     a = db.query(AttendanceLog).filter(
         AttendanceLog.worker_id == wid,
@@ -394,17 +394,18 @@ def today_summary(
         project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
     else:
-        workers = db.query(Worker).join(
-            Project, Worker.project_id == Project.project_id
-        ).filter(Project.manager_id == user.id).all()
+        workers = db.query(Worker).filter(manager_worker_filter(user.id)).all()
 
     rows: list[WorkerWithStatus] = []
     present = late = absent = 0
     for w in workers:
-        a = db.query(AttendanceLog).filter(
+        query = db.query(AttendanceLog).filter(
             AttendanceLog.worker_id == w.worker_id,
             AttendanceLog.check_in_time >= _today_start(),
-        ).order_by(AttendanceLog.attendance_id.desc()).first()
+        )
+        if project_id:
+            query = query.filter(AttendanceLog.project_id == project_id)
+        a = query.order_by(AttendanceLog.attendance_id.desc()).first()
 
         status = "absent"
         hours = None
@@ -447,7 +448,7 @@ def worker_self_check_in(
     """Worker self check-in — requires worker authentication.
     Records device info, enforces check-in time window, validates
     the worker belongs to the project, and prevents duplicate check-ins."""
-    worker = db.query(Worker).get(user.id)
+    worker = db.query(Worker).filter(Worker.worker_id == user.id).with_for_update().first()
     if not worker:
         raise HTTPException(404, "Worker account not found")
 
@@ -455,7 +456,7 @@ def worker_self_check_in(
     if not p:
         raise HTTPException(404, "Project does not exist")
 
-    if worker.project_id is not None and worker.project_id != d.project_id:
+    if not worker_in_project(db, worker, d.project_id):
         raise HTTPException(400, "You are not assigned to this project")
 
     # ── Duplicate check-in protection ──

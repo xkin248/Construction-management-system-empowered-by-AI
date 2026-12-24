@@ -644,6 +644,14 @@ class ApiService {
   Future<List> getWorkers({int? pid}) async => (await dio.get('/workers',
           queryParameters: pid != null ? {'project_id': pid} : null))
       .data as List;
+  Future<void> addProjectWorker(int projectId, int workerId) async {
+    await dio.post('/projects/$projectId/workers/$workerId');
+  }
+
+  Future<void> removeProjectWorker(int projectId, int workerId) async {
+    await dio.delete('/projects/$projectId/workers/$workerId');
+  }
+
   Future<Map> createWorker(Map d) async =>
       Map.from((await dio.post('/workers', data: d)).data);
 

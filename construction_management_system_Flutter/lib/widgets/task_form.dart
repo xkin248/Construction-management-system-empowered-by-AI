@@ -63,8 +63,12 @@ class _TaskFormState extends State<TaskForm> {
   bool _loadingProjects = true;
   bool _loadingWorkers = false;
   bool _workersLoadError = false;
+  bool _attendanceLoadError = false;
+  bool _attendanceLoading = false;
+  int _workersLoadGeneration = 0;
   bool _submitting = false;
   bool _aiBusy = false;
+  String? _autoAssignNotice;
 
   bool get _isEdit => widget.task != null;
 
@@ -133,52 +137,76 @@ class _TaskFormState extends State<TaskForm> {
     await _loadWorkers();
   }
 
-  /// Workers of the selected project + today\'s attendance, so the picker can
-  /// show availability next to each name. Failures are silent: the manager
-  /// can still create the task and assign workers later.
+  /// Attendance is informative; an attendance failure must not prevent the
+  /// manager from loading workers and requesting a scoped recommendation.
   Future<void> _loadWorkers() async {
     final pid = _projectId;
     if (pid == null) return;
+    final generation = ++_workersLoadGeneration;
     setState(() {
       _loadingWorkers = true;
       _workersLoadError = false;
+      _attendanceLoadError = false;
+      _attendanceLoading = true;
     });
     List workers = [];
     Map attendance = {};
     try {
-      final res = await Future.wait([
-        ApiService().getWorkers(pid: pid),
-        ApiService().attendanceToday(pid: pid),
-      ]);
-      workers = res[0] as List;
-      attendance = res[1] as Map;
+      workers = await ApiService().getWorkers();
     } catch (_) {
-      if (mounted) {
+      if (mounted &&
+          _projectId == pid &&
+          _workersLoadGeneration == generation) {
         setState(() {
           _loadingWorkers = false;
           _workersLoadError = true;
+          _attendanceLoading = false;
         });
       }
       return;
     }
-    if (!mounted) return;
-    final rows = (attendance['rows'] ??
-        attendance['workers'] ??
-        attendance['records'] ??
-        []) as List;
-    _todayStatus.clear();
-    for (final r in rows) {
-      if (r is Map && r['worker_id'] != null) {
-        _todayStatus[r['worker_id'] as int] =
-            (r['today_status'] ?? r['status'] ?? '').toString();
-      }
-    }
+    if (!mounted || _projectId != pid || _workersLoadGeneration != generation)
+      return;
     setState(() {
       _loadingWorkers = false;
       _workers = workers
           .whereType<Map>()
           .map((w) => Map<String, dynamic>.from(w))
           .toList();
+      _todayStatus.clear();
+    });
+    try {
+      attendance = await ApiService().attendanceToday();
+    } catch (_) {
+      if (mounted &&
+          _projectId == pid &&
+          _workersLoadGeneration == generation) {
+        setState(() {
+          _attendanceLoadError = true;
+          _attendanceLoading = false;
+        });
+      }
+      return;
+    }
+    if (!mounted || _projectId != pid || _workersLoadGeneration != generation)
+      return;
+    final rawRows = (attendance['rows'] ??
+        attendance['workers'] ??
+        attendance['records'] ??
+        []);
+    setState(() {
+      _attendanceLoading = false;
+      if (rawRows is! List) {
+        _attendanceLoadError = true;
+        return;
+      }
+      final rows = rawRows;
+      for (final r in rows) {
+        if (r is Map && r['worker_id'] is int) {
+          _todayStatus[r['worker_id'] as int] =
+              (r['today_status'] ?? r['status'] ?? '').toString();
+        }
+      }
     });
   }
 
@@ -211,44 +239,43 @@ class _TaskFormState extends State<TaskForm> {
     );
   }
 
+  void _sayAuto(String message) {
+    if (mounted) setState(() => _autoAssignNotice = message);
+  }
+
   // ──────────────── AI auto-assign (suggest, then confirm) ────────────────
 
   Future<void> _openAiSuggest() async {
     if (_selectedWorkerIds.isNotEmpty) {
-      _say(AppSettings.t(
+      _sayAuto(AppSettings.t(
           'Workers are already selected. Clear them first to use auto-assign.',
           '已选择工人，请先清除选择再自动分配。',
           'Pekerja sudah dipilih. Kosongkan pilihan dahulu.'));
       return;
     }
-    if (_trade == null) {
-      _say(AppSettings.t(
-        'Pick a required skill level first — AI matches workers by level.',
-        '请先选择所需技能等级，AI 会按等级匹配工人。',
-        'Pilih tahap kemahiran dahulu — AI memadankan pekerja mengikut tahap.',
-      ));
-      return;
-    }
     final pid = _projectId;
     if (pid == null) {
-      _say(AppSettings.t(
+      _sayAuto(AppSettings.t(
           'Select a project first', '请先选择项目', 'Pilih projek dahulu'));
       return;
     }
     final title = _title.text.trim();
     final desc = _desc.text.trim();
-    final level = _trade!;
+    final level = _trade;
     final specialty = _requiredSpecialty;
     final needed = _requiredWorkers;
     if (title.isEmpty) {
-      _say(AppSettings.t('Enter a task title first.', '请先输入任务名称。',
+      _sayAuto(AppSettings.t('Enter a task title first.', '请先输入任务名称。',
           'Masukkan tajuk tugas dahulu.'));
       return;
     }
-    setState(() => _aiBusy = true);
+    setState(() {
+      _aiBusy = true;
+      _autoAssignNotice = null;
+    });
     List raw = [];
     try {
-      raw = await ApiService().aiTaskMatch(level, pid,
+      raw = await ApiService().aiTaskMatch(level ?? 'any', pid,
           requiredSpecialty: specialty,
           taskName: title,
           description: desc,
@@ -256,9 +283,9 @@ class _TaskFormState extends State<TaskForm> {
     } on DioException catch (e) {
       if (mounted) setState(() => _aiBusy = false);
       final status = e.response?.statusCode;
-      _say(status == 404
-          ? AppSettings.t('No workers found in this project.', '此项目没有工人。',
-              'Tiada pekerja dalam projek ini.')
+      _sayAuto(status == 404
+          ? AppSettings.t('No workers found in the Attendance roster.',
+              'Attendance 名单里没有工人。', 'Tiada pekerja dalam senarai kehadiran.')
           : status == 422
               ? AppSettings.t(
                   'Check the task title, description and specialty; they may be unclear or conflict.',
@@ -272,7 +299,7 @@ class _TaskFormState extends State<TaskForm> {
       return;
     } catch (_) {
       if (mounted) setState(() => _aiBusy = false);
-      _say(AppSettings.t('AI suggestions are unavailable right now.',
+      _sayAuto(AppSettings.t('AI suggestions are unavailable right now.',
           '暂时无法获取推荐。', 'Cadangan tidak tersedia.'));
       return;
     }
@@ -286,8 +313,10 @@ class _TaskFormState extends State<TaskForm> {
         _desc.text.trim() != desc ||
         _requiredWorkers != needed ||
         _selectedWorkerIds.isNotEmpty) {
-      _say(AppSettings.t('Task details changed. Please run auto-assign again.',
-          '任务资料已更改，请重新自动分配。', 'Butiran berubah. Sila cuba lagi.'));
+      _sayAuto(AppSettings.t(
+          'Task details changed. Please run auto-assign again.',
+          '任务资料已更改，请重新自动分配。',
+          'Butiran berubah. Sila cuba lagi.'));
       return;
     }
     final chosen = raw
@@ -298,9 +327,9 @@ class _TaskFormState extends State<TaskForm> {
         .take(needed)
         .toSet();
     if (chosen.length < needed) {
-      _say(AppSettings.t(
-        'Not enough matching workers in this project.',
-        '项目内符合条件的工人人数不足。',
+      _sayAuto(AppSettings.t(
+        'Not enough matching workers in the Attendance roster.',
+        'Attendance 名单里符合条件的工人人数不足。',
         'Pekerja yang sepadan tidak mencukupi.',
       ));
       return;
@@ -312,7 +341,7 @@ class _TaskFormState extends State<TaskForm> {
       _autoAssignInputs = _currentAutoAssignInputs();
       _assignmentTouched = true;
     });
-    _say(AppSettings.t(
+    _sayAuto(AppSettings.t(
       'Recommendation applied — adjust the list if needed, then create the task.',
       '已套用推荐，可继续人工调整后再创建任务。',
       'Cadangan digunakan — laraskan jika perlu, kemudian cipta tugas.',
@@ -327,6 +356,14 @@ class _TaskFormState extends State<TaskForm> {
   String _levelLabel(String? raw) => TradeLevels.strict(raw) ?? '—';
 
   String _availabilityLabel(String? status) {
+    if (_attendanceLoading) {
+      return AppSettings.t(
+          'Checking attendance', '正在查询考勤', 'Menyemak kehadiran');
+    }
+    if (_attendanceLoadError) {
+      return AppSettings.t(
+          'Attendance unavailable', '考勤资料不可用', 'Kehadiran tidak tersedia');
+    }
     switch ((status ?? '').toLowerCase()) {
       case 'present':
       case 'checked_in':
@@ -556,7 +593,9 @@ class _TaskFormState extends State<TaskForm> {
                     items: [
                       const DropdownMenuItem<String>(
                           value: null, child: Text('Any specialty')),
-                      // A task can only require a real trade, never "none".
+                      const DropdownMenuItem<String>(
+                          value: 'none',
+                          child: Text('None — no specialty required')),
                       ...Specialties.trades
                           .map((specialty) => DropdownMenuItem<String>(
                                 value: specialty,
@@ -566,6 +605,34 @@ class _TaskFormState extends State<TaskForm> {
                     onChanged: (value) =>
                         setState(() => _requiredSpecialty = value),
                   ),
+                  if (_requiredSpecialty == 'none')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        AppSettings.t(
+                          'None means no specialist is required, even if the task mentions a trade. Check qualifications before assigning hazardous work.',
+                          '选择 None 表示不要求专业，即使任务提到工种也是如此。分配危险工作前请检查工人资质。',
+                          'Tiada bermaksud kepakaran tidak diperlukan. Semak kelayakan sebelum tugasan berbahaya.',
+                        ),
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: AppColors.textMuted),
+                      ),
+                    )
+                  else if (_requiredSpecialty != null &&
+                      (_trade == 'general worker' ||
+                          _trade == 'semi skilled worker'))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        AppSettings.t(
+                          'General and semi-skilled workers without a recorded specialty are matched as support; check qualifications.',
+                          '没有专业记录的普通或半熟练工人只作为辅助人员匹配；请检查资质。',
+                          'Pekerja tanpa kepakaran direkodkan dipadankan sebagai sokongan; semak kelayakan.',
+                        ),
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: AppColors.textMuted),
+                      ),
+                    ),
                   const SizedBox(height: 14),
                   Row(children: [
                     Expanded(
@@ -746,6 +813,30 @@ class _TaskFormState extends State<TaskForm> {
             ),
           ),
         ]),
+        if (_autoAssignNotice != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(_autoAssignNotice!,
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: AppColors.textPrimary)),
+            ),
+          ),
+        if ((_attendanceLoadError || _attendanceLoading) &&
+            !_loadingWorkers &&
+            !_workersLoadError)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                AppSettings.t(
+                  'Attendance is unavailable or loading; check worker availability before assigning.',
+                  '考勤资料未加载，请分配前确认工人的可用情况。',
+                  'Kehadiran belum tersedia; semak ketersediaan pekerja sebelum menugaskan.',
+                ),
+                style: GoogleFonts.inter(
+                    fontSize: 12, color: AppColors.textMuted)),
+          ),
         const SizedBox(height: 6),
         Row(children: [
           Text(
@@ -804,8 +895,8 @@ class _TaskFormState extends State<TaskForm> {
             ),
             child: Text(
               AppSettings.t(
-                'No workers in this project yet. Create the task now and assign the crew later.',
-                '该项目暂无工人。可先创建任务，之后再指派工人。',
+                'No workers in the Attendance roster yet. Create the task now and assign the crew later.',
+                'Attendance 名单暂无工人。可先创建任务，之后再指派工人。',
                 'Tiada pekerja dalam projek ini. Cipta tugas dahulu dan tugaskan kemudian.',
               ),
               style:

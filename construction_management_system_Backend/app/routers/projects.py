@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from typing import List
@@ -6,7 +7,8 @@ from datetime import date, datetime, time as dtime
 
 from app.database import get_db
 from app.project_deletion import delete_project_records
-from app.models import Project, Worker, Task, AttendanceLog
+from app.models import Project, Worker, Task, TaskWorker, AttendanceLog, InspectionWorker, ProjectWorker
+from app.worker_pool import manager_owns_worker, manager_worker_filter, worker_in_project
 from app.schemas import ProjectCreate, ProjectOut, DashboardKPI
 from app.schemas import CurrentUser
 from app.routers.auth import (
@@ -68,9 +70,10 @@ def lp(user: CurrentUser = Depends(require_any_authorized), db=Depends(get_db)):
         query = query.filter(Project.manager_id == user.id)
     else:
         worker = db.get(Worker, user.id)
-        if not worker or worker.project_id is None:
+        if not worker:
             return []
-        query = query.filter(Project.project_id == worker.project_id)
+        membership_ids = select(ProjectWorker.project_id).where(ProjectWorker.worker_id == worker.worker_id)
+        query = query.filter(or_(Project.project_id == worker.project_id, Project.project_id.in_(membership_ids)))
     projects = query.order_by(Project.project_id.desc()).all()
     # Compute actual work progress. Submitted evidence counts as work done while
     # the status remains in-progress until a manager approves it.
@@ -121,6 +124,57 @@ def up(
     p.fence_radius=max(d.fence_radius or p.fence_radius, 50.0)
     db.commit(); db.refresh(p); return p
 
+
+@router.post("/projects/{pid}/workers/{wid}")
+def add_project_worker(pid: int, wid: int, user: CurrentUser = Depends(require_site_manager), db: Session = Depends(get_db)):
+    project_for_user(db, user, pid, manager_only=True)
+    worker = db.query(Worker).filter(Worker.worker_id == wid).with_for_update().first()
+    if not worker:
+        raise HTTPException(404, "Worker does not exist")
+    if not manager_owns_worker(db, user.id, wid):
+        raise HTTPException(403, "This worker is not managed by you")
+    if worker.owner_manager_id is None:
+        worker.owner_manager_id = user.id
+    if not db.get(ProjectWorker, (pid, wid)):
+        db.add(ProjectWorker(project_id=pid, worker_id=wid))
+    if worker.project_id is None:
+        worker.project_id = pid
+    db.commit()
+    return {"status": "ok", "project_id": pid, "worker_id": wid}
+
+
+@router.delete("/projects/{pid}/workers/{wid}")
+def remove_project_worker(pid: int, wid: int, user: CurrentUser = Depends(require_site_manager), db: Session = Depends(get_db)):
+    project_for_user(db, user, pid, manager_only=True)
+    worker = db.query(Worker).filter(Worker.worker_id == wid).with_for_update().first()
+    if not worker:
+        raise HTTPException(404, "Worker does not exist")
+    if not manager_owns_worker(db, user.id, wid):
+        raise HTTPException(403, "This worker is not managed by you")
+    if not worker_in_project(db, worker, pid):
+        raise HTTPException(404, "Worker is not in this project")
+    active_links = select(TaskWorker.task_id).where(TaskWorker.worker_id == wid)
+    active_task = db.query(Task.task_id).filter(
+        Task.project_id == pid, or_(Task.status.is_(None), ~func.lower(Task.status).in_(TERMINAL_TASK_STATUSES)),
+        or_(Task.assigned_worker_id == wid, Task.completion_assignee_worker_id == wid, Task.task_id.in_(active_links)),
+    ).first()
+    active_attendance = db.query(AttendanceLog.attendance_id).filter_by(project_id=pid, worker_id=wid, status="checked_in").first()
+    active_roster = db.query(InspectionWorker.id).filter_by(project_id=pid, worker_id=wid, is_active=True).first()
+    if active_task or active_attendance or active_roster:
+        raise HTTPException(409, "Remove the worker from open tasks and inspection rosters and close active attendance first")
+    if worker.owner_manager_id is None:
+        worker.owner_manager_id = user.id
+    membership = db.get(ProjectWorker, (pid, wid))
+    if membership:
+        db.delete(membership)
+    if worker.project_id == pid:
+        replacement = (db.query(ProjectWorker.project_id).filter(
+            ProjectWorker.worker_id == wid, ProjectWorker.project_id != pid
+        ).order_by(ProjectWorker.project_id).first())
+        worker.project_id = replacement[0] if replacement else None
+    db.commit()
+    return {"status": "ok", "project_id": pid, "worker_id": wid}
+
 @router.delete("/projects/{pid}")
 def dp(
     pid: int,
@@ -152,7 +206,7 @@ def kpi(user: CurrentUser = Depends(require_site_manager), db=Depends(get_db)):
         total_projects=len(project_ids),
         ongoing_projects=db.query(Project).filter(Project.manager_id == user.id, Project.status=="in_progress").count(),
         completed_projects=db.query(Project).filter(Project.manager_id == user.id, Project.status=="completed").count(),
-        total_workers=db.query(Worker).filter(Worker.project_id.in_(project_ids)).count(),
+        total_workers=db.query(Worker).filter(manager_worker_filter(user.id)).count(),
         today_attendance=db.query(AttendanceLog).filter(AttendanceLog.project_id.in_(project_ids), AttendanceLog.check_in_time>=start).count(),
         pending_tasks=db.query(Task).filter(Task.project_id.in_(project_ids), Task.status.in_(["pending","in_progress"])).count(),
         completed_tasks=db.query(Task).filter(

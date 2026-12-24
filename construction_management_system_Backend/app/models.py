@@ -57,6 +57,8 @@ class Worker(Base):
     trade = Column(String(100), nullable=True)
     specialties = Column(JSON, nullable=False, default=list, server_default="[]")
     project_id = Column(Integer, ForeignKey("projects.project_id"), nullable=True)
+    # Manager ownership remains even when the worker leaves every project.
+    owner_manager_id = Column(Integer, ForeignKey("managers.manager_id"), nullable=True, index=True)
     has_safety_training = Column(Boolean, nullable=False, server_default="0")
     is_safety_officer = Column(Boolean, nullable=False, server_default="0")
     email = Column(String(100), unique=True, nullable=True)
@@ -71,6 +73,14 @@ class Worker(Base):
     tasks = relationship("Task", back_populates="assigned_worker", foreign_keys="Task.assigned_worker_id")
     task_links = relationship("TaskWorker", back_populates="worker", cascade="all, delete-orphan")
     attendance_logs = relationship("AttendanceLog", back_populates="worker")
+
+
+class ProjectWorker(Base):
+    """Explicit project membership; a worker can belong to several projects."""
+    __tablename__ = "project_workers"
+    project_id = Column(Integer, ForeignKey("projects.project_id", ondelete="CASCADE"), primary_key=True)
+    worker_id = Column(Integer, ForeignKey("workers.worker_id", ondelete="CASCADE"), primary_key=True)
+    __table_args__ = (Index("ix_project_workers_worker_id", "worker_id"),)
 
 class AttendanceLog(Base):
     __tablename__ = "attendance_logs"

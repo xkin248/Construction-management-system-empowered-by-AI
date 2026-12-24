@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import InspectionWorker, Worker
+from app.worker_pool import worker_in_project
 from app.trade_levels import FOREMAN, trade_level
 
 INSPECTION_KIND = "inspection"
@@ -85,7 +86,7 @@ def set_roster(
     wanted = _clean_ids(worker_ids)
 
     if wanted:
-        workers = db.query(Worker).filter(Worker.worker_id.in_(wanted)).all()
+        workers = db.query(Worker).filter(Worker.worker_id.in_(wanted)).order_by(Worker.worker_id).with_for_update().all()
         found = {w.worker_id: w for w in workers}
         missing = [wid for wid in wanted if wid not in found]
         if missing:
@@ -94,7 +95,7 @@ def set_roster(
             )
         foreign = [
             wid for wid in wanted
-            if found[wid].project_id is not None and int(found[wid].project_id) != project_id
+            if not worker_in_project(db, found[wid], project_id)
         ]
         if foreign:
             raise ValueError(

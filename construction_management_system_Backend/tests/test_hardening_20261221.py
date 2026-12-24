@@ -387,7 +387,10 @@ def _check_in_payload(project, **overrides) -> dict:
     return payload
 
 
-def _post_check_in(api_client, worker, project, **overrides):
+def _post_check_in(api_client, db, worker, project, **overrides):
+    # Check-in now requires explicit project membership before GPS/photo checks.
+    worker.project_id = project.project_id
+    db.commit()
     token = mk_tok(worker.email, "worker", tv=0)
     return api_client.post(
         f"{API}/attendance/worker/check-in",
@@ -397,7 +400,7 @@ def _post_check_in(api_client, worker, project, **overrides):
 
 
 def test_check_in_rejects_mock_location(api_client, db, worker, project):
-    resp = _post_check_in(api_client, worker, project, is_mock_location=True)
+    resp = _post_check_in(api_client, db, worker, project, is_mock_location=True)
 
     assert resp.status_code == 400, resp.text
     assert "mock location" in resp.json()["detail"].lower()
@@ -405,7 +408,7 @@ def test_check_in_rejects_mock_location(api_client, db, worker, project):
 
 
 def test_check_in_rejects_imprecise_gps_fix(api_client, db, worker, project):
-    resp = _post_check_in(api_client, worker, project, accuracy_m=80)
+    resp = _post_check_in(api_client, db, worker, project, accuracy_m=80)
 
     assert resp.status_code == 400, resp.text
     assert "gps" in resp.json()["detail"].lower()
@@ -415,7 +418,7 @@ def test_check_in_rejects_imprecise_gps_fix(api_client, db, worker, project):
 def test_check_in_rejects_stale_photo(api_client, db, worker, project):
     stale = (datetime.utcnow() - timedelta(minutes=30)).isoformat()
 
-    resp = _post_check_in(api_client, worker, project, photo_taken_at=stale)
+    resp = _post_check_in(api_client, db, worker, project, photo_taken_at=stale)
 
     assert resp.status_code == 400, resp.text
     assert "too old" in resp.json()["detail"].lower()
@@ -425,7 +428,7 @@ def test_check_in_rejects_stale_photo(api_client, db, worker, project):
 def test_check_in_rejects_future_photo(api_client, db, worker, project):
     future = (datetime.utcnow() + timedelta(minutes=5)).isoformat()
 
-    resp = _post_check_in(api_client, worker, project, photo_taken_at=future)
+    resp = _post_check_in(api_client, db, worker, project, photo_taken_at=future)
 
     assert resp.status_code == 400, resp.text
     assert "future" in resp.json()["detail"].lower()

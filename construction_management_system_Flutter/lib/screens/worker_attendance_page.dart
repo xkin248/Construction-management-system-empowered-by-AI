@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
@@ -212,7 +213,20 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
       if (id != null) {
         try {
           final w = await ApiService().getWorker(id);
-          final p = w['project'];
+          dynamic p = w['project'];
+          // The dashboard's project selector is shared with check-in. Always
+          // choose only from the server-authorized project list.
+          try {
+            final projects = await ApiService().getProjects();
+            final saved =
+                (await SharedPreferences.getInstance()).getInt('project_id');
+            final matches = projects
+                .whereType<Map>()
+                .where((x) => x['project_id'] == saved);
+            if (matches.isNotEmpty) p = matches.first;
+          } catch (_) {
+            // The worker's primary project is the backwards-compatible default.
+          }
           if (p is Map) {
             _projectId = (p['project_id'] is num)
                 ? (p['project_id'] as num).toInt()

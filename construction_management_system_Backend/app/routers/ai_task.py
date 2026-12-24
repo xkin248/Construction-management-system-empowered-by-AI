@@ -3,12 +3,14 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.models import Project, Task, TaskProgressLog, TaskWorker, Worker
-from app.ai_service import mark_decision_overridden, record_ai_decision, resolve_assignment_specialty
+from app.models import Project, ProjectWorker, Task, TaskProgressLog, TaskWorker, Worker
+from app.worker_pool import get_project_workers, worker_in_project, manager_owns_worker, get_manager_workers, join_project
+from app.ai_service import (mark_decision_overridden, record_ai_decision,
+    resolve_assignment_specialty, assignment_worker_matches, assignment_worker_sort_key)
 from app.schemas import (
     AIMatchResult, AIMatchContext, TaskOut, TaskProgressLogOut,
     WorkerTaskItem, WorkerTaskBoardResponse, CurrentUser,
@@ -90,6 +92,9 @@ def _authorize_task_access(db: Session, task: Task, user: CurrentUser) -> None:
     )
     if not assigned:
         raise HTTPException(403, "This task is not assigned to you")
+    worker = db.get(Worker, user.id)
+    if not worker or not worker_in_project(db, worker, task.project_id):
+        raise HTTPException(403, "You are no longer a member of this project")
 
 # Allowed task status transitions (state machine whitelist). Only adjacent
 # forward moves are permitted; jumping pending->completed is rejected with a 400
@@ -282,9 +287,14 @@ def _project_from_payload(payload: Dict[str, Any], db: Session) -> Project:
 def _validate_worker(db: Session, project_id: int, worker_id: Optional[int]) -> Optional[Worker]:
     if worker_id is None:
         return None
-    worker = db.get(Worker, int(worker_id))
+    worker = db.query(Worker).filter(Worker.worker_id == int(worker_id)).with_for_update().first()
     if not worker:
         raise HTTPException(404, "Worker does not exist")
+    project = db.get(Project, project_id)
+    if not worker_in_project(db, worker, project_id):
+        if not project or not project.manager_id or not manager_owns_worker(db, project.manager_id, worker.worker_id):
+            raise HTTPException(403, "Worker is not in the manager's attendance roster")
+        join_project(db, worker, project_id)
     return worker
 
 
@@ -322,7 +332,7 @@ def _validate_auto_selection(db: Session, task: Task, worker_ids: List[int]) -> 
     if task.assigned_worker_id or task.task_workers or task.completion_assignee_worker_id:
         raise HTTPException(409, "Task already has workers; existing assignments were preserved")
     required_rank = level_rank(task.trade)
-    if not required_rank:
+    if task.trade and not required_rank:
         raise HTTPException(422, "Choose a valid skill level")
     specialty, reason = resolve_assignment_specialty(
         task.task_name, task.description or "", task.required_specialty, task.trade,
@@ -331,9 +341,10 @@ def _validate_auto_selection(db: Session, task: Task, worker_ids: List[int]) -> 
         raise HTTPException(422, reason)
     workers = (db.query(Worker).filter(Worker.worker_id.in_(worker_ids))
                .order_by(Worker.worker_id).with_for_update().populate_existing().all())
+    project = db.get(Project, task.project_id)
     if len(workers) != count or any(
-        w.project_id != task.project_id or level_rank(w.trade) < required_rank or
-        (specialty and specialty not in normalise_specialties(w.specialties))
+        not project or not project.manager_id or not manager_owns_worker(db, project.manager_id, w.worker_id) or
+        not assignment_worker_matches(w, task.trade, specialty)
         for w in workers
     ):
         raise HTTPException(409, "Worker availability or qualifications changed; run auto-assign again")
@@ -560,6 +571,7 @@ def list_tasks(
     if user.user_type == "manager":
         project_for_user(db, user, pid, manager_only=True)
     else:
+        project_for_user(db, user, pid)
         query = query.filter(
             or_(
                 Task.assigned_worker_id == user.id,
@@ -685,12 +697,12 @@ def complete_task_with_photo(
     )
     if not assigned:
         raise HTTPException(403, "This task is not assigned to you")
+    if not worker_in_project(db, worker, task.project_id):
+        raise HTTPException(403, "You are no longer a member of this project")
 
     if task.completion_assignee_worker_id is not None:
         if task.completion_assignee_worker_id != worker.worker_id:
             raise HTTPException(403, "Another worker has been assigned to submit the completion photo")
-        if worker.project_id != task.project_id:
-            raise HTTPException(403, "The completion photo assignee is no longer in this project")
         if not str(payload.get("photo_base64") or "").strip():
             raise HTTPException(400, "A new completion photo is required")
 
@@ -890,10 +902,11 @@ def assign_completion_photo_worker(
     worker_id = payload["worker_id"]
     if worker_id is not None and (isinstance(worker_id, bool) or not isinstance(worker_id, int) or worker_id <= 0):
         raise HTTPException(422, "worker_id must be a positive integer or null")
-    worker = db.get(Worker, worker_id) if worker_id is not None else None
+    worker = (db.query(Worker).filter(Worker.worker_id == worker_id).with_for_update().first()
+              if worker_id is not None else None)
     if worker_id is not None and not worker:
         raise HTTPException(404, "Worker does not exist")
-    if worker is not None and worker.project_id != task.project_id:
+    if worker is not None and not worker_in_project(db, worker, task.project_id):
         raise HTTPException(403, "Worker must belong to this project")
     if task.completion_assignee_worker_id == worker_id:
         return _serialize_task(task)
@@ -976,6 +989,16 @@ def update_task(
         project_for_user(db, user, project.project_id, manager_only=True)
         if task.completion_assignee_worker_id is not None and project.project_id != task.project_id:
             raise HTTPException(409, "Clear the completion photo assignment before moving the task")
+        if project.project_id != task.project_id and not any(
+            key in payload for key in ("worker_ids", "assigned_worker_id", "worker_id")
+        ):
+            existing_ids = {link.worker_id for link in task.task_workers}
+            if task.assigned_worker_id is not None:
+                existing_ids.add(task.assigned_worker_id)
+            for wid in sorted(existing_ids):
+                worker = db.query(Worker).filter(Worker.worker_id == wid).with_for_update().first()
+                if not worker or not worker_in_project(db, worker, project.project_id):
+                    raise HTTPException(409, "Existing assigned workers must belong to the destination project")
         task.project_id = project.project_id
 
     if "priority" in payload and payload.get("priority") is not None:
@@ -1297,11 +1320,12 @@ def ai_match(
     exact match), while a lower level is treated as a mismatch.
     """
     project_for_user(db, user, project_id, manager_only=True)
-    workers = db.query(Worker).filter(Worker.project_id == project_id).all()
+    workers = get_manager_workers(db, user.id) if auto_select else get_project_workers(db, project_id)
     if not workers:
         raise HTTPException(404, "No workers found")
 
-    requested_level = trade_level(required_trade) or DEFAULT_LEVEL
+    any_level = str(required_trade or '').strip().lower() in ('', 'any')
+    requested_level = trade_level(required_trade) if auto_select else trade_level(required_trade) or DEFAULT_LEVEL
     requested_rank = TRADE_LEVEL_RANK.get(requested_level, 1)
     specialty = normalise_specialty(required_specialty)
     if auto_select:
@@ -1310,7 +1334,7 @@ def ai_match(
         description = context.description if context else ""
         if not task_name.strip():
             raise HTTPException(422, "A task title is required for auto-assign")
-        if trade_level(required_trade) is None:
+        if not any_level and trade_level(required_trade) is None:
             raise HTTPException(422, "Choose a valid skill level")
         specialty, reason = resolve_assignment_specialty(task_name, description, specialty, requested_level)
         if reason:
@@ -1319,12 +1343,14 @@ def ai_match(
     for worker in workers:
         worker_level = trade_level(worker.trade)
         worker_rank = level_rank(worker.trade)
-        if auto_select and worker_rank < requested_rank:
+        if auto_select and not assignment_worker_matches(worker, requested_level, specialty):
             continue
         has_specialty = not specialty or specialty in normalise_specialties(worker.specialties)
-        if specialty and not has_specialty:
+        if specialty and not has_specialty and not auto_select:
             continue
-        if worker_level == requested_level:
+        if auto_select and any_level:
+            score, reason = 1.0, f"Eligible skill level: {worker_level}"
+        elif worker_level == requested_level:
             score, reason = 1.0, f"Exact skill level match: {worker_level}"
         elif worker_level and worker_rank > requested_rank:
             # Over-qualified but capable: keep it above pure availability.
@@ -1335,9 +1361,11 @@ def ai_match(
             reason = f"Skill level below requirement (current: {worker_level}, required: {requested_level})"
         else:
             score, reason = 0.2, f"Skill level not set (current: {worker.trade or 'not set'}), recommended by availability only"
-        if specialty:
+        if specialty and has_specialty:
             score += 0.4
             reason += f"; specialty match: {specialty}"
+        elif specialty:
+            reason += "; support worker; specialty is not recorded"
         results.append(
             AIMatchResult(
                 worker_id=worker.worker_id,
@@ -1347,7 +1375,11 @@ def ai_match(
                 reason=reason,
             )
         )
-    results.sort(key=lambda row: row.match_score, reverse=True)
+    if auto_select:
+        by_id = {worker.worker_id: worker for worker in workers}
+        results.sort(key=lambda row: assignment_worker_sort_key(by_id[row.worker_id], requested_level, specialty))
+    else:
+        results.sort(key=lambda row: row.match_score, reverse=True)
     return results
 
 
@@ -1471,6 +1503,8 @@ def worker_task_board(
             Task.assigned_worker_id == user.id,
             Task.task_workers.any(TaskWorker.worker_id == user.id),
         ),
+        or_(Task.project_id == worker.project_id,
+            Task.project_id.in_(select(ProjectWorker.project_id).where(ProjectWorker.worker_id == user.id))),
     ).order_by(
         Task.status.asc(), Task.priority.desc()).all()
 

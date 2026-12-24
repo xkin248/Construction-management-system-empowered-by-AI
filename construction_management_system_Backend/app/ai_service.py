@@ -36,7 +36,7 @@ from app.models import (
     PredictionHistory, AIDecisionLog,
 )
 from app.task_status import TERMINAL_TASK_STATUSES, is_terminal_task_status
-from app.worker_pool import get_project_workers
+from app.worker_pool import get_project_workers, worker_in_project, get_manager_workers, manager_owns_worker, join_project
 from app import trade_levels
 from app.trade_levels import (
     TRADE_LEVELS,
@@ -704,6 +704,10 @@ def resolve_assignment_specialty(title: str, description: str, explicit: str | N
     This deterministic path never invokes an external model.
     """
     selected = normalise_specialty(explicit)
+    # An explicit "none" means no specialist is required; unlike an unset
+    # value it must not be inferred back into a specialist requirement.
+    if selected == "none":
+        return None, None
     mapped = {"carpenter": "carpentry", "scaffolder": "scaffolding"}
     known = {"electrical", "plumbing", "welding", "carpentry", "masonry",
              "painting", "tiling", "scaffolding", "roofing", "equipment"}
@@ -713,13 +717,43 @@ def resolve_assignment_specialty(title: str, description: str, explicit: str | N
         if found and selected not in found:
             return None, "Task text conflicts with the selected specialty; check the requirement."
         return selected, None
-    if level_rank(required_level) < 3:
+    if required_level and level_rank(required_level) < 3:
         return None, None
     if len(found) > 1:
         return None, "Task mentions multiple specialties; select the required specialty."
     if len(found) == 1:
         return next(iter(found)), None
+    if not required_level:
+        return None, None
     return None, "Select a specialty or provide a clear task title and description."
+
+
+def assignment_worker_matches(worker, required_level, specialty):
+    """One eligibility rule for preview, commit and existing-task assignment."""
+    rank = level_rank(worker.trade)
+    required_rank = level_rank(required_level)
+    if not rank or (required_rank and rank < required_rank):
+        return False
+    if not specialty:
+        return True
+    skills = normalise_specialties(worker.specialties)
+    if specialty in skills:
+        return True
+    # General/semi-skilled profiles do not record specialties. Allow them as
+    # support only when the manager explicitly selected such a skill level;
+    # their profile must not be represented as a certified trade match.
+    return bool(required_rank and required_rank <= 2 and rank <= 2 and
+                (not skills or skills == ["none"]))
+
+
+def assignment_worker_sort_key(worker, required_level, specialty):
+    rank = level_rank(worker.trade)
+    required_rank = level_rank(required_level)
+    exact_level = 0 if required_rank and rank == required_rank else 1
+    specialty_match = 0 if specialty and specialty in normalise_specialties(worker.specialties) else 1
+    if not required_rank:
+        return (specialty_match if specialty else 0, rank, worker.worker_id)
+    return (exact_level, specialty_match, rank, worker.worker_id)
 
 
 # Toggle for the family rules below (kept as a module flag so the evaluation
@@ -1905,7 +1939,10 @@ def _auto_assign_tasks_impl(
         task_started = time.perf_counter()
         required_count = t.required_workers if t.required_workers is not None else max(1, top_k)
         strict_crew = t.required_workers is not None
-        candidates = [w for w in workers if w.project_id == t.project_id] if strict_crew else workers
+        project = db.get(Project, t.project_id)
+        candidates = (get_manager_workers(db, project.manager_id)
+                      if strict_crew and project and project.manager_id else
+                      [w for w in workers if worker_in_project(db, w, t.project_id)] if strict_crew else workers)
         candidate_ids = {w.worker_id for w in candidates}
         inferred_specialty, specialty_error = (None, None)
         if strict_crew:
@@ -1928,19 +1965,16 @@ def _auto_assign_tasks_impl(
             # Keep the full eligible pool, including crews larger than five,
             # and never rely on an LLM to validate skill or project scope.
             requested_level = trade_levels.trade_level(t.trade)
-            if not requested_level:
+            if t.trade and not requested_level:
                 specialty_error = specialty_error or "Choose a valid required skill level."
-            ranked = sorted(candidates, key=lambda w: (
-                _worker_trade_group(w.trade) != requested_level,
-                level_rank(w.trade), w.worker_id,
-            ))
+            ranked = sorted(candidates, key=lambda w: assignment_worker_sort_key(w, requested_level, inferred_specialty))
             rec = {
                 "suggested_workers": [{"worker_id": w.worker_id, "name": w.name,
                                        "trade": w.trade, "score": 100 if _worker_trade_group(w.trade) == requested_level else 80}
                                       for w in ranked],
                 "matched_trades": [requested_level] if requested_level else [],
                 "decision_source": "rule", "confidence": None,
-                "llm_used": False, "low_confidence": not bool(requested_level),
+                "llm_used": False, "low_confidence": bool(t.trade and not requested_level),
             }
         else:
             rec = recommend_workers_for_task(
@@ -2052,12 +2086,13 @@ def _auto_assign_tasks_impl(
                 _log(skip_reason=skip_reason)
                 continue
 
-        required_specialty = normalise_specialty(inferred_specialty or t.required_specialty)
+        required_specialty = inferred_specialty if strict_crew else normalise_specialty(t.required_specialty)
         if required_specialty and not any(
-            required_specialty in normalise_specialties(worker.specialties)
+            (assignment_worker_matches(worker, t.trade, required_specialty) if strict_crew else
+             required_specialty in normalise_specialties(worker.specialties))
             for worker in candidates
         ):
-            skip_reason = "No worker with required specialty ({}) is available in this project".format(required_specialty)
+            skip_reason = "No worker with required specialty ({}) is available in the attendance roster".format(required_specialty)
             assignments.append({
                 "task_id": t.task_id, "task_name": t.task_name,
                 "assigned_worker_id": None, "assigned_worker_ids": [],
@@ -2081,7 +2116,9 @@ def _auto_assign_tasks_impl(
             if wid is None or int(wid) not in candidate_ids or int(wid) in chosen_ids:
                 continue
             worker = next((candidate for candidate in candidates if candidate.worker_id == int(wid)), None)
-            if required_specialty and (
+            if strict_crew and not assignment_worker_matches(worker, t.trade, required_specialty):
+                continue
+            if not strict_crew and required_specialty and (
                 worker is None or required_specialty not in normalise_specialties(worker.specialties)
             ):
                 continue
@@ -2107,8 +2144,8 @@ def _auto_assign_tasks_impl(
             locked_workers = (db.query(Worker).filter(Worker.worker_id.in_(chosen_ids))
                               .order_by(Worker.worker_id).with_for_update().populate_existing().all())
             if len(locked_workers) != required_count or any(
-                w.project_id != t.project_id or level_rank(w.trade) < level_rank(t.trade) or
-                (required_specialty and required_specialty not in normalise_specialties(w.specialties))
+                (not manager_owns_worker(db, project.manager_id, w.worker_id) if project and project.manager_id else not worker_in_project(db, w, t.project_id)) or
+                not assignment_worker_matches(w, t.trade, required_specialty)
                 for w in locked_workers
             ):
                 skip_reason = "Worker availability or qualifications changed; run auto-assign again"
@@ -2122,6 +2159,9 @@ def _auto_assign_tasks_impl(
                 continue
 
         if not dry_run and chosen_ids:
+            if strict_crew:
+                for worker in locked_workers:
+                    join_project(db, worker, t.project_id)
             # SQLAlchemy flushes INSERTs before DELETEs within the same flush,
             # so replacing the collection directly would re-insert a kept
             # worker id and violate the unique (task_id, worker_id) constraint.

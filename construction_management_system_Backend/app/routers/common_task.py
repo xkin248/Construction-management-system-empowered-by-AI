@@ -45,6 +45,7 @@ from app.common_task_service import (
 )
 from app.database import get_db
 from app.models import CommonTaskInstance, Project, ToolboxIssue, Worker
+from app.worker_pool import worker_in_project
 from app.routers.auth import require_any_authorized, require_worker
 from app.schemas import (
     CommonTaskCompleteIn,
@@ -82,10 +83,12 @@ def _resolve_project(db: Session, user, project_id: Optional[int]) -> int:
     rather than silently ignored). A manager must name a project they own.
     """
     if user.user_type == "worker":
-        own = _worker_project(db, user)
-        if project_id and int(project_id) != own:
-            raise HTTPException(403, "This project is not yours")
-        return own
+        if project_id:
+            worker = db.get(Worker, user.worker_id)
+            if not worker or not worker_in_project(db, worker, int(project_id)):
+                raise HTTPException(403, "This project is not yours")
+            return int(project_id)
+        return _worker_project(db, user)
 
     if not project_id:
         raise HTTPException(400, "project_id is required")
@@ -145,11 +148,8 @@ def _manager_daily_summary(db: Session, manager_id: int, day: date) -> List[Dict
 def _may_view_project_photo(db: Session, user, project_id: Optional[int]) -> bool:
     """Read-only variant of :func:`_resolve_project` (no 400 on missing project)."""
     if user.user_type == "worker":
-        try:
-            own = _worker_project(db, user)
-        except HTTPException:
-            return False
-        return project_id is None or int(project_id) == own
+        worker = db.get(Worker, user.worker_id)
+        return bool(worker and project_id and worker_in_project(db, worker, int(project_id)))
     if not project_id:
         return False
     project = db.query(Project).filter(Project.project_id == int(project_id)).first()

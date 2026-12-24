@@ -17,7 +17,8 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds
 logger = logging.getLogger(__name__)
 
 from app.database import get_db, settings
-from app.models import Project, Manager, Worker
+from app.models import Project, Manager, Worker, ProjectWorker
+from app.worker_pool import worker_in_project
 from app.schemas import (
     ManagerCreate, ManagerOut,
     WorkerAuthCreate, WorkerAuthOut,
@@ -203,7 +204,7 @@ def project_for_user(db: Session, user: CurrentUser, project_id: int, *, manager
         raise HTTPException(403, "This feature is only available to Site Manager accounts")
 
     worker = db.get(Worker, user.id)
-    if not worker or worker.project_id != project.project_id:
+    if not worker or not worker_in_project(db, worker, project.project_id):
         raise HTTPException(403, "You do not have access to this project")
     return project
 
@@ -432,11 +433,15 @@ def register_worker(
             trade=d.trade,
             specialties=d.specialties,
             project_id=project_id,
+            owner_manager_id=user.id if manager_creating_account else None,
             role=d.role,
             has_safety_training=False,
             is_safety_officer=False,
         )
         db.add(w)
+        db.flush()
+        if project_id is not None:
+            db.add(ProjectWorker(project_id=project_id, worker_id=w.worker_id))
         db.commit()
         db.refresh(w)
         return w

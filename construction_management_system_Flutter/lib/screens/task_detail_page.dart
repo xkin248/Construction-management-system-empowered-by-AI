@@ -540,14 +540,26 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   void _showAutoAssignSkipped(String reason) {
+    final lower = reason.toLowerCase();
+    final isWorkerShortage = lower.contains('no worker with required') ||
+        lower.contains('not enough workers match') ||
+        lower.contains('no workers were assigned');
+    final guidance = isWorkerShortage
+        ? AppSettings.t(
+            'Check that enough workers in Attendance have the required skill level and specialty.',
+            '请检查 Attendance 工人名单，确保有足够工人的技能等级和专业符合要求。',
+            'Pastikan pekerja dalam senarai kehadiran memenuhi tahap dan kepakaran yang diperlukan.')
+        : AppSettings.t(
+            'Review the task requirements and existing assignments, then try again.',
+            '请检查任务要求和现有指派，然后重试。',
+            'Semak keperluan dan tugasan sedia ada, kemudian cuba lagi.');
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Not auto-assigned'),
+        title: Text(AppSettings.t(
+            'Not auto-assigned', '未自动分配', 'Tidak ditugaskan secara automatik')),
         content: Text(
-          '$reason\n\nEdit the task to select a Required Trade, or make the '
-          'name/description more specific — Auto Assign will then match workers '
-          'by trade and will never randomly assign.',
+          '$reason\n\n$guidance',
           style: GoogleFonts.inter(fontSize: 14),
         ),
         actions: [
@@ -1117,8 +1129,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                    AppSettings.t('Workers from this project only', '只分配此项目的工人',
-                        'Pekerja projek ini sahaja'),
+                    AppSettings.t(
+                        'Matches workers from the Attendance roster',
+                        '从 Attendance 工人名单中匹配',
+                        'Memadankan pekerja dalam senarai kehadiran'),
                     style: GoogleFonts.inter(
                         fontSize: 12, color: AppColors.textSecondary)),
                 const SizedBox(height: 8),

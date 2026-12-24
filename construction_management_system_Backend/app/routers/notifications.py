@@ -7,6 +7,7 @@ from datetime import datetime
 
 from app.database import get_db
 from app.models import Project, Manager, Worker, Notification, WorkerNotification
+from app.worker_pool import manager_owns_worker
 from app.schemas import (
     CurrentUser, NotificationOut, NotificationSettingOut,
     NotificationSettingUpdate, UnreadCountResponse
@@ -80,8 +81,7 @@ def _worker_visible_to(
             raise HTTPException(403, "You do not have access to this worker's notifications")
         return worker
 
-    project = db.get(Project, worker.project_id) if worker.project_id else None
-    if not project or project.manager_id != current_user.id:
+    if not manager_owns_worker(db, current_user.id, worker.worker_id):
         raise HTTPException(403, "You do not have access to this worker's notifications")
     return worker
 

@@ -27,6 +27,7 @@ from app.inspection_service import (
     set_roster,
 )
 from app.models import Worker
+from app.worker_pool import get_project_workers
 from app.routers.auth import project_for_user, require_any_authorized
 from app.schemas import InspectionRosterRow, InspectionRosterSetIn
 from app.trade_levels import FOREMAN, trade_level
@@ -45,12 +46,7 @@ def _project_id_param(project_id: Optional[int]) -> int:
 
 def _foreman_rows(db: Session, project_id: int) -> List[Dict[str, object]]:
     """Every worker of the project whose trade resolves to foreman."""
-    workers = (
-        db.query(Worker)
-        .filter(Worker.project_id == project_id)
-        .order_by(Worker.name)
-        .all()
-    )
+    workers = sorted(get_project_workers(db, project_id), key=lambda w: w.name or "")
     rows: List[Dict[str, object]] = []
     for worker in workers:
         level = trade_level(worker.trade)

@@ -4,8 +4,8 @@ from typing import List, Optional
 from datetime import date, datetime
 
 from app.database import get_db
-from app.models import Worker, AttendanceLog, Project
-from app.worker_pool import get_project_workers
+from app.models import Worker, AttendanceLog, Project, ProjectWorker
+from app.worker_pool import get_project_workers, manager_worker_filter, manager_owns_worker
 from app.schemas import WorkerCreate, WorkerOut, WorkerWithStatus
 from app.schemas import CurrentUser, SkillLevelChangeIn, SkillLevelChangeOut
 from app.routers.auth import project_for_user, require_any_authorized, require_site_manager
@@ -19,11 +19,14 @@ def _today_start():
     return datetime(t.year, t.month, t.day)
 
 
-def _with_status(w: Worker, db: Session) -> WorkerWithStatus:
-    a = db.query(AttendanceLog).filter(
+def _with_status(w: Worker, db: Session, project_id: Optional[int] = None) -> WorkerWithStatus:
+    query = db.query(AttendanceLog).filter(
         AttendanceLog.worker_id == w.worker_id,
         AttendanceLog.check_in_time >= _today_start(),
-    ).order_by(AttendanceLog.attendance_id.desc()).first()
+    )
+    if project_id is not None:
+        query = query.filter(AttendanceLog.project_id == project_id)
+    a = query.order_by(AttendanceLog.attendance_id.desc()).first()
 
     status = "absent"
     hours = None
@@ -53,10 +56,8 @@ def list_workers(
         project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
     else:
-        workers = db.query(Worker).join(Project).filter(
-            Project.manager_id == user.id
-        ).order_by(Worker.worker_id.desc()).all()
-    return [_with_status(w, db) for w in workers]
+        workers = db.query(Worker).filter(manager_worker_filter(user.id)).order_by(Worker.worker_id.desc()).all()
+    return [_with_status(w, db, project_id) for w in workers]
 
 
 @router.post("/workers", response_model=WorkerOut)
@@ -74,8 +75,11 @@ def create_worker(
             Project.manager_id == user.id
         ).order_by(Project.project_id.asc()).first()
         data["project_id"] = first_p.project_id if first_p else None
-    w = Worker(**data)
+    w = Worker(**data, owner_manager_id=user.id)
     db.add(w)
+    db.flush()
+    if w.project_id:
+        db.add(ProjectWorker(project_id=w.project_id, worker_id=w.worker_id))
     db.commit()
     db.refresh(w)
     return w
@@ -93,10 +97,8 @@ def get_worker(
     if user.user_type == "worker":
         if user.id != w.worker_id:
             raise HTTPException(403, "You may only view your own worker profile")
-    elif w.project_id is None:
-        raise HTTPException(403, "This worker is not assigned to one of your projects")
-    else:
-        project_for_user(db, user, w.project_id, manager_only=True)
+    elif not manager_owns_worker(db, user.id, wid):
+        raise HTTPException(403, "This worker is not managed by you")
     return _with_status(w, db)
 
 
@@ -110,13 +112,18 @@ def update_worker(
     w = db.query(Worker).get(wid)
     if not w:
         raise HTTPException(404, "Worker does not exist")
-    if w.project_id is None:
-        raise HTTPException(403, "This worker is not assigned to one of your projects")
-    project_for_user(db, user, w.project_id, manager_only=True)
+    if not manager_owns_worker(db, user.id, wid):
+        raise HTTPException(403, "This worker is not managed by you")
     if d.project_id:
         project_for_user(db, user, d.project_id, manager_only=True)
+    if w.project_id and not db.get(ProjectWorker, (w.project_id, w.worker_id)):
+        db.add(ProjectWorker(project_id=w.project_id, worker_id=w.worker_id))
     for k, v in d.model_dump().items():
         setattr(w, k, v)
+    if w.owner_manager_id is None:
+        w.owner_manager_id = user.id
+    if w.project_id and not db.get(ProjectWorker, (w.project_id, w.worker_id)):
+        db.add(ProjectWorker(project_id=w.project_id, worker_id=w.worker_id))
     db.commit()
     db.refresh(w)
     return w
@@ -131,9 +138,8 @@ def delete_worker(
     w = db.query(Worker).get(wid)
     if not w:
         raise HTTPException(404, "Worker does not exist")
-    if w.project_id is None:
-        raise HTTPException(403, "This worker is not assigned to one of your projects")
-    project_for_user(db, user, w.project_id, manager_only=True)
+    if not manager_owns_worker(db, user.id, wid):
+        raise HTTPException(403, "This worker is not managed by you")
     # Ending a worker's access must also end their sessions. The counter is bumped
     # (and flushed) before the row disappears, so any token already handed out is
     # rejected by the auth dependency instead of staying valid until it expires.
@@ -142,6 +148,7 @@ def delete_worker(
     # invalidate the session.
     w.token_version = int(w.token_version or 0) + 1
     db.flush()
+    db.query(ProjectWorker).filter(ProjectWorker.worker_id == wid).delete(synchronize_session=False)
     db.delete(w)
     db.commit()
     return {"status": "ok", "msg": "Deleted successfully"}
@@ -167,9 +174,8 @@ def change_worker_skill_level(
         raise HTTPException(404, "Worker does not exist")
     # Same project boundary as every other manager worker action: a worker
     # that belongs to no project of this manager is not reachable at all.
-    if w.project_id is None:
-        raise HTTPException(403, "This worker is not assigned to one of your projects")
-    project_for_user(db, user, w.project_id, manager_only=True)
+    if not manager_owns_worker(db, user.id, worker_id):
+        raise HTTPException(403, "This worker is not managed by you")
 
     current_level = trade_level(w.trade)
     if current_level is None:

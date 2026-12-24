@@ -24,6 +24,7 @@ from app.db_migrate import (
     ensure_performance_indexes, ensure_token_version_columns,
     ensure_notification_dedupe_key, ensure_manager_rename,
     ensure_required_workers_column,
+    ensure_project_worker_membership,
 )
 
 logger = logging.getLogger("buildsmart.startup")
@@ -75,6 +76,7 @@ def _bootstrap_database() -> None:
             Base.metadata.create_all(bind=conn)
             if conn.dialect.name == "postgresql":
                 conn.execute(text("ALTER TABLE public.project_deletion_objects ENABLE ROW LEVEL SECURITY"))
+                conn.execute(text("ALTER TABLE public.project_workers ENABLE ROW LEVEL SECURITY"))
         # Existing SQLite databases don't get new columns via create_all — patch them.
         ensure_settings_columns(engine)
         ensure_fcm_columns(engine)
@@ -82,6 +84,7 @@ def _bootstrap_database() -> None:
         ensure_task_timestamp_columns(engine)
         ensure_task_progress_columns(engine)
         ensure_required_workers_column(engine)
+        ensure_project_worker_membership(engine)
         ensure_specialty_columns(engine)
         ensure_ai_decision_log_table(engine)
         # Composite (project_id, created_at, stage) index for decision-log analytics.

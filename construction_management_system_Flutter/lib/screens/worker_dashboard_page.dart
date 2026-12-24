@@ -131,9 +131,9 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   }
 
   Future<void> _loadAll() async {
+    await _loadProjects();
     await Future.wait([
       _loadAttendance(),
-      _loadProjects(),
       _loadMe(),
       _loadTaskBoard(),
       _loadCommonTasks(),
@@ -145,7 +145,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   Future<void> _loadCommonTasks() async {
     if (mounted) setState(() => _loadingCommonTasks = true);
     try {
-      final r = await ApiService().commonTasksToday();
+      final r =
+          await ApiService().commonTasksToday(projectId: _selectedProjectId);
       final raw = r['tasks'];
       final list = <Map<String, dynamic>>[];
       if (raw is List) {
@@ -202,14 +203,17 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
 
   Future<void> _loadProjects() async {
     try {
-      _projects = await ProjectCache.get(ApiService());
-      if (_projects.isNotEmpty && _selectedProjectId == null) {
+      _projects = await ProjectCache.get(ApiService(), forceRefresh: true);
+      if (_projects.isEmpty) {
+        _selectedProjectId = null;
+      } else if (!_projects.any((p) => p['project_id'] == _selectedProjectId)) {
         final sp = await SharedPreferences.getInstance();
         final savedPid = sp.getInt('project_id');
         final exists = savedPid != null &&
             _projects.any((p) => p['project_id'] == savedPid);
         _selectedProjectId =
             exists ? savedPid : _projects.first['project_id'] as int;
+        await sp.setInt('project_id', _selectedProjectId!);
       }
     } catch (_) {}
   }
@@ -1154,6 +1158,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     setState(() => _selectedProjectId = picked);
     final sp = await SharedPreferences.getInstance();
     await sp.setInt('project_id', picked);
+    await _loadCommonTasks();
   }
 
   // ──────────────── 2. two big numbers ────────────────
