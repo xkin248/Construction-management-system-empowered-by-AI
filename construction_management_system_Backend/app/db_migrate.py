@@ -244,6 +244,19 @@ def ensure_task_progress_columns(engine) -> list:
     return added
 
 
+def ensure_required_workers_column(engine) -> list:
+    """Add optional task crew size without changing existing tasks."""
+    inspector = inspect(engine)
+    if "tasks" not in inspector.get_table_names():
+        return []
+    if "required_workers" in {c["name"] for c in inspector.get_columns("tasks")}:
+        return []
+    with engine.begin() as conn:
+        qualifier = "IF NOT EXISTS " if engine.dialect.name == "postgresql" else ""
+        conn.execute(text(f"ALTER TABLE tasks ADD COLUMN {qualifier}required_workers INTEGER"))
+    return ["tasks.required_workers"]
+
+
 def ensure_specialty_columns(engine) -> list:
     """Add optional worker/task specialty fields without touching old rows."""
     added = []

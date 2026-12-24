@@ -1,0 +1,146 @@
+"""One-click assignment in isolated SQLite; never calls an external AI API."""
+import pytest
+from test_authorization_scopes import api, scoped
+from app.models import AIDecisionLog, Project, Task, Worker
+
+
+def _workers(db, project_id, count, specialty='electrical', trade='skilled worker'):
+    for n in range(count):
+        db.add(Worker(name=f'Worker {project_id}-{specialty}-{trade}-{n}',
+                      email=f'{project_id}-{specialty}-{trade.replace(" ", "")}-{n}@example.test',
+                      trade=trade, specialties=[specialty], project_id=project_id))
+    db.commit()
+
+
+def _task(api, scoped, count=2, title='Install electrical wiring', **kwargs):
+    payload = {'project_id': scoped['project_a'], 'task_name': title,
+               'description': 'Install wiring', 'trade': 'skilled worker',
+               'required_workers': count, **kwargs}
+    response = api.post('/api/tasks', json=payload, headers=scoped['alpha'])
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_match_uses_title_description_level_specialty_and_project(api, scoped, db):
+    _workers(db, scoped['project_a'], 2)
+    _workers(db, scoped['project_a'], 1, 'plumbing')
+    _workers(db, scoped['project_a'], 1, 'electrical', 'general worker')
+    _workers(db, scoped['project_b'], 1)
+    response = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'skilled worker',
+        'auto_select': 'true',
+    }, json={'task_name': 'Install wiring', 'description': 'Electrical wiring'}, headers=scoped['alpha'])
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 2
+    assert all(r['trade'] == 'skilled worker' for r in rows)
+
+
+def test_auto_assign_uses_saved_count_above_three(api, scoped, db):
+    _workers(db, scoped['project_a'], 7)
+    task = _task(api, scoped, count=6)
+    assert task['required_workers'] == 6
+    response = api.post('/api/ai/tasks/auto-assign', json={
+        'project_id': scoped['project_a'], 'task_ids': [task['task_id']],
+        'top_k': 3, 'dry_run': False, 'same_project_only': True,
+    }, headers=scoped['alpha'])
+    assert response.status_code == 200, response.text
+    result = response.json()['assignments'][0]
+    assert result['skipped'] is False
+    assert len(result['assigned_worker_ids']) == 6
+    db.expire_all()
+    assert len(db.get(Task, task['task_id']).task_workers) == 6
+
+
+def test_auto_assign_does_not_replace_existing_workers(api, scoped, db):
+    _workers(db, scoped['project_a'], 3)
+    task = _task(api, scoped, count=2, worker_ids=[scoped['worker_id']])
+    response = api.post('/api/ai/tasks/auto-assign', json={
+        'project_id': scoped['project_a'], 'task_ids': [task['task_id']], 'dry_run': False,
+    }, headers=scoped['alpha'])
+    assert response.status_code == 200
+    assert response.json()['assignments'][0]['skipped'] is True
+    db.expire_all()
+    assert db.get(Task, task['task_id']).worker_ids == [scoped['worker_id']]
+
+
+def test_insufficient_workers_and_conflicting_specialty_do_not_assign(api, scoped, db):
+    _workers(db, scoped['project_a'], 1)
+    task = _task(api, scoped, count=2)
+    response = api.post('/api/ai/tasks/auto-assign', json={
+        'project_id': scoped['project_a'], 'task_ids': [task['task_id']], 'dry_run': False,
+    }, headers=scoped['alpha'])
+    assert response.json()['assignments'][0]['skipped'] is True
+    db.expire_all()
+    assert db.get(Task, task['task_id']).worker_ids == []
+    conflict = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'skilled worker',
+        'required_specialty': 'plumbing', 'auto_select': 'true',
+    }, json={'task_name': 'Electrical wiring'}, headers=scoped['alpha'])
+    assert conflict.status_code == 422
+
+
+def test_saved_count_never_draws_workers_from_another_project(api, scoped, db):
+    db.get(Project, scoped['project_b']).manager_id = db.get(Project, scoped['project_a']).manager_id
+    db.commit()
+    _workers(db, scoped['project_a'], 1)
+    _workers(db, scoped['project_b'], 3)
+    task = _task(api, scoped, count=2)
+    response = api.post('/api/ai/tasks/auto-assign', json={
+        'project_id': scoped['project_a'], 'task_ids': [task['task_id']],
+        'dry_run': False, 'same_project_only': False,
+    }, headers=scoped['alpha'])
+    assert response.status_code == 200
+    assert response.json()['assignments'][0]['skipped'] is True
+    db.expire_all()
+    assert db.get(Task, task['task_id']).worker_ids == []
+
+
+def test_worker_cannot_request_auto_assignment(api, scoped):
+    response = api.post('/api/ai/tasks/match', params={
+        'project_id': scoped['project_a'], 'required_trade': 'general worker',
+        'auto_select': 'true',
+    }, json={'task_name': 'Cleanup'}, headers=scoped['worker'])
+    assert response.status_code == 403
+
+
+def test_saving_auto_picks_revalidates_and_logs_decision(api, scoped, db):
+    _workers(db, scoped['project_a'], 2)
+    ids = [w.worker_id for w in db.query(Worker).filter(
+        Worker.project_id == scoped['project_a'], Worker.trade == 'skilled worker').all()]
+    task = _task(api, scoped, count=2, worker_ids=ids, auto_assignment=True)
+    assert sorted(w['worker_id'] for w in task['assigned_workers']) == sorted(ids)
+    log = db.query(AIDecisionLog).filter_by(task_id=task['task_id'], stage='auto_assign').one()
+    assert log.source == 'rule'
+    assert log.confidence is None
+
+
+def test_changed_worker_and_existing_crew_block_stale_auto_picks(api, scoped, db):
+    _workers(db, scoped['project_a'], 2)
+    ids = [w.worker_id for w in db.query(Worker).filter(
+        Worker.project_id == scoped['project_a'], Worker.trade == 'skilled worker').all()]
+    task = _task(api, scoped, count=2)
+    db.get(Worker, ids[0]).project_id = scoped['project_b']
+    db.commit()
+    payload = {'worker_ids': ids, 'auto_assignment': True}
+    response = api.put(f"/api/tasks/{task['task_id']}", json=payload, headers=scoped['alpha'])
+    assert response.status_code == 409
+    db.expire_all()
+    assert db.get(Task, task['task_id']).worker_ids == []
+    db.get(Worker, ids[0]).project_id = scoped['project_a']
+    db.commit()
+    manual = api.put(f"/api/tasks/{task['task_id']}",
+                     json={'worker_ids': [ids[0]]}, headers=scoped['alpha'])
+    assert manual.status_code == 200
+    response = api.put(f"/api/tasks/{task['task_id']}", json=payload, headers=scoped['alpha'])
+    assert response.status_code == 409
+    db.expire_all()
+    assert db.get(Task, task['task_id']).worker_ids == [ids[0]]
+
+
+@pytest.mark.parametrize('value', [0, 21, -1, True, '2'])
+def test_invalid_required_count_is_rejected(api, scoped, value):
+    response = api.post('/api/tasks', json={
+        'project_id': scoped['project_a'], 'task_name': 'Work', 'required_workers': value,
+    }, headers=scoped['alpha'])
+    assert response.status_code == 422

@@ -695,6 +695,33 @@ def _detect_trade_groups(task_text: str) -> set:
     }
 
 
+def resolve_assignment_specialty(title: str, description: str, explicit: str | None,
+                                  required_level: str | None) -> tuple:
+    """Use explicit specialty first; infer only an unambiguous known craft.
+
+    General and semi-skilled workers are not required to have specialties.
+    Ambiguity or a conflict is a reason to ask the manager, not to guess.
+    This deterministic path never invokes an external model.
+    """
+    selected = normalise_specialty(explicit)
+    mapped = {"carpenter": "carpentry", "scaffolder": "scaffolding"}
+    known = {"electrical", "plumbing", "welding", "carpentry", "masonry",
+             "painting", "tiling", "scaffolding", "roofing", "equipment"}
+    groups = _detect_trade_groups(f"{title or ''} {description or ''}".lower())
+    found = {mapped.get(g, g) for g in groups} & known
+    if selected:
+        if found and selected not in found:
+            return None, "Task text conflicts with the selected specialty; check the requirement."
+        return selected, None
+    if level_rank(required_level) < 3:
+        return None, None
+    if len(found) > 1:
+        return None, "Task mentions multiple specialties; select the required specialty."
+    if len(found) == 1:
+        return next(iter(found)), None
+    return None, "Select a specialty or provide a clear task title and description."
+
+
 # Toggle for the family rules below (kept as a module flag so the evaluation
 # scripts can measure the classifier both with and without them).
 _STRUCTURED_RULES = True
@@ -1857,6 +1884,10 @@ def _auto_assign_tasks_impl(
             return {"project_id": project_id, "dry_run": dry_run, "assignments": []}
         q = q.filter(Task.project_id.in_(allowed_ids))
     q = q.filter(~Task.status.in_(TERMINAL_TASK_STATUSES))
+    if not dry_run:
+        # Serialize with manual edits and photo-responsibility changes so a
+        # stale auto-assign cannot overwrite a crew selected concurrently.
+        q = q.with_for_update()
     tasks = q.order_by(Task.due_date.is_(None), Task.due_date.asc(), Task.task_id.asc()).all()
 
     # A task normally stays within its project.  Cross-project matching remains
@@ -1869,26 +1900,54 @@ def _auto_assign_tasks_impl(
             workers = worker_query.filter(Worker.project_id.in_(allowed_ids)).all()
         else:
             workers = worker_query.all()
-    worker_ids = {w.worker_id for w in workers}
-
     assignments = []
     for t in tasks:
         task_started = time.perf_counter()
+        required_count = t.required_workers if t.required_workers is not None else max(1, top_k)
+        strict_crew = t.required_workers is not None
+        candidates = [w for w in workers if w.project_id == t.project_id] if strict_crew else workers
+        candidate_ids = {w.worker_id for w in candidates}
+        inferred_specialty, specialty_error = (None, None)
+        if strict_crew:
+            if not isinstance(required_count, int) or not 1 <= required_count <= 20:
+                specialty_error = "Edit the task and choose a worker count between 1 and 20."
+            else:
+                inferred_specialty, specialty_error = resolve_assignment_specialty(
+                    t.task_name, t.description or "", t.required_specialty, t.trade)
         task_info = {
             "task_id": t.task_id,
             "task_name": t.task_name,
             "description": t.description or "",
             "trade": t.trade or "",
-            "required_specialty": t.required_specialty or "",
+            "required_specialty": inferred_specialty or t.required_specialty or "",
         }
         # ``log_decision=False``: auto-assign writes its own single row per task
         # (stage="auto_assign") that also carries the final assignment outcome,
         # so one evaluation sample == one row.
-        rec = recommend_workers_for_task(
-            db, task_info, project_id, top_k=max(1, top_k),
-            same_project_only=same_project_only, log_decision=False,
-            allowed_project_ids=allowed_project_ids,
-        )
+        if strict_crew:
+            # Keep the full eligible pool, including crews larger than five,
+            # and never rely on an LLM to validate skill or project scope.
+            requested_level = trade_levels.trade_level(t.trade)
+            if not requested_level:
+                specialty_error = specialty_error or "Choose a valid required skill level."
+            ranked = sorted(candidates, key=lambda w: (
+                _worker_trade_group(w.trade) != requested_level,
+                level_rank(w.trade), w.worker_id,
+            ))
+            rec = {
+                "suggested_workers": [{"worker_id": w.worker_id, "name": w.name,
+                                       "trade": w.trade, "score": 100 if _worker_trade_group(w.trade) == requested_level else 80}
+                                      for w in ranked],
+                "matched_trades": [requested_level] if requested_level else [],
+                "decision_source": "rule", "confidence": None,
+                "llm_used": False, "low_confidence": not bool(requested_level),
+            }
+        else:
+            rec = recommend_workers_for_task(
+                db, task_info, project_id, top_k=max(1, required_count),
+                same_project_only=same_project_only, log_decision=False,
+                allowed_project_ids=allowed_project_ids,
+            )
         suggested = rec.get("suggested_workers") or []
         matched_trades = set(rec.get("matched_trades") or [])
         # Verdict metadata repeated on every item (assigned *and* skipped): the
@@ -1899,7 +1958,7 @@ def _auto_assign_tasks_impl(
                 rec.get("decision_source")
                 or ("skip" if rec.get("low_confidence") else "rule")
             ),
-            "confidence": round(float(rec.get("confidence") or 0.0), 3),
+            "confidence": (None if strict_crew else round(float(rec.get("confidence") or 0.0), 3)),
             "llm_used": bool(rec.get("llm_used")),
             "llm_reason": rec.get("llm_reason"),
         }
@@ -1928,12 +1987,24 @@ def _auto_assign_tasks_impl(
                 semantic_scores=(rec.get("semantic_scores") or None),
                 final_trade=(sorted(trades)[0] if trades else None),
                 source=decided_source,
-                confidence=float(rec.get("confidence") or 0.0),
+                confidence=None if strict_crew else float(rec.get("confidence") or 0.0),
                 elapsed_ms=int((time.perf_counter() - started) * 1000),
                 llm_used=bool(rec.get("llm_used")),
                 llm_reason=rec.get("llm_reason"),
                 skip_reason=skip_reason,
             )
+
+        if ((strict_crew and specialty_error) or t.assigned_worker_id or
+                t.task_workers or t.completion_assignee_worker_id or t.status == "submitted"):
+            skip_reason = (specialty_error if strict_crew else None) or "Task already has workers or is awaiting review; existing assignments were preserved"
+            assignments.append({
+                "task_id": t.task_id, "task_name": t.task_name,
+                "assigned_worker_id": None, "assigned_worker_ids": [],
+                "suggested_workers": [], "ai_used": bool(rec.get("llm_used")),
+                "skipped": True, "skip_reason": skip_reason, **decision_meta,
+            })
+            _log(skip_reason=skip_reason)
+            continue
 
         # Vague-task guard: text could not identify a required trade and there
         # is no explicit trade -> never auto-assign (prevents e.g. "test/test"
@@ -1946,7 +2017,7 @@ def _auto_assign_tasks_impl(
                 "assigned_worker_id": None,
                 "assigned_worker_ids": [],
                 "suggested_workers": [],
-                "ai_used": bool(rec.get("llm_used")) or bool(_load_trade_matcher()),
+                "ai_used": False if strict_crew else (bool(rec.get("llm_used")) or bool(_load_trade_matcher())),
                 "skipped": True,
                 "skip_reason": skip_reason,
                 **decision_meta,
@@ -1958,7 +2029,11 @@ def _auto_assign_tasks_impl(
         # current pool belongs to it -> skip rather than assign a wrong-trade
         # worker (would repeat the old "electric task assigned to carpenter" bug).
         if matched_trades:
-            pool_trade_hit = any(_worker_trade_group(w.trade) in matched_trades for w in workers)
+            pool_trade_hit = any(
+                (_worker_trade_group(w.trade) in matched_trades) or
+                (strict_crew and level_rank(w.trade) >= level_rank(t.trade) > 0)
+                for w in candidates
+            )
             if not pool_trade_hit:
                 skip_reason = "No worker with required trade ({}) is available in the worker pool; add a worker with that trade or edit the task".format(
                     "/".join(sorted(matched_trades))
@@ -1969,7 +2044,7 @@ def _auto_assign_tasks_impl(
                     "assigned_worker_id": None,
                     "assigned_worker_ids": [],
                     "suggested_workers": [],
-                    "ai_used": bool(rec.get("llm_used")) or bool(_load_trade_matcher()),
+                    "ai_used": False if strict_crew else (bool(rec.get("llm_used")) or bool(_load_trade_matcher())),
                     "skipped": True,
                     "skip_reason": skip_reason,
                     **decision_meta,
@@ -1977,40 +2052,21 @@ def _auto_assign_tasks_impl(
                 _log(skip_reason=skip_reason)
                 continue
 
-        required_specialty = normalise_specialty(t.required_specialty)
+        required_specialty = normalise_specialty(inferred_specialty or t.required_specialty)
         if required_specialty and not any(
             required_specialty in normalise_specialties(worker.specialties)
-            for worker in workers
+            for worker in candidates
         ):
             skip_reason = "No worker with required specialty ({}) is available in this project".format(required_specialty)
             assignments.append({
                 "task_id": t.task_id, "task_name": t.task_name,
                 "assigned_worker_id": None, "assigned_worker_ids": [],
                 "suggested_workers": [],
-                "ai_used": bool(rec.get("llm_used")) or bool(_load_trade_matcher()),
+                "ai_used": False if strict_crew else (bool(rec.get("llm_used")) or bool(_load_trade_matcher())),
                 "skipped": True, "skip_reason": skip_reason, **decision_meta,
             })
             _log(skip_reason=skip_reason)
             continue
-
-        # Re-evaluate tasks that already have a full assignment: skip them only
-        # when the currently assigned workers actually match the task demand.
-        # A pre-existing AI mis-assignment (e.g. "electric" task assigned to a
-        # carpenter) must be corrected on the next auto-assign run, otherwise the
-        # wrong assignment stays forever. Legacy rows with only assigned_worker_id
-        # are always processed to backfill task_workers links.
-        if t.assigned_worker_id and t.task_workers:
-            current_ok = False
-            for tw in t.task_workers:
-                w = next((x for x in workers if x.worker_id == tw.worker_id), None)
-                if w is None:
-                    continue
-                wg = _worker_trade_group(w.trade)
-                if wg in matched_trades:
-                    current_ok = True
-                    break
-            if current_ok:
-                continue
 
         # Pick up to top_k capable workers, ordered by match score (multi-worker).
         # The recommendation list intentionally includes alternatives so a
@@ -2022,9 +2078,9 @@ def _auto_assign_tasks_impl(
         chosen_ids: List[int] = []
         for item in suggested:
             wid = item.get("worker_id") if isinstance(item, dict) else None
-            if wid is None or int(wid) not in worker_ids or int(wid) in chosen_ids:
+            if wid is None or int(wid) not in candidate_ids or int(wid) in chosen_ids:
                 continue
-            worker = next((candidate for candidate in workers if candidate.worker_id == int(wid)), None)
+            worker = next((candidate for candidate in candidates if candidate.worker_id == int(wid)), None)
             if required_specialty and (
                 worker is None or required_specialty not in normalise_specialties(worker.specialties)
             ):
@@ -2033,8 +2089,37 @@ def _auto_assign_tasks_impl(
             if required_ranks and not any(worker_rank >= required for required in required_ranks):
                 continue
             chosen_ids.append(int(wid))
-            if len(chosen_ids) >= max(1, top_k):
+            if len(chosen_ids) >= max(1, required_count):
                 break
+
+        if strict_crew and len(chosen_ids) < required_count:
+            skip_reason = "Not enough workers match the required skill level and specialty"
+            assignments.append({
+                "task_id": t.task_id, "task_name": t.task_name,
+                "assigned_worker_id": None, "assigned_worker_ids": [],
+                "suggested_workers": suggested, "ai_used": bool(rec.get("llm_used")),
+                "skipped": True, "skip_reason": skip_reason, **decision_meta,
+            })
+            _log(skip_reason=skip_reason)
+            continue
+
+        if strict_crew and not dry_run:
+            locked_workers = (db.query(Worker).filter(Worker.worker_id.in_(chosen_ids))
+                              .order_by(Worker.worker_id).with_for_update().populate_existing().all())
+            if len(locked_workers) != required_count or any(
+                w.project_id != t.project_id or level_rank(w.trade) < level_rank(t.trade) or
+                (required_specialty and required_specialty not in normalise_specialties(w.specialties))
+                for w in locked_workers
+            ):
+                skip_reason = "Worker availability or qualifications changed; run auto-assign again"
+                assignments.append({
+                    "task_id": t.task_id, "task_name": t.task_name,
+                    "assigned_worker_id": None, "assigned_worker_ids": [],
+                    "suggested_workers": [], "ai_used": False,
+                    "skipped": True, "skip_reason": skip_reason, **decision_meta,
+                })
+                _log(skip_reason=skip_reason)
+                continue
 
         if not dry_run and chosen_ids:
             # SQLAlchemy flushes INSERTs before DELETEs within the same flush,
@@ -2055,7 +2140,7 @@ def _auto_assign_tasks_impl(
             "assigned_worker_id": chosen_ids[0] if chosen_ids else None,
             "assigned_worker_ids": chosen_ids,
             "suggested_workers": suggested,
-            "ai_used": bool(rec.get("llm_used")) or bool(_load_trade_matcher()),
+            "ai_used": False if strict_crew else (bool(rec.get("llm_used")) or bool(_load_trade_matcher())),
             "skipped": False,
             "skip_reason": None,
             **decision_meta,

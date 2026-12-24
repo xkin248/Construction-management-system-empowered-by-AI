@@ -30,8 +30,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   bool _editing = false;
   bool _assigningPhoto = false;
   bool _reviewing = false;
-  bool _autoAssignSameProject =
-      true; // keep automatic assignment on this project by default
   List _logs = []; // task timeline entries (newest first)
   bool _logsLoading = true; // timeline fetch in flight
   double _progressInput = 50; // progress slider draft
@@ -433,13 +431,24 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       toast('Auto assign unavailable for this task');
       return;
     }
+    final requiredWorkers = _task['required_workers'];
+    if (requiredWorkers is! int ||
+        requiredWorkers < 1 ||
+        requiredWorkers > 20) {
+      toast(AppSettings.t(
+        'Edit the task and save Required Workers before auto-assigning.',
+        '请先编辑任务并保存所需工人人数，再自动分配。',
+        'Sunting tugas dan simpan bilangan pekerja sebelum auto-tugasan.',
+      ));
+      return;
+    }
     setState(() => _autoAssigning = true);
     try {
       final result = await ApiService().aiAutoAssign(
         pid,
         taskIds: [tid],
         dryRun: false,
-        sameProjectOnly: _autoAssignSameProject,
+        sameProjectOnly: true,
       );
       // Backend guards against mis-assignment: low-confidence/vague tasks are
       // skipped with a reason instead of being randomly assigned.
@@ -463,9 +472,18 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         if (mounted) _showAutoAssignSkipped(reason);
         return;
       }
-      await _refreshTaskFromServer();
+      final item = _assignmentFor(result, tid);
+      final chosen = item?['assigned_worker_ids'];
+      if (chosen is! List || chosen.isEmpty) {
+        if (mounted) _showAutoAssignSkipped('No workers were assigned.');
+        return;
+      }
+      final refreshed = await _refreshTaskFromServer();
       if (mounted) {
-        toast(_autoAssignSummary(_assignmentFor(result, tid)));
+        toast(refreshed
+            ? _autoAssignSummary(item)
+            : AppSettings.t('Assignment saved, but refresh failed.',
+                '已分配，但刷新失败。', 'Tugasan disimpan, tetapi muat semula gagal.'));
       }
     } catch (e) {
       if (mounted) toast('Auto assign failed: $e');
@@ -491,7 +509,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   /// decision, which matters when the Gemini quota is exhausted.
   String _autoAssignSummary(Map? item) {
     final w = _assignedWorkers.isNotEmpty ? _assignedWorkers.first : null;
-    final name = (w?['name'] as String?) ?? 'worker';
+    final names = _assignedWorkers
+        .whereType<Map>()
+        .map((w) => (w['name'] ?? '').toString())
+        .where((name) => name.isNotEmpty)
+        .join(', ');
+    final name = names.isNotEmpty ? names : 'worker';
     final itemTrade = item?['trade'] as String?;
     final rawTrade = (itemTrade != null && itemTrade.isNotEmpty)
         ? itemTrade
@@ -1093,24 +1116,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Row(children: [
-                  Expanded(
-                    child: Text(AppStrings.t('tasks.autoAssignSameProject'),
-                        style: GoogleFonts.inter(
-                            fontSize: 12, color: AppColors.textSecondary)),
-                  ),
-                  SizedBox(
-                    height: 28,
-                    child: FittedBox(
-                      child: Switch(
-                        value: _autoAssignSameProject,
-                        activeTrackColor: AppColors.green,
-                        onChanged: (v) =>
-                            setState(() => _autoAssignSameProject = v),
-                      ),
-                    ),
-                  ),
-                ]),
+                Text(
+                    AppSettings.t('Workers from this project only', '只分配此项目的工人',
+                        'Pekerja projek ini sahaja'),
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: AppColors.textSecondary)),
                 const SizedBox(height: 8),
               ] else ...[
                 const SizedBox(height: 4),

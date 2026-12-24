@@ -23,6 +23,7 @@ from app.db_migrate import (
     ensure_inspection_schema, ensure_file_categories,
     ensure_performance_indexes, ensure_token_version_columns,
     ensure_notification_dedupe_key, ensure_manager_rename,
+    ensure_required_workers_column,
 )
 
 logger = logging.getLogger("buildsmart.startup")
@@ -80,6 +81,7 @@ def _bootstrap_database() -> None:
         ensure_attendance_columns(engine)
         ensure_task_timestamp_columns(engine)
         ensure_task_progress_columns(engine)
+        ensure_required_workers_column(engine)
         ensure_specialty_columns(engine)
         ensure_ai_decision_log_table(engine)
         # Composite (project_id, created_at, stage) index for decision-log analytics.

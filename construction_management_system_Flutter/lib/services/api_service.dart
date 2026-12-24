@@ -539,7 +539,8 @@ class ApiService {
       Map.from((await dio.put('/tasks/$taskId', data: d)).data);
   Future<Map> assignCompletionPhoto(int taskId, int? workerId) async =>
       Map.from((await dio.put('/tasks/$taskId/completion-assignee',
-          data: {'worker_id': workerId})).data);
+              data: {'worker_id': workerId}))
+          .data);
 
   /// Worker-only: close a task with the mandatory site photo.
   ///
@@ -609,12 +610,24 @@ class ApiService {
   /// query string because the backend declares them as plain function
   /// arguments (required_trade, project_id), not as a request body.
   Future<List> aiTaskMatch(String requiredTrade, int projectId,
-          {String? requiredSpecialty}) async =>
-      (await dio.post('/ai/tasks/match', queryParameters: {
-        'required_trade': requiredTrade,
-        'project_id': projectId,
-        if (requiredSpecialty != null) 'required_specialty': requiredSpecialty,
-      }))
+          {String? requiredSpecialty,
+          String? taskName,
+          String? description,
+          bool autoSelect = false}) async =>
+      (await dio.post('/ai/tasks/match',
+              queryParameters: {
+                'required_trade': requiredTrade,
+                'project_id': projectId,
+                if (requiredSpecialty != null)
+                  'required_specialty': requiredSpecialty,
+                if (autoSelect) 'auto_select': true,
+              },
+              data: autoSelect
+                  ? {
+                      'task_name': taskName ?? '',
+                      'description': description ?? ''
+                    }
+                  : null))
           .data as List;
 
   Future<Map> progressPrediction(int projectId) async => Map.from(

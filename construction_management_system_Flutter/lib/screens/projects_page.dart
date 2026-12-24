@@ -2493,8 +2493,31 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   }
 
   // ── Files tab ──
+  Future<void> _refreshProjectFiles() async {
+    try {
+      final files = await ApiService().getFiles(pid: widget.projectId);
+      if (!mounted) return;
+      setState(() {
+        _files = files
+            .map((file) =>
+                FileItem.fromJson(Map<String, dynamic>.from(file as Map)))
+            .toList();
+      });
+    } catch (_) {
+      if (mounted) {
+        toast(AppSettings.t(
+            'Uploaded, but could not refresh files.',
+            '文件已上传，但无法刷新列表。',
+            'Fail dimuat naik, tetapi senarai gagal dimuat semula.'));
+      }
+    }
+  }
+
   Widget _filesTab() {
-    return ProjectFilesFolders(files: _files);
+    return ProjectFilesFolders(
+        files: _files,
+        projectId: widget.projectId,
+        onUploaded: _refreshProjectFiles);
   }
 
   // ── Shared empty states ──

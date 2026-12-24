@@ -121,6 +121,8 @@ class Task(Base):
     status = Column(String(50), default="pending")
     trade = Column(String(100), nullable=True)  # canonical trade selected by the user (optional, beats semantic guessing)
     required_specialty = Column(String(50), nullable=True)
+    # Null on legacy tasks; new/edit forms persist the manager's crew size.
+    required_workers = Column(Integer, nullable=True)
     due_date = Column(Date, nullable=True)
     ai_confidence = Column(Float, nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=True)  # first time the task entered in_progress

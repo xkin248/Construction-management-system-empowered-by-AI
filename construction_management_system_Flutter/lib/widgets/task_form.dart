@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:google_fonts/google_fonts.dart';
+import 'package:dio/dio.dart';
 
 import '../constants/trade_levels.dart';
 import '../constants/specialties.dart';
@@ -16,11 +18,8 @@ import '../utils/date_helper.dart';
 /// the four skill levels + required head count), schedule (start / due date)
 /// and assignment.
 ///
-/// AI Auto-Assign never writes anything by itself: pressing it only fetches
-/// ranked workers (GET /ai/tasks/match) and shows name, skill level, match
-/// score, today\'s availability and the reason, pre-selecting the top N. The
-/// manager can add or drop anyone before submitting; the assignment is
-/// persisted only through the normal create / update call with `worker_ids`.
+/// AI selects a matching crew in the form; the manager may adjust it before
+/// saving. Nothing is assigned on the server until the task is saved.
 class TaskForm extends StatefulWidget {
   final Map<String, dynamic>? task;
   final int? initialProjectId;
@@ -50,6 +49,16 @@ class _TaskFormState extends State<TaskForm> {
 
   int _requiredWorkers = 1;
   bool _assignmentTouched = false;
+  List<Object?>? _autoAssignInputs;
+
+  List<Object?> _currentAutoAssignInputs() => [
+        _projectId,
+        _trade,
+        _requiredSpecialty,
+        _title.text.trim(),
+        _desc.text.trim(),
+        _requiredWorkers,
+      ];
 
   bool _loadingProjects = true;
   bool _loadingWorkers = false;
@@ -87,7 +96,12 @@ class _TaskFormState extends State<TaskForm> {
     if (_selectedWorkerIds.isEmpty && t?['assigned_worker_id'] is int) {
       _selectedWorkerIds.add(t!['assigned_worker_id'] as int);
     }
-    if (_selectedWorkerIds.isNotEmpty) _requiredWorkers = _selectedWorkerIds.length;
+    final savedCount = t?['required_workers'];
+    if (savedCount is int && savedCount >= 1 && savedCount <= 20) {
+      _requiredWorkers = savedCount;
+    } else if (_selectedWorkerIds.isNotEmpty) {
+      _requiredWorkers = _selectedWorkerIds.length.clamp(1, 20);
+    }
 
     _loadProjects();
   }
@@ -104,10 +118,8 @@ class _TaskFormState extends State<TaskForm> {
   Future<void> _loadProjects() async {
     try {
       _projects = await ProjectCache.get(ApiService(), forceRefresh: true);
-      final validIds = _projects
-          .map((p) => p['project_id'])
-          .whereType<int>()
-          .toSet();
+      final validIds =
+          _projects.map((p) => p['project_id']).whereType<int>().toSet();
       // A modal can outlive a project deletion. Never submit a stale ID.
       if (_projectId != null && !validIds.contains(_projectId)) {
         _projectId = null;
@@ -150,7 +162,10 @@ class _TaskFormState extends State<TaskForm> {
       return;
     }
     if (!mounted) return;
-    final rows = (attendance['rows'] ?? attendance['workers'] ?? attendance['records'] ?? []) as List;
+    final rows = (attendance['rows'] ??
+        attendance['workers'] ??
+        attendance['records'] ??
+        []) as List;
     _todayStatus.clear();
     for (final r in rows) {
       if (r is Map && r['worker_id'] != null) {
@@ -198,18 +213,14 @@ class _TaskFormState extends State<TaskForm> {
 
   // ──────────────── AI auto-assign (suggest, then confirm) ────────────────
 
-  double? _scoreOf(Map m) {
-    for (final k in ['score', 'match_score', 'final_score', 'confidence']) {
-      final v = m[k];
-      if (v is num) return v.toDouble();
-    }
-    return null;
-  }
-
-  String _reasonOf(Map m) =>
-      (m['reason'] ?? m['explanation'] ?? m['why'] ?? m['note'] ?? '').toString();
-
   Future<void> _openAiSuggest() async {
+    if (_selectedWorkerIds.isNotEmpty) {
+      _say(AppSettings.t(
+          'Workers are already selected. Clear them first to use auto-assign.',
+          '已选择工人，请先清除选择再自动分配。',
+          'Pekerja sudah dipilih. Kosongkan pilihan dahulu.'));
+      return;
+    }
     if (_trade == null) {
       _say(AppSettings.t(
         'Pick a required skill level first — AI matches workers by level.',
@@ -220,60 +231,85 @@ class _TaskFormState extends State<TaskForm> {
     }
     final pid = _projectId;
     if (pid == null) {
-      _say(AppSettings.t('Select a project first', '请先选择项目', 'Pilih projek dahulu'));
+      _say(AppSettings.t(
+          'Select a project first', '请先选择项目', 'Pilih projek dahulu'));
+      return;
+    }
+    final title = _title.text.trim();
+    final desc = _desc.text.trim();
+    final level = _trade!;
+    final specialty = _requiredSpecialty;
+    final needed = _requiredWorkers;
+    if (title.isEmpty) {
+      _say(AppSettings.t('Enter a task title first.', '请先输入任务名称。',
+          'Masukkan tajuk tugas dahulu.'));
       return;
     }
     setState(() => _aiBusy = true);
     List raw = [];
     try {
-      raw = await ApiService().aiTaskMatch(_trade!, pid, requiredSpecialty: _requiredSpecialty);
-    } catch (e) {
+      raw = await ApiService().aiTaskMatch(level, pid,
+          requiredSpecialty: specialty,
+          taskName: title,
+          description: desc,
+          autoSelect: true);
+    } on DioException catch (e) {
       if (mounted) setState(() => _aiBusy = false);
-      _say(AppSettings.t(
-        'AI suggestions are unavailable right now — pick workers manually.',
-        '暂时无法获取 AI 推荐，请手动选择工人。',
-        'Cadangan AI tidak tersedia sekarang — pilih pekerja secara manual.',
-      ));
+      final status = e.response?.statusCode;
+      _say(status == 404
+          ? AppSettings.t('No workers found in this project.', '此项目没有工人。',
+              'Tiada pekerja dalam projek ini.')
+          : status == 422
+              ? AppSettings.t(
+                  'Check the task title, description and specialty; they may be unclear or conflict.',
+                  '请检查任务名称、描述和专业，内容可能不明确或互相冲突。',
+                  'Semak tajuk, penerangan dan kepakaran tugas.')
+              : AppSettings.t(
+                  'AI suggestions are unavailable right now — pick workers manually.',
+                  '暂时无法获取 AI 推荐，请手动选择工人。',
+                  'Cadangan AI tidak tersedia sekarang — pilih pekerja secara manual.',
+                ));
+      return;
+    } catch (_) {
+      if (mounted) setState(() => _aiBusy = false);
+      _say(AppSettings.t('AI suggestions are unavailable right now.',
+          '暂时无法获取推荐。', 'Cadangan tidak tersedia.'));
       return;
     }
     if (!mounted) return;
     setState(() => _aiBusy = false);
 
-    final suggestions = raw.whereType<Map>().map((r) {
-      final m = Map<String, dynamic>.from(r);
-      final id = m['worker_id'];
-      if (id is num) {
-        m['today_status'] = _todayStatus[id.toInt()] ?? 'absent';
-      }
-      return m;
-    }).where((m) => m['worker_id'] != null).toList();
-
-    if (suggestions.isEmpty) {
+    if (_projectId != pid ||
+        _trade != level ||
+        _requiredSpecialty != specialty ||
+        _title.text.trim() != title ||
+        _desc.text.trim() != desc ||
+        _requiredWorkers != needed ||
+        _selectedWorkerIds.isNotEmpty) {
+      _say(AppSettings.t('Task details changed. Please run auto-assign again.',
+          '任务资料已更改，请重新自动分配。', 'Butiran berubah. Sila cuba lagi.'));
+      return;
+    }
+    final chosen = raw
+        .whereType<Map>()
+        .map((row) => row['worker_id'])
+        .whereType<int>()
+        .toSet()
+        .take(needed)
+        .toSet();
+    if (chosen.length < needed) {
       _say(AppSettings.t(
-        'No worker matches this skill level in the project.',
-        '项目内没有匹配该技能等级的工人。',
-        'Tiada pekerja sepadan dengan tahap kemahiran ini.',
+        'Not enough matching workers in this project.',
+        '项目内符合条件的工人人数不足。',
+        'Pekerja yang sepadan tidak mencukupi.',
       ));
       return;
     }
-
-    final picked = await showDialog<Set<int>>(
-      context: context,
-      builder: (_) => _SuggestionDialog(
-        suggestions: suggestions,
-        defaultCount: _requiredWorkers,
-        requiredLabel: _levelLabel(_trade),
-        scoreOf: _scoreOf,
-        reasonOf: _reasonOf,
-        availabilityLabel: _availabilityLabel,
-        availabilityColor: _availabilityColor,
-      ),
-    );
-    if (picked == null || !mounted) return;
     setState(() {
       _selectedWorkerIds
         ..clear()
-        ..addAll(picked);
+        ..addAll(chosen);
+      _autoAssignInputs = _currentAutoAssignInputs();
       _assignmentTouched = true;
     });
     _say(AppSettings.t(
@@ -322,11 +358,21 @@ class _TaskFormState extends State<TaskForm> {
 
   Future<void> _submit() async {
     if (!(_fk.currentState?.validate() ?? false)) return;
-    if (_projectId == null) {
-      _say(AppSettings.t('Select a project first', '请先选择项目', 'Pilih projek dahulu'));
+    if (_autoAssignInputs != null &&
+        !listEquals(_autoAssignInputs, _currentAutoAssignInputs())) {
+      _say(AppSettings.t(
+          'Task requirements changed. Clear the selected workers and run auto-assign again.',
+          '任务要求已更改，请清除已选工人并重新自动分配。',
+          'Keperluan berubah. Kosongkan pekerja dan jalankan auto-tugasan semula.'));
       return;
     }
-    if (_start != null && _due != null &&
+    if (_projectId == null) {
+      _say(AppSettings.t(
+          'Select a project first', '请先选择项目', 'Pilih projek dahulu'));
+      return;
+    }
+    if (_start != null &&
+        _due != null &&
         DateTime(_start!.year, _start!.month, _start!.day)
             .isAfter(DateTime(_due!.year, _due!.month, _due!.day))) {
       _say(AppSettings.t(
@@ -353,6 +399,8 @@ class _TaskFormState extends State<TaskForm> {
         'due_date': _due?.toIso8601String().split('T').first,
         'trade': _trade,
         'required_specialty': _requiredSpecialty,
+        'required_workers': _requiredWorkers,
+        if (_autoAssignInputs != null) 'auto_assignment': true,
         if (!_isEdit && _start != null) 'started_at': _start!.toIso8601String(),
       };
       // Send the assignment only when it is meaningful: on create always, on
@@ -367,9 +415,19 @@ class _TaskFormState extends State<TaskForm> {
         await ApiService().createTask(data);
       }
       if (mounted) Navigator.pop(context, true);
-    } catch (e) {
+    } on DioException catch (e) {
       if (mounted) setState(() => _submitting = false);
-      _say('${AppSettings.t('Failed to save task', '任务保存失败', 'Gagal menyimpan tugas')}: $e');
+      _say(e.response?.statusCode == 409
+          ? AppSettings.t(
+              'Worker assignments or qualifications changed. Clear the selection and try again.',
+              '工人分配或技能已更改，请清除选择后重试。',
+              'Tugasan atau kelayakan pekerja berubah. Kosongkan pilihan dan cuba lagi.')
+          : AppSettings.t('Failed to save task. Please try again.',
+              '任务保存失败，请重试。', 'Gagal menyimpan tugas. Sila cuba lagi.'));
+    } catch (_) {
+      if (mounted) setState(() => _submitting = false);
+      _say(AppSettings.t('Failed to save task. Please try again.',
+          '任务保存失败，请重试。', 'Gagal menyimpan tugas. Sila cuba lagi.'));
     }
   }
 
@@ -395,7 +453,8 @@ class _TaskFormState extends State<TaskForm> {
                     Expanded(
                       child: Text(
                         _isEdit
-                            ? AppSettings.t('Edit Task', '编辑任务', 'Sunting Tugas')
+                            ? AppSettings.t(
+                                'Edit Task', '编辑任务', 'Sunting Tugas')
                             : AppSettings.t('New Task', '新建任务', 'Tugas Baharu'),
                         style: GoogleFonts.inter(
                             fontSize: 18,
@@ -404,7 +463,8 @@ class _TaskFormState extends State<TaskForm> {
                       ),
                     ),
                     IconButton(
-                      icon: Icon(Icons.close, size: 20, color: AppColors.textMuted),
+                      icon: Icon(Icons.close,
+                          size: 20, color: AppColors.textMuted),
                       tooltip: AppStrings.t('common.cancel'),
                       onPressed: () => Navigator.pop(context),
                     ),
@@ -418,17 +478,22 @@ class _TaskFormState extends State<TaskForm> {
                     controller: _title,
                     validator: (v) =>
                         (v?.trim().isEmpty ?? true) ? 'Required' : null,
-                    decoration: _inputDeco(
-                        AppSettings.t('e.g. Foundation Pile Driving', '例如：基础打桩', 'cth. Pemancangan Cerucuk')),
+                    decoration: _inputDeco(AppSettings.t(
+                        'e.g. Foundation Pile Driving',
+                        '例如：基础打桩',
+                        'cth. Pemancangan Cerucuk')),
                   ),
                   const SizedBox(height: 12),
-                  _fieldLabel(AppSettings.t('Description', '任务描述', 'Penerangan')),
+                  _fieldLabel(
+                      AppSettings.t('Description', '任务描述', 'Penerangan')),
                   const SizedBox(height: 6),
                   TextFormField(
                     controller: _desc,
                     maxLines: 2,
-                    decoration: _inputDeco(
-                        AppSettings.t('Optional description...', '可选描述...', 'Penerangan pilihan...')),
+                    decoration: _inputDeco(AppSettings.t(
+                        'Optional description...',
+                        '可选描述...',
+                        'Penerangan pilihan...')),
                   ),
                   const SizedBox(height: 16),
                   _sectionLabel('REQUIREMENT', '技能要求', 'KEPERLUAN'),
@@ -448,34 +513,39 @@ class _TaskFormState extends State<TaskForm> {
                           isExpanded: true,
                           decoration: _inputDeco(null),
                           items: _projects
-                              .map<DropdownMenuItem<int>>((p) => DropdownMenuItem(
+                              .map<DropdownMenuItem<int>>((p) =>
+                                  DropdownMenuItem(
                                     value: p['project_id'] as int,
                                     child: Text(p['project_name'] ?? '',
                                         style: GoogleFonts.inter(fontSize: 13)),
                                   ))
                               .toList(),
-                          onChanged: _isEdit ? null : (v) {
-                            if (v == _projectId) return;
-                            setState(() {
-                              _projectId = v;
-                              _workers = [];
-                              _todayStatus.clear();
-                              _selectedWorkerIds.clear();
-                              _assignmentTouched = true;
-                            });
-                            _loadWorkers();
-                          },
+                          onChanged: _isEdit
+                              ? null
+                              : (v) {
+                                  if (v == _projectId) return;
+                                  setState(() {
+                                    _projectId = v;
+                                    _workers = [];
+                                    _todayStatus.clear();
+                                    _selectedWorkerIds.clear();
+                                    _autoAssignInputs = null;
+                                    _assignmentTouched = true;
+                                  });
+                                  _loadWorkers();
+                                },
                         ),
                   const SizedBox(height: 14),
-                  _fieldLabel(
-                      AppSettings.t('Required Skill Level', '所需技能等级', 'Tahap Kemahiran Diperlukan')),
+                  _fieldLabel(AppSettings.t('Required Skill Level', '所需技能等级',
+                      'Tahap Kemahiran Diperlukan')),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       _levelChip(null, AppSettings.t('Any', '不限', 'Mana-mana')),
-                      ...TradeLevels.all.map((l) => _levelChip(l.value, l.label)),
+                      ...TradeLevels.all
+                          .map((l) => _levelChip(l.value, l.label)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -484,21 +554,23 @@ class _TaskFormState extends State<TaskForm> {
                     isExpanded: true,
                     decoration: _inputDeco('Required specialty (optional)'),
                     items: [
-                      const DropdownMenuItem<String>(value: null, child: Text('Any specialty')),
+                      const DropdownMenuItem<String>(
+                          value: null, child: Text('Any specialty')),
                       // A task can only require a real trade, never "none".
                       ...Specialties.trades
                           .map((specialty) => DropdownMenuItem<String>(
-                        value: specialty,
-                        child: Text(Specialties.label(specialty)),
-                      )),
+                                value: specialty,
+                                child: Text(Specialties.label(specialty)),
+                              )),
                     ],
-                    onChanged: (value) => setState(() => _requiredSpecialty = value),
+                    onChanged: (value) =>
+                        setState(() => _requiredSpecialty = value),
                   ),
                   const SizedBox(height: 14),
                   Row(children: [
                     Expanded(
-                      child: _fieldLabel(
-                          AppSettings.t('Workers Needed', '所需工人数', 'Bilangan Pekerja')),
+                      child: _fieldLabel(AppSettings.t(
+                          'Workers Needed', '所需工人数', 'Bilangan Pekerja')),
                     ),
                     _stepper(),
                   ]),
@@ -510,8 +582,8 @@ class _TaskFormState extends State<TaskForm> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _fieldLabel(
-                              AppSettings.t('Start Date', '开始日期', 'Tarikh Mula')),
+                          _fieldLabel(AppSettings.t(
+                              'Start Date', '开始日期', 'Tarikh Mula')),
                           const SizedBox(height: 6),
                           _dateButton(_start, _isEdit ? null : _pickStart),
                         ],
@@ -522,8 +594,8 @@ class _TaskFormState extends State<TaskForm> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _fieldLabel(
-                              AppSettings.t('Due Date', '截止日期', 'Tarikh Akhir')),
+                          _fieldLabel(AppSettings.t(
+                              'Due Date', '截止日期', 'Tarikh Akhir')),
                           const SizedBox(height: 6),
                           _dateButton(_due, _pickDate),
                         ],
@@ -533,11 +605,18 @@ class _TaskFormState extends State<TaskForm> {
                   const SizedBox(height: 12),
                   Text(
                     AppSettings.t(
-                      _isEdit ? 'Start date is read-only to preserve the task history.' : 'The start date is the planned kick-off recorded on the task; the crew still only moves it to In Progress once work actually begins.',
-                      _isEdit ? '开始日期只读，以保留任务历史记录。' : '开始日期是记录在任务上的计划开工时间；实际开工仍由现场将任务推进为「进行中」时确认。',
-                      _isEdit ? 'Tarikh mula hanya boleh dibaca untuk mengekalkan sejarah tugas.' : 'Tarikh mula ialah permulaan terancang yang direkodkan pada tugas; kerja sebenar tetap ditanda oleh pasukan.',
+                      _isEdit
+                          ? 'Start date is read-only to preserve the task history.'
+                          : 'The start date is the planned kick-off recorded on the task; the crew still only moves it to In Progress once work actually begins.',
+                      _isEdit
+                          ? '开始日期只读，以保留任务历史记录。'
+                          : '开始日期是记录在任务上的计划开工时间；实际开工仍由现场将任务推进为「进行中」时确认。',
+                      _isEdit
+                          ? 'Tarikh mula hanya boleh dibaca untuk mengekalkan sejarah tugas.'
+                          : 'Tarikh mula ialah permulaan terancang yang direkodkan pada tugas; kerja sebenar tetap ditanda oleh pasukan.',
                     ),
-                    style: GoogleFonts.inter(fontSize: 11, color: AppColors.textMuted),
+                    style: GoogleFonts.inter(
+                        fontSize: 11, color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 14),
                   Row(children: [
@@ -545,7 +624,8 @@ class _TaskFormState extends State<TaskForm> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _fieldLabel(AppSettings.t('Priority', '优先级', 'Keutamaan')),
+                          _fieldLabel(
+                              AppSettings.t('Priority', '优先级', 'Keutamaan')),
                           const SizedBox(height: 6),
                           DropdownButtonFormField<String>(
                             initialValue: _priority,
@@ -553,8 +633,10 @@ class _TaskFormState extends State<TaskForm> {
                             items: const ['low', 'medium', 'high']
                                 .map((p) => DropdownMenuItem(
                                       value: p,
-                                      child: Text(p[0].toUpperCase() + p.substring(1),
-                                          style: GoogleFonts.inter(fontSize: 13)),
+                                      child: Text(
+                                          p[0].toUpperCase() + p.substring(1),
+                                          style:
+                                              GoogleFonts.inter(fontSize: 13)),
                                     ))
                                 .toList(),
                             onChanged: (v) => setState(() => _priority = v!),
@@ -574,7 +656,8 @@ class _TaskFormState extends State<TaskForm> {
                           onPressed: () => Navigator.pop(context),
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(color: AppColors.border),
-                            shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: AppRadius.rMd),
                           ),
                           child: Text(
                             AppSettings.t('Cancel', '取消', 'Batal'),
@@ -596,20 +679,25 @@ class _TaskFormState extends State<TaskForm> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accent,
                             foregroundColor: AppColors.accentInk,
-                            shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: AppRadius.rMd),
                           ),
                           child: _submitting
                               ? const SizedBox(
                                   height: 18,
                                   width: 18,
                                   child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: AppColors.accentInk))
+                                      strokeWidth: 2,
+                                      color: AppColors.accentInk))
                               : Text(
                                   _isEdit
-                                      ? AppSettings.t('Save Changes', '保存修改', 'Simpan Perubahan')
-                                      : AppSettings.t('Create Task', '创建任务', 'Cipta Tugas'),
+                                      ? AppSettings.t('Save Changes', '保存修改',
+                                          'Simpan Perubahan')
+                                      : AppSettings.t(
+                                          'Create Task', '创建任务', 'Cipta Tugas'),
                                   style: GoogleFonts.inter(
-                                      fontSize: 15, fontWeight: FontWeight.w700),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700),
                                 ),
                         ),
                       ),
@@ -636,7 +724,9 @@ class _TaskFormState extends State<TaskForm> {
         Row(children: [
           Expanded(child: _sectionLabel('ASSIGNMENT', '指派工人', 'PENUGASAN')),
           OutlinedButton.icon(
-            onPressed: _aiBusy || _loadingWorkers || _workersLoadError ? null : _openAiSuggest,
+            onPressed: _aiBusy || _loadingWorkers || _workersLoadError
+                ? null
+                : _openAiSuggest,
             icon: _aiBusy
                 ? const SizedBox(
                     height: 14,
@@ -645,7 +735,8 @@ class _TaskFormState extends State<TaskForm> {
                 : const Icon(Icons.auto_awesome, size: 15),
             label: Text(
               AppSettings.t('AI Auto-Assign', 'AI 自动分配', 'Auto Tugasan AI'),
-              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
+              style:
+                  GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
             ),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.accent,
@@ -665,10 +756,13 @@ class _TaskFormState extends State<TaskForm> {
                 color: ready ? AppColors.green : AppColors.textMuted),
           ),
           const Spacer(),
-          if (_selectedWorkerIds.isNotEmpty && !_loadingWorkers && !_workersLoadError)
+          if (_selectedWorkerIds.isNotEmpty &&
+              !_loadingWorkers &&
+              !_workersLoadError)
             TextButton(
               onPressed: () => setState(() {
                 _selectedWorkerIds.clear();
+                _autoAssignInputs = null;
                 _assignmentTouched = true;
               }),
               style: TextButton.styleFrom(
@@ -678,7 +772,8 @@ class _TaskFormState extends State<TaskForm> {
               ),
               child: Text(
                 AppSettings.t('Clear all', '全部清除', 'Kosongkan'),
-                style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+                style:
+                    GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
               ),
             ),
         ]),
@@ -696,7 +791,8 @@ class _TaskFormState extends State<TaskForm> {
           TextButton.icon(
             onPressed: _loadWorkers,
             icon: const Icon(Icons.refresh),
-            label: Text(AppSettings.t('Could not load workers. Tap to retry.', '无法加载工人，请点击重试。', 'Tidak dapat memuatkan pekerja. Cuba lagi.')),
+            label: Text(AppSettings.t('Could not load workers. Tap to retry.',
+                '无法加载工人，请点击重试。', 'Tidak dapat memuatkan pekerja. Cuba lagi.')),
           )
         else if (_workers.isEmpty)
           Container(
@@ -712,7 +808,8 @@ class _TaskFormState extends State<TaskForm> {
                 '该项目暂无工人。可先创建任务，之后再指派工人。',
                 'Tiada pekerja dalam projek ini. Cipta tugas dahulu dan tugaskan kemudian.',
               ),
-              style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+              style:
+                  GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
             ),
           )
         else
@@ -727,8 +824,8 @@ class _TaskFormState extends State<TaskForm> {
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 4),
               itemCount: _workers.length,
-              separatorBuilder: (_, __) =>
-                  Divider(height: 1, color: AppColors.border.withValues(alpha: 0.5)),
+              separatorBuilder: (_, __) => Divider(
+                  height: 1, color: AppColors.border.withValues(alpha: 0.5)),
               itemBuilder: (_, i) => _workerRow(_workers[i]),
             ),
           ),
@@ -753,6 +850,7 @@ class _TaskFormState extends State<TaskForm> {
     return InkWell(
       onTap: () => setState(() {
         _assignmentTouched = true;
+        _autoAssignInputs = null;
         if (selected) {
           _selectedWorkerIds.remove(id);
         } else {
@@ -763,13 +861,16 @@ class _TaskFormState extends State<TaskForm> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Row(children: [
           Icon(
-            selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+            selected
+                ? Icons.check_box_rounded
+                : Icons.check_box_outline_blank_rounded,
             size: 18,
             color: selected ? AppColors.accent : AppColors.textMuted,
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 (w['name'] ?? w['worker_name'] ?? '-').toString(),
                 maxLines: 1,
@@ -781,14 +882,16 @@ class _TaskFormState extends State<TaskForm> {
               ),
               const SizedBox(height: 2),
               Row(children: [
-                Icon(Icons.engineering_outlined, size: 11, color: AppColors.textMuted),
+                Icon(Icons.engineering_outlined,
+                    size: 11, color: AppColors.textMuted),
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     _levelLabel(w['trade'] as String?),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(fontSize: 11, color: AppColors.textMuted),
+                    style: GoogleFonts.inter(
+                        fontSize: 11, color: AppColors.textMuted),
                   ),
                 ),
               ]),
@@ -805,7 +908,8 @@ class _TaskFormState extends State<TaskForm> {
             const SizedBox(width: 4),
             Text(
               _availabilityLabel(status),
-              style: GoogleFonts.inter(fontSize: 10, color: AppColors.textMuted),
+              style:
+                  GoogleFonts.inter(fontSize: 10, color: AppColors.textMuted),
             ),
           ]),
         ]),
@@ -860,7 +964,9 @@ class _TaskFormState extends State<TaskForm> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? AppColors.accent.withValues(alpha: 0.12) : AppColors.bgMain,
+          color: active
+              ? AppColors.accent.withValues(alpha: 0.12)
+              : AppColors.bgMain,
           borderRadius: AppRadius.rPill,
           border: Border.all(
               color: active ? AppColors.accent : AppColors.border,
@@ -890,7 +996,8 @@ class _TaskFormState extends State<TaskForm> {
           style: GoogleFonts.inter(fontSize: 13),
         ),
         style: OutlinedButton.styleFrom(
-          foregroundColor: value == null ? AppColors.textMuted : AppColors.textSecondary,
+          foregroundColor:
+              value == null ? AppColors.textMuted : AppColors.textSecondary,
           side: BorderSide(color: AppColors.border),
           shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -920,15 +1027,20 @@ class _TaskFormState extends State<TaskForm> {
         filled: true,
         fillColor: AppColors.bgMain,
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
-            borderRadius: AppRadius.rMd, borderSide: BorderSide(color: AppColors.border)),
+            borderRadius: AppRadius.rMd,
+            borderSide: BorderSide(color: AppColors.border)),
         enabledBorder: OutlineInputBorder(
-            borderRadius: AppRadius.rMd, borderSide: BorderSide(color: AppColors.border)),
+            borderRadius: AppRadius.rMd,
+            borderSide: BorderSide(color: AppColors.border)),
         focusedBorder: OutlineInputBorder(
-            borderRadius: AppRadius.rMd, borderSide: BorderSide(color: AppColors.accent)),
+            borderRadius: AppRadius.rMd,
+            borderSide: BorderSide(color: AppColors.accent)),
         errorBorder: OutlineInputBorder(
-            borderRadius: AppRadius.rMd, borderSide: BorderSide(color: AppColors.red)),
+            borderRadius: AppRadius.rMd,
+            borderSide: BorderSide(color: AppColors.red)),
       );
 
   /// Heuristic: placeholder-ish text the AI would fail to interpret
@@ -939,9 +1051,26 @@ class _TaskFormState extends State<TaskForm> {
     if (s.length < 3) return true;
     final lower = s.toLowerCase();
     const placeholders = {
-      'test', 'abc', 'xxx', 'asd', '123', 'todo', 'testing', 'testinggg',
-      'test1', 'task', 'task1', 'demo', 'foo', 'bar', 'qwerty', 'lorem',
-      'placeholder', 'n/a', 'na', 'none',
+      'test',
+      'abc',
+      'xxx',
+      'asd',
+      '123',
+      'todo',
+      'testing',
+      'testinggg',
+      'test1',
+      'task',
+      'task1',
+      'demo',
+      'foo',
+      'bar',
+      'qwerty',
+      'lorem',
+      'placeholder',
+      'n/a',
+      'na',
+      'none',
     };
     if (placeholders.contains(lower)) return true;
     final runs = lower.runes.toList();
@@ -955,7 +1084,8 @@ class _TaskFormState extends State<TaskForm> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: AppRadius.rLg),
         title: Text(
-          AppSettings.t('Task info too vague', '任务信息过于模糊', 'Maklumat tugas terlalu kabur'),
+          AppSettings.t('Task info too vague', '任务信息过于模糊',
+              'Maklumat tugas terlalu kabur'),
           style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         content: Text(
@@ -964,7 +1094,8 @@ class _TaskFormState extends State<TaskForm> {
             '任务名称或描述看起来像占位内容。没有明确名称或技能等级时，工人与 AI 都无法判断这是什么工作。',
             'Nama atau penerangan tugas kelihatan seperti pemegang tempat. Tanpa nama atau tahap kemahiran, pasukan tidak tahu kerja sebenar.',
           ),
-          style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary),
+          style:
+              GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary),
         ),
         actions: [
           TextButton(
@@ -977,202 +1108,6 @@ class _TaskFormState extends State<TaskForm> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// AI recommendation sheet: name, level, match score, today\'s availability and
-/// the reason, all pre-selected up to the required head count. Returns the
-/// manager-confirmed worker ids (null = cancelled).
-class _SuggestionDialog extends StatefulWidget {
-  final List<Map<String, dynamic>> suggestions;
-  final int defaultCount;
-  final String requiredLabel;
-  final double? Function(Map) scoreOf;
-  final String Function(Map) reasonOf;
-  final String Function(String?) availabilityLabel;
-  final Color Function(String?) availabilityColor;
-
-  const _SuggestionDialog({
-    required this.suggestions,
-    required this.defaultCount,
-    required this.requiredLabel,
-    required this.scoreOf,
-    required this.reasonOf,
-    required this.availabilityLabel,
-    required this.availabilityColor,
-  });
-
-  @override
-  State<_SuggestionDialog> createState() => _SuggestionDialogState();
-}
-
-class _SuggestionDialogState extends State<_SuggestionDialog> {
-  final Set<int> _picked = {};
-
-  @override
-  void initState() {
-    super.initState();
-    for (final s in widget.suggestions.take(widget.defaultCount)) {
-      final id = s['worker_id'];
-      if (id is num) _picked.add(id.toInt());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: AppRadius.rLg),
-      insetPadding: const EdgeInsets.all(24),
-      title: Row(children: [
-        Icon(Icons.auto_awesome, size: 18, color: AppColors.accent),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            AppSettings.t('AI recommendations', 'AI 推荐工人', 'Cadangan AI'),
-            style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-        ),
-      ]),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppSettings.t(
-                'Matched on the required level (${widget.requiredLabel}) and today\'s attendance. Nothing is assigned until you confirm and create the task.',
-                '按所需等级（${widget.requiredLabel}）与今日出勤匹配。确认并创建任务后才会正式派工。',
-                'Dipadankan dengan tahap diperlukan (${widget.requiredLabel}) dan kehadiran hari ini.',
-              ),
-              style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
-            ),
-            const SizedBox(height: 12),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: widget.suggestions.length,
-                separatorBuilder: (_, __) =>
-                    Divider(height: 1, color: AppColors.border.withValues(alpha: 0.5)),
-                itemBuilder: (_, i) {
-                  final s = widget.suggestions[i];
-                  final id = (s['worker_id'] as num).toInt();
-                  final on = _picked.contains(id);
-                  final score = widget.scoreOf(s);
-                  final pct = score == null
-                      ? null
-                      : (score <= 1 ? score * 100 : score).clamp(0, 100).round();
-                  final status = (s['today_status'] ?? '').toString();
-                  return InkWell(
-                    onTap: () => setState(() {
-                      if (on) {
-                        _picked.remove(id);
-                      } else {
-                        _picked.add(id);
-                      }
-                    }),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Icon(
-                          on
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          size: 18,
-                          color: on ? AppColors.accent : AppColors.textMuted,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(children: [
-                                  Expanded(
-                                    child: Text(
-                                      (s['name'] ?? s['worker_name'] ?? '-').toString(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.inter(
-                                          fontSize: 13, fontWeight: FontWeight.w700),
-                                    ),
-                                  ),
-                                  if (pct != null)
-                                    Text('$pct%',
-                                        style: GoogleFonts.inter(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.accent)),
-                                ]),
-                                const SizedBox(height: 3),
-                                Wrap(spacing: 6, runSpacing: 4, children: [
-                                  _miniChip(
-                                      TradeLevels.strict(
-                                              (s['trade_level'] ?? s['trade'] ?? '')
-                                                  .toString()) ??
-                                          '—',
-                                      AppColors.accent,
-                                      AppColors.textMuted),
-                                  _miniChip(
-                                    widget.availabilityLabel(status),
-                                    widget.availabilityColor(status),
-                                    widget.availabilityColor(status),
-                                  ),
-                                ]),
-                                if (widget.reasonOf(s).isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    widget.reasonOf(s),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.inter(
-                                        fontSize: 11, color: AppColors.textMuted),
-                                  ),
-                                ],
-                              ]),
-                        ),
-                      ]),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(AppSettings.t('Cancel', '取消', 'Batal')),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, _picked),
-          child: Text(
-            '${AppSettings.t('Use selected', '使用所选', 'Guna pilihan')} (${_picked.length})',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w700),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _miniChip(String text, Color fg, Color dot) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: fg.withValues(alpha: 0.10),
-        borderRadius: AppRadius.rPill,
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-            width: 5,
-            height: 5,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-        const SizedBox(width: 4),
-        Text(text,
-            style: GoogleFonts.inter(
-                fontSize: 10, fontWeight: FontWeight.w600, color: fg)),
-      ]),
     );
   }
 }

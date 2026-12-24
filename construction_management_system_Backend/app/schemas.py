@@ -257,6 +257,7 @@ class TaskBase(BaseModel):
     # reading historical rows; TaskCreate re-declares the field with TradeLevel.
     trade: Optional[str] = None  # canonical trade selected by the user (optional)
     required_specialty: Optional[str] = None
+    required_workers: Optional[int] = Field(None, ge=1, le=20)
     due_date: Optional[date] = None
     ai_confidence: Optional[float] = Field(None, ge=0, le=1)
     started_at: Optional[datetime] = None
@@ -290,6 +291,10 @@ class TaskProgressLogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 class AIMatchResult(BaseModel):
     worker_id: int; worker_name: str; trade: str; match_score: float; reason: str
+
+class AIMatchContext(BaseModel):
+    task_name: str = Field("", max_length=200)
+    description: str = Field("", max_length=10000)
 
 # 6. (Issue and Daily Report were retired: the manager no longer files a
 #    daily report and defects are tracked as Toolbox issues / task notes only.)

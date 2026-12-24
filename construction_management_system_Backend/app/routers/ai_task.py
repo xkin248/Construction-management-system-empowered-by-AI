@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models import Project, Task, TaskProgressLog, TaskWorker, Worker
-from app.ai_service import mark_decision_overridden
+from app.ai_service import mark_decision_overridden, record_ai_decision, resolve_assignment_specialty
 from app.schemas import (
-    AIMatchResult, TaskOut, TaskProgressLogOut,
+    AIMatchResult, AIMatchContext, TaskOut, TaskProgressLogOut,
     WorkerTaskItem, WorkerTaskBoardResponse, CurrentUser,
 )
 from app.routers.auth import (
@@ -303,6 +303,48 @@ def _extract_worker_ids(payload: Dict[str, Any]) -> Optional[List[int]]:
     return [int(raw)]
 
 
+def _required_worker_count(payload: Dict[str, Any]) -> Optional[int]:
+    value = payload.get("required_workers")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 20:
+        raise HTTPException(422, "required_workers must be an integer from 1 to 20")
+    return value
+
+
+def _validate_auto_selection(db: Session, task: Task, worker_ids: List[int]) -> None:
+    """Revalidate previewed picks under locks when the manager saves the form."""
+    if (task.status or "pending").lower() in {"submitted", "approved", "completed"}:
+        raise HTTPException(409, "Cannot auto-assign a task that is under review or complete")
+    count = task.required_workers
+    if not count or len(worker_ids) != count or len(set(worker_ids)) != count:
+        raise HTTPException(409, "The selected worker count changed; run auto-assign again")
+    if task.assigned_worker_id or task.task_workers or task.completion_assignee_worker_id:
+        raise HTTPException(409, "Task already has workers; existing assignments were preserved")
+    required_rank = level_rank(task.trade)
+    if not required_rank:
+        raise HTTPException(422, "Choose a valid skill level")
+    specialty, reason = resolve_assignment_specialty(
+        task.task_name, task.description or "", task.required_specialty, task.trade,
+    )
+    if reason:
+        raise HTTPException(422, reason)
+    workers = (db.query(Worker).filter(Worker.worker_id.in_(worker_ids))
+               .order_by(Worker.worker_id).with_for_update().populate_existing().all())
+    if len(workers) != count or any(
+        w.project_id != task.project_id or level_rank(w.trade) < required_rank or
+        (specialty and specialty not in normalise_specialties(w.specialties))
+        for w in workers
+    ):
+        raise HTTPException(409, "Worker availability or qualifications changed; run auto-assign again")
+
+
+def _record_auto_selection(db: Session, task: Task) -> None:
+    record_ai_decision(db, stage="auto_assign", task_id=task.task_id,
+        project_id=task.project_id, task_text=f"{task.task_name} {task.description or ''}".strip(),
+        final_trade=task.trade, source="rule", confidence=None, llm_used=False)
+
+
 def _set_task_workers(db: Session, task: Task, worker_ids: List[int]) -> List[int]:
     """Replace the full worker assignment of a task.
 
@@ -592,6 +634,7 @@ def create_task(
         status=status,
         trade=_trade_from_payload(payload),
         required_specialty=_specialty_from_payload(payload),
+        required_workers=_required_worker_count(payload),
         due_date=_parse_date(payload.get("due_date") or payload.get("due")),
         # Planned start of the work window (manager form). Optional: when it
         # is omitted the column stays empty and is stamped automatically the
@@ -601,7 +644,11 @@ def create_task(
     )
     db.add(task)
     db.flush()
+    if payload.get("auto_assignment") is True:
+        _validate_auto_selection(db, task, worker_ids)
     _set_task_workers(db, task, worker_ids)
+    if payload.get("auto_assignment") is True:
+        _record_auto_selection(db, task)
     _recalc_project_progress(db, task.project_id)
     _recalc_project_status(db, task.project_id)
     db.commit()
@@ -921,6 +968,9 @@ def update_task(
     if "description" in payload or "subtitle" in payload:
         task.description = (payload.get("description") or payload.get("subtitle") or "").strip() or None
 
+    if "required_workers" in payload:
+        task.required_workers = _required_worker_count(payload)
+
     if "project_id" in payload or "project" in payload:
         project = _project_from_payload(payload, db)
         project_for_user(db, user, project.project_id, manager_only=True)
@@ -1045,7 +1095,11 @@ def update_task(
     # Multi-worker support: worker_ids replaces the full assignment list.
     worker_ids = _extract_worker_ids(payload)
     if worker_ids is not None:
+        if payload.get("auto_assignment") is True:
+            _validate_auto_selection(db, task, worker_ids)
         assigned = _set_task_workers(db, task, worker_ids)
+        if payload.get("auto_assignment") is True:
+            _record_auto_selection(db, task)
         _notify_workers_assigned(db, task, assigned)
     elif "assigned_worker_id" in payload or "worker_id" in payload:
         worker_id = payload.get("assigned_worker_id") or payload.get("worker_id")
@@ -1229,6 +1283,8 @@ def ai_match(
     required_trade: str,
     project_id: int,
     required_specialty: Optional[str] = None,
+    auto_select: bool = False,
+    context: Optional[AIMatchContext] = Body(None),
     user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
@@ -1248,10 +1304,23 @@ def ai_match(
     requested_level = trade_level(required_trade) or DEFAULT_LEVEL
     requested_rank = TRADE_LEVEL_RANK.get(requested_level, 1)
     specialty = normalise_specialty(required_specialty)
+    if auto_select:
+        from app.ai_service import resolve_assignment_specialty
+        task_name = context.task_name if context else ""
+        description = context.description if context else ""
+        if not task_name.strip():
+            raise HTTPException(422, "A task title is required for auto-assign")
+        if trade_level(required_trade) is None:
+            raise HTTPException(422, "Choose a valid skill level")
+        specialty, reason = resolve_assignment_specialty(task_name, description, specialty, requested_level)
+        if reason:
+            raise HTTPException(422, reason)
     results = []
     for worker in workers:
         worker_level = trade_level(worker.trade)
         worker_rank = level_rank(worker.trade)
+        if auto_select and worker_rank < requested_rank:
+            continue
         has_specialty = not specialty or specialty in normalise_specialties(worker.specialties)
         if specialty and not has_specialty:
             continue
