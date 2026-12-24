@@ -20,8 +20,8 @@ import '../widgets/failure_state.dart';
 import '../widgets/app_scrollbar.dart';
 import '../widgets/project_card.dart';
 import '../widgets/project_delete_confirmation.dart';
+import '../widgets/project_files_folders.dart';
 import '../widgets/worker_list_card.dart';
-import '../widgets/file_tiles.dart';
 import 'tasks_page.dart' show TaskDetailPage;
 import '../widgets/a11y.dart';
 import '../models/file.dart';
@@ -2488,18 +2488,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
 
   // ── Files tab ──
   Widget _filesTab() {
-    if (_files.isEmpty) {
-      return _detailEmpty(
-          Icons.folder_copy_outlined,
-          AppStrings.t('proj.emptyFilesTitle'),
-          AppStrings.t('proj.emptyFilesDesc'));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _files.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (c, i) => FileListTile(file: _files[i]),
-    );
+    return ProjectFilesFolders(files: _files);
   }
 
   // ── Shared empty states ──
