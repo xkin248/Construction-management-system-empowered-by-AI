@@ -721,7 +721,11 @@ class AppStrings {
       'Ticked foremen get a Request for Inspection task every day',
       'Pengurus bertanda menerima tugas Permohonan Pemeriksaan setiap hari'
     ],
-    'proj.inspectionManage': ['Manage', 'Urus'],
+    'proj.inspectionManage': ['Assign foremen', 'Tugaskan pengurus'],
+    'proj.inspectionLoadFailed': [
+      'Could not load inspection foremen',
+      'Tidak dapat memuatkan pengurus pemeriksaan'
+    ],
     'proj.inspectionRosterEmpty': [
       'No foreman on the roster yet',
       'Belum ada pengurus dalam senarai'
@@ -936,7 +940,8 @@ class AppStrings {
     'proj.commonInspection': '检验申请',
     'proj.inspectionRoster': '检验工头名单',
     'proj.inspectionRosterSub': '已勾选的工头每天会收到一条“检验申请”任务',
-    'proj.inspectionManage': '管理',
+    'proj.inspectionManage': '指派工头',
+    'proj.inspectionLoadFailed': '无法加载检验工头',
     'proj.inspectionRosterEmpty': '尚未指定工头',
     'proj.inspectionSheetTitle': '检验工头名单',
     'proj.inspectionNoForemen': '本项目暂无工头',

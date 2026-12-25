@@ -28,6 +28,7 @@ from app.attendance_photo import PhotoError
 from app.common_photo import (
     COMMON_TASK_SUBDIR,
     TOOLBOX_SUBDIR,
+    common_task_photo_metadata,
     delete_common_photo,
     open_common_task_photo,
     open_inspection_photo,
@@ -44,7 +45,8 @@ from app.common_task_service import (
     serialize_instance,
 )
 from app.database import get_db
-from app.models import CommonTaskInstance, Project, ToolboxIssue, Worker
+from app.file_categories import DAILY_SITE_PHOTO, REQUEST_FOR_INSPECTION
+from app.models import CommonTaskInstance, File as DBFile, FileLink, Project, ToolboxIssue, Worker
 from app.worker_pool import worker_in_project
 from app.routers.auth import require_any_authorized, require_worker
 from app.schemas import (
@@ -60,6 +62,7 @@ router = APIRouter(prefix="/common-tasks", tags=["🧹 Common Tasks"])
 toolbox_router = APIRouter(prefix="/toolbox", tags=["🧰 Toolbox"])
 
 _PHOTO_MEDIA_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
+_COMMON_TASK_EVIDENCE_LINK = "common_task_instance"
 
 
 # ────────────────── Permission helpers ──────────────────
@@ -160,6 +163,84 @@ def _iso(value: Optional[datetime]) -> Optional[str]:
     if not value:
         return None
     return (value.replace(tzinfo=None) if value.tzinfo else value).isoformat()
+
+
+def _evidence_file_name(instance: CommonTaskInstance, extension: str, worker: Worker) -> str:
+    """A human-readable name for the manager's Files drawer."""
+    if instance.task_kind == INSPECTION_KIND:
+        label = "Request for Inspection"
+    else:
+        label = f"Daily {instance.task_kind.replace('_', ' ').title()}"
+    return f"{label} - {instance.work_date.isoformat()} - {worker.name or 'Worker'}.{extension}"
+
+
+def _sync_evidence_file(
+    db: Session,
+    instance: CommonTaskInstance,
+    *,
+    photo_path: str,
+    file_size: int,
+    mime_type: str,
+    extension: str,
+    worker: Worker,
+) -> None:
+    """Mirror one common-task photo into Files without duplicating its bytes.
+
+    The linked File row is a catalogue entry only.  It keeps the original
+    evidence object as the single source of truth, and its link prevents a
+    normal file-management action from deleting or recategorising evidence.
+    """
+    project = db.get(Project, instance.project_id)
+    if not project or not project.manager_id:
+        raise HTTPException(404, "Project not found")
+
+    file = (
+        db.query(DBFile)
+        .join(FileLink, FileLink.file_id == DBFile.file_id)
+        .filter(
+            FileLink.entity_type == _COMMON_TASK_EVIDENCE_LINK,
+            FileLink.entity_id == instance.instance_id,
+        )
+        .first()
+    )
+    category = (
+        REQUEST_FOR_INSPECTION
+        if instance.task_kind == INSPECTION_KIND
+        else DAILY_SITE_PHOTO
+    )
+    original_name = _evidence_file_name(instance, extension, worker)
+    stored_name = photo_path.rsplit("/", 1)[-1]
+    if file is None:
+        file = DBFile(
+            original_name=original_name,
+            stored_name=stored_name,
+            file_path=photo_path,
+            file_size=file_size,
+            mime_type=mime_type,
+            file_category=category,
+            uploaded_by=project.manager_id,
+            project_id=instance.project_id,
+        )
+        db.add(file)
+        db.flush()
+        db.add(
+            FileLink(
+                file_id=file.file_id,
+                entity_type=_COMMON_TASK_EVIDENCE_LINK,
+                entity_id=instance.instance_id,
+            )
+        )
+        return
+
+    # Retaking a job photo replaces its evidence.  Keep one Files entry linked
+    # to the task instead of leaving an old image in the drawer.
+    file.original_name = original_name
+    file.stored_name = stored_name
+    file.file_path = photo_path
+    file.file_size = file_size
+    file.mime_type = mime_type
+    file.file_category = category
+    file.project_id = instance.project_id
 
 
 def _photo_response(source_kind: str, target: str, redirect: bool):
@@ -294,6 +375,7 @@ def complete_common_task(
         )
 
     try:
+        file_size, mime_type, extension = common_task_photo_metadata(photo_b64)
         rel_path = save_common_task_photo(
             photo_b64,
             project_id=instance.project_id,
@@ -303,11 +385,24 @@ def complete_common_task(
     except PhotoError as exc:
         raise HTTPException(400, str(exc))
 
+    worker = db.get(Worker, user.worker_id)
+    if not worker:
+        raise HTTPException(404, "Worker account does not exist")
+
     previous = instance.photo_path
     instance.photo_path = rel_path
     instance.status = "done"
     instance.completed_at = datetime.utcnow()
     instance.completed_by = user.worker_id
+    _sync_evidence_file(
+        db,
+        instance,
+        photo_path=rel_path,
+        file_size=file_size,
+        mime_type=mime_type,
+        extension=extension,
+        worker=worker,
+    )
     db.commit()
     db.refresh(instance)
 

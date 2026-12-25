@@ -1117,6 +1117,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   List _inspectionForemen = [];
   List _inspectionRoster = [];
   bool _rosterLd = true;
+  Object? _rosterError;
 
   // Attendance time-window settings (same fields/logic as attendance_page)
   bool _settingsLd = true;
@@ -1172,6 +1173,12 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
 
   /// Load the inspection roster and the foreman candidates of this project.
   Future<void> _loadInspection() async {
+    if (mounted) {
+      setState(() {
+        _rosterLd = true;
+        _rosterError = null;
+      });
+    }
     try {
       final res = await Future.wait([
         ApiService().inspectionForemen(widget.projectId),
@@ -1179,8 +1186,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       ]);
       _inspectionForemen = res[0];
       _inspectionRoster = res[1];
-    } catch (_) {
-      // The roster is optional; a project without foremen stays empty.
+    } catch (error) {
+      _rosterError = error;
     } finally {
       if (mounted) setState(() => _rosterLd = false);
     }
@@ -2188,14 +2195,16 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                   color: AppColors.textPrimary),
             ),
           ),
-          TextButton(
+          OutlinedButton.icon(
             onPressed: _rosterLd ? null : _manageInspectionRoster,
-            style: TextButton.styleFrom(
+            style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.accent,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(0, 44),
+              side: BorderSide(color: AppColors.accent),
             ),
-            child: Text(
+            icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+            label: Text(
               t('proj.inspectionManage'),
               style: GoogleFonts.inter(
                   fontSize: 12.5, fontWeight: FontWeight.w700),
@@ -2210,6 +2219,20 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
         const SizedBox(height: 10),
         if (_rosterLd)
           const LinearProgressIndicator(minHeight: 2)
+        else if (_rosterError != null)
+          Row(children: [
+            Expanded(
+              child: Text(
+                t('proj.inspectionLoadFailed'),
+                style: GoogleFonts.inter(
+                    fontSize: 12.5, color: AppColors.textMuted),
+              ),
+            ),
+            TextButton(
+              onPressed: _loadInspection,
+              child: Text(t('common.retry')),
+            ),
+          ])
         else if (active.isEmpty)
           Text(
             t('proj.inspectionRosterEmpty'),

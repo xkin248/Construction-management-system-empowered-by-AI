@@ -8,7 +8,8 @@ from urllib.parse import quote
 import os
 
 from app.database import get_db
-from app.models import File as DBFile, Project
+from app.common_photo import COMMON_TASK_SUBDIR, INSPECTION_SUBDIR
+from app.models import File as DBFile, FileLink, Project
 from app.schemas import CurrentUser, FileOut
 from app.file_service import (
     save_upload_file, create_thumbnail, delete_file,
@@ -30,6 +31,7 @@ router = APIRouter(tags=["📁 File Management"])
 # restrict uploads to images, while project documents need PDFs, office files
 # and text checklists. The bucket is private; reads still use signed URLs.
 FILE_STORAGE_BUCKET = os.getenv("SUPABASE_FILE_BUCKET", "buildsmart-files")
+COMMON_TASK_EVIDENCE_LINK = "common_task_instance"
 
 
 class FileUpdateRequest(BaseModel):
@@ -76,11 +78,35 @@ def _file_source(file: DBFile) -> tuple[str, str]:
     if file.file_path and os.path.isfile(file.file_path):
         return "local", file.file_path
     for key in _storage_keys(file):
+        # Daily job evidence remains in the private photo bucket.  File rows
+        # catalogue it for the manager; they do not copy it into the document
+        # bucket, which avoids a second durable copy of the same site photo.
+        if key.startswith(COMMON_TASK_SUBDIR + "/"):
+            try:
+                return storage_service.open_source(key, root_subdir=COMMON_TASK_SUBDIR)
+            except StorageError:
+                continue
+        if key.startswith(INSPECTION_SUBDIR + "/"):
+            try:
+                return storage_service.open_source(key, root_subdir=INSPECTION_SUBDIR)
+            except StorageError:
+                continue
         try:
             return storage_service.open_source(key, bucket=FILE_STORAGE_BUCKET)
         except StorageError:
             continue
     raise HTTPException(status_code=404, detail="File content is unavailable")
+
+
+def _is_common_task_evidence(db: Session, file_id: int) -> bool:
+    return bool(
+        db.query(FileLink.link_id)
+        .filter(
+            FileLink.file_id == file_id,
+            FileLink.entity_type == COMMON_TASK_EVIDENCE_LINK,
+        )
+        .first()
+    )
 
 
 def _file_response(file: DBFile):
@@ -288,6 +314,11 @@ def update_file(
     current_user: CurrentUser = Depends(require_site_manager)
 ):
     file = _file_for_manager(db, file_id, current_user)
+    if _is_common_task_evidence(db, file.file_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Daily task evidence is managed from the completed task",
+        )
 
     if file_update.original_name is not None:
         file.original_name = file_update.original_name
@@ -328,6 +359,11 @@ def delete_file_endpoint(
     current_user: CurrentUser = Depends(require_site_manager)
 ):
     file = _file_for_manager(db, file_id, current_user)
+    if _is_common_task_evidence(db, file.file_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Daily task evidence cannot be deleted from Files",
+        )
 
     # Remove the local-development copy and the durable Storage object.
     delete_file(file.file_path, file.thumbnail_path)

@@ -5,11 +5,22 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.database import get_db
-from app.models import Project, Manager, Task, Worker, AttendanceLog, ProjectDeletionObject
+from app.models import (
+    AttendanceLog,
+    File,
+    FileLink,
+    Manager,
+    Project,
+    ProjectDeletionObject,
+    Task,
+    Worker,
+)
 from app.routers.ai import router as ai_router
 from app.routers.ai_task import router as tasks_router
 from app.routers.auth import mk_tok
 from app.routers.common_task import router as common_task_router
+from app.routers.files import router as files_router
+from app.routers.inspection import router as inspection_router
 from app.routers.projects import router as projects_router
 from app.routers.settings_router import router as settings_router
 from app.routers.workers import router as workers_router
@@ -32,6 +43,8 @@ def api(session_factory):
     app.include_router(tasks_router, prefix="/api")
     app.include_router(settings_router, prefix="/api")
     app.include_router(common_task_router, prefix="/api")
+    app.include_router(files_router, prefix="/api")
+    app.include_router(inspection_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     return TestClient(app)
 
@@ -148,6 +161,117 @@ def test_manager_dashboard_gets_three_common_task_summaries(api, scoped):
         "housekeeping",
     ]
     assert all(item["project_count"] == 1 for item in body["tasks"])
+
+
+def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkeypatch, db):
+    """A worker's evidence appears in Files without becoming editable media."""
+    import app.routers.common_task as common_task_module
+
+    worker = db.get(Worker, scoped["worker_id"])
+    worker.trade = "foreman"
+    db.commit()
+    monkeypatch.setattr(
+        common_task_module,
+        "save_common_task_photo",
+        lambda *_args, **_kwargs: "common_task/1/briefing/w1/done_1.jpg",
+    )
+
+    today = api.get(
+        f"/api/common-tasks/today?project_id={scoped['project_a']}",
+        headers=scoped["worker"],
+    )
+    assert today.status_code == 200, today.text
+    briefing_id = next(
+        row["instance_id"] for row in today.json()["tasks"]
+        if row["task_kind"] == "briefing"
+    )
+
+    completed = api.post(
+        f"/api/common-tasks/{briefing_id}/complete",
+        headers=scoped["worker"],
+        json={"photo_base64": "/9j/"},
+    )
+    assert completed.status_code == 200, completed.text
+
+    files = api.get(
+        f"/api/files?project_id={scoped['project_a']}", headers=scoped["alpha"]
+    )
+    assert files.status_code == 200, files.text
+    assert len(files.json()) == 1
+    evidence = files.json()[0]
+    assert evidence["file_category"] == "daily_site_photo"
+    assert evidence["mime_type"] == "image/jpeg"
+    assert evidence["file_path"] == "common_task/1/briefing/w1/done_1.jpg"
+
+    db_file = db.get(File, evidence["file_id"])
+    assert db_file is not None
+    assert db.query(FileLink).filter_by(
+        file_id=db_file.file_id,
+        entity_type="common_task_instance",
+        entity_id=briefing_id,
+    ).count() == 1
+    assert api.put(
+        f"/api/files/{db_file.file_id}",
+        headers=scoped["alpha"],
+        json={"original_name": "edited.jpg"},
+    ).status_code == 409
+    assert api.delete(
+        f"/api/files/{db_file.file_id}", headers=scoped["alpha"]
+    ).status_code == 409
+
+    monkeypatch.setattr(
+        common_task_module,
+        "save_common_task_photo",
+        lambda *_args, **_kwargs: "common_task/1/briefing/w1/done_2.jpg",
+    )
+    retaken = api.post(
+        f"/api/common-tasks/{briefing_id}/complete",
+        headers=scoped["worker"],
+        json={"photo_base64": "/9j/"},
+    )
+    assert retaken.status_code == 200, retaken.text
+    db.expire_all()
+    assert db.query(File).filter_by(project_id=scoped["project_a"]).count() == 1
+    assert db.get(File, db_file.file_id).file_path.endswith("done_2.jpg")
+
+
+def test_manager_can_assign_only_own_project_foremen_to_inspections(api, scoped, db):
+    worker = db.get(Worker, scoped["worker_id"])
+    worker.trade = "foreman"
+    db.commit()
+
+    candidates = api.get(
+        f"/api/inspections/foremen?project_id={scoped['project_a']}",
+        headers=scoped["alpha"],
+    )
+    assert candidates.status_code == 200, candidates.text
+    assert candidates.json() == [
+        {
+            "worker_id": worker.worker_id,
+            "name": worker.name,
+            "trade": "foreman",
+            "trade_level": "foreman",
+            "phone": worker.phone,
+        }
+    ]
+
+    denied = api.put(
+        f"/api/inspections/roster?project_id={scoped['project_a']}",
+        headers=scoped["worker"],
+        json={"worker_ids": [worker.worker_id]},
+    )
+    assert denied.status_code == 403
+    assigned = api.put(
+        f"/api/inspections/roster?project_id={scoped['project_a']}",
+        headers=scoped["alpha"],
+        json={"worker_ids": [worker.worker_id]},
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()[0]["worker_id"] == worker.worker_id
+    assert api.get(
+        f"/api/inspections/foremen?project_id={scoped['project_a']}",
+        headers=scoped["beta"],
+    ).status_code == 403
 
 
 def test_ai_endpoints_are_limited_to_the_managers_projects(api, scoped):

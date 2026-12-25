@@ -38,6 +38,12 @@ TOOLBOX_SUBDIR = "toolbox"
 INSPECTION_SUBDIR = "request_for_inspection"
 INSPECTION_KIND = "inspection"
 
+_PHOTO_MIME_TYPES = {
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+}
+
 
 def _decode(photo_base64: str) -> bytes:
     """Validate a base64 photo payload and return the decoded bytes."""
@@ -86,6 +92,21 @@ def _store(
         f"{prefix}_{stamp.strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:8]}.{ext}"
     )
     return storage_service.save_object(f"{rel_dir}/{filename}", data)
+
+
+def common_task_photo_metadata(photo_base64: str) -> tuple[int, str, str]:
+    """Return the exact size, MIME type and extension of validated evidence.
+
+    The Files drawer stores a lightweight catalogue row beside the immutable
+    daily-task record.  It needs the real byte size rather than an estimate
+    based on the base64 payload so the manager sees the same metadata they
+    would for a normal file upload.
+    """
+    data = _decode(photo_base64)
+    extension = _sniff_extension(data)
+    if not extension:  # _decode has already enforced this; keep the contract total.
+        raise PhotoError("Photo must be a JPEG or PNG image")
+    return len(data), _PHOTO_MIME_TYPES.get(extension, "image/jpeg"), extension
 
 
 def save_common_task_photo(

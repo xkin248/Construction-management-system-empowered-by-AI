@@ -42,6 +42,15 @@ def delete_project_records(db, project):
     attendance = db.query(AttendanceLog).filter(AttendanceLog.project_id == pid).all()
     common = db.query(CommonTaskInstance).filter(CommonTaskInstance.project_id == pid).all()
     toolbox = db.query(ToolboxIssue).filter(ToolboxIssue.project_id == pid).all()
+    common_evidence_file_ids = {
+        file_id
+        for (file_id,) in db.query(FileLink.file_id)
+        .filter(
+            FileLink.file_id.in_(file_ids),
+            FileLink.entity_type == "common_task_instance",
+        )
+        .all()
+    }
     photo_bucket = storage_service.bucket_name()
     file_bucket = os.getenv("SUPABASE_FILE_BUCKET", "buildsmart-files").strip() or "buildsmart-files"
     objects = set()
@@ -64,7 +73,9 @@ def delete_project_records(db, project):
     for file in files:
         key = _key(file.file_path, "uploads")
         if key:
-            objects.add((file_bucket, key))
+            # A Files row for a daily job only catalogues evidence in the
+            # photo bucket.  Queue it there, not in the document bucket.
+            objects.add((photo_bucket if file.file_id in common_evidence_file_ids else file_bucket, key))
             # Uploads are initially written here before being copied to Storage.
             if key.startswith("files/"):
                 objects.add((LOCAL_UPLOADS, key[len("files/"):]))
