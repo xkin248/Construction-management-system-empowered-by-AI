@@ -51,6 +51,7 @@ def registration_payload(email="new.worker@example.com", **extra):
         "email": email,
         "password": "secure-pass",
         "phone": "+60123456789",
+        "ic_number": "900101010001",
         "role": "worker",
         **extra,
     }
@@ -73,6 +74,26 @@ def sample_project(db, code="A1B2C3D4E5F6G7H8"):
     db.add(project)
     db.commit()
     return project
+
+
+@pytest.mark.parametrize("ic_value", [None, "", "   "])
+def test_registration_rejects_missing_ic_before_otp_verification(otp_api, supabase_otp, db, ic_value):
+    payload = registration_payload("ic-check@example.com", ic_number=ic_value, otp_code="123456")
+    assert otp_api.post("/api/auth/otp/registration/request", json={"email": payload["email"]}).status_code == 202
+    rejected = otp_api.post("/api/auth/register/worker", json=payload)
+    assert rejected.status_code == 422
+    assert db.query(Worker).filter(Worker.email == payload["email"]).count() == 0
+    # Schema rejection must not consume the already-issued verification code.
+    accepted = otp_api.post("/api/auth/register/worker", json={**payload, "ic_number": "  900101010001  "})
+    assert accepted.status_code == 200, accepted.text
+    assert db.query(Worker).filter(Worker.email == payload["email"]).one().ic_number == "900101010001"
+
+
+def test_registration_rejects_omitted_ic(otp_api, db):
+    payload = registration_payload("missing-ic@example.com", otp_code="123456")
+    del payload["ic_number"]
+    assert otp_api.post("/api/auth/register/worker", json=payload).status_code == 422
+    assert db.query(Worker).filter(Worker.email == payload["email"]).count() == 0
 
 
 def test_public_worker_registration_requires_and_consumes_otp(otp_api, supabase_otp, db):

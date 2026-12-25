@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, ConfigDict, EmailStr, BeforeValidator
+from pydantic import BaseModel, Field, ConfigDict, EmailStr, BeforeValidator, StringConstraints
 from typing import Annotated, Optional, List, Dict, Any, Literal
 from datetime import date, datetime
 
@@ -105,6 +105,9 @@ class WorkerAuthBase(BaseModel):
     project_id: Optional[int] = None
     role: str = "worker"
 class WorkerAuthCreate(WorkerAuthBase):
+    # Existing worker records may have no IC number, but newly registered
+    # accounts must provide one. Strip whitespace before checking its length.
+    ic_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
     password: str = Field(..., min_length=6, max_length=100)
     # Required by the public registration endpoint.  A signed-in site
     # manager may create an account on a worker's behalf without it.

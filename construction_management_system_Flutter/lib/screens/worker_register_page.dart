@@ -167,7 +167,8 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
       return;
     }
     if (_ic.text.trim().isEmpty) {
-      toast('Please enter your IC number');
+      toast(AppSettings.t('Please enter your IC number', '请输入身份证号码',
+          'Sila masukkan nombor IC anda'));
       return;
     }
     if (_selectedSkill == null || _selectedSkill!.isEmpty) {
@@ -269,8 +270,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                   decoration: BoxDecoration(
                                     color: AppColors.bgCard,
                                     borderRadius: AppRadius.rMd,
-                                    border:
-                                        Border.all(color: AppColors.border),
+                                    border: Border.all(color: AppColors.border),
                                     boxShadow: [
                                       BoxShadow(
                                         color: AppColors.scrim,
@@ -594,8 +594,8 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
 
                                         // ── Specialties (multi-select
                                         // combobox) ──
-                                        _label(AppSettings.t('Specialties',
-                                            '工种', 'Kepakaran')),
+                                        _label(AppSettings.t(
+                                            'Specialties', '工种', 'Kepakaran')),
                                         const SizedBox(height: 8),
                                         _specialtyPicker(),
                                         const SizedBox(height: 24),
@@ -607,13 +607,15 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                             // Disabled until the email OTP is
                                             // exactly 6 digits for the email
                                             // currently in the form.
-                                            onPressed:
-                                                (ld || _otpSending || !_otpComplete)
-                                                    ? null
-                                                    : _register,
+                                            onPressed: (ld ||
+                                                    _otpSending ||
+                                                    !_otpComplete)
+                                                ? null
+                                                : _register,
                                             style: ElevatedButton.styleFrom(
                                               backgroundColor: AppColors.green,
-                                              foregroundColor: AppColors.onAccent,
+                                              foregroundColor:
+                                                  AppColors.onAccent,
                                               disabledBackgroundColor: AppColors
                                                   .green
                                                   .withValues(alpha: 0.5),
@@ -627,7 +629,8 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
                                                     width: 20,
                                                     child:
                                                         CircularProgressIndicator(
-                                                            color: AppColors.onAccent,
+                                                            color: AppColors
+                                                                .onAccent,
                                                             strokeWidth: 2.2))
                                                 : Text(
                                                     AppStrings.t(
@@ -804,8 +807,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
           const SizedBox(height: 6),
           Text(
             TradeLevels.hint(selected.value),
-            style:
-                GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+            style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ],
@@ -840,8 +842,8 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
               // Match the field width so the dropdown reads as its own popup.
               minimumSize:
                   WidgetStatePropertyAll(Size(constraints.maxWidth, 0)),
-              padding:
-                  const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+              padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(vertical: 6)),
               shape: WidgetStatePropertyAll(RoundedRectangleBorder(
                 borderRadius: AppRadius.rMd,
                 side: BorderSide(color: AppColors.border),
@@ -935,8 +937,8 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
     final selected = _specialties.contains(value);
     return MenuItemButton(
       closeOnActivate: false,
-      onPressed: () => setState(
-          () => Specialties.toggle(_specialties, value, !selected)),
+      onPressed: () =>
+          setState(() => Specialties.toggle(_specialties, value, !selected)),
       leadingIcon: IgnorePointer(
         child: Checkbox(
           value: selected,
@@ -961,8 +963,7 @@ class _WorkerRegisterPageState extends State<WorkerRegisterPage>
   InputDecoration _inputDecoration(String hint) {
     return InputDecoration(
       hintText: hint,
-      hintStyle:
-          GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted),
+      hintStyle: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted),
       filled: true,
       fillColor: AppColors.bgMain,
       // Baseline: worker-facing inputs must stay >= 52px tall, so no isDense

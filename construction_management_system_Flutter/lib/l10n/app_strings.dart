@@ -1,4 +1,4 @@
-﻿import '../services/app_settings.dart';
+import '../services/app_settings.dart';
 
 /// Centralised English / Bahasa Melayu string dictionary.
 ///
@@ -96,8 +96,14 @@ class AppStrings {
     'login.forgotPassword': ['Forgot password?', 'Lupa kata laluan?'],
     'login.noAccount': ["Don't have an account?", 'Tiada akaun?'],
     'login.register': ['Register', 'Daftar'],
-    'login.roleBadge': ['Worker & Site Manager Login', 'Log masuk Pekerja & Pengurus'],
-    'login.noWorkerAccount': ["Don't have a Worker account?  ", 'Tiada akaun Pekerja?  '],
+    'login.roleBadge': [
+      'Worker & Site Manager Login',
+      'Log masuk Pekerja & Pengurus'
+    ],
+    'login.noWorkerAccount': [
+      "Don't have a Worker account?  ",
+      'Tiada akaun Pekerja?  '
+    ],
 
     // ============ Dashboard ============
     'dash.title': ['Dashboard', 'Papan pemuka'],
@@ -122,16 +128,31 @@ class AppStrings {
     'dash.checkedInToday': ['Checked in today', 'Daftar masuk hari ini'],
     'dash.onSite': ['On Site', 'Di Tapak'],
     'dash.quickCheckin': ['Quick Check-in', 'Daftar Masuk Pantas'],
-    'dash.checkinHint': ['Check in to record your site attendance', 'Daftar masuk untuk merekod kehadiran tapak'],
-    'dash.noDueProjects': ['No upcoming due projects', 'Tiada projek perlu disiapkan tidak lama lagi'],
+    'dash.checkinHint': [
+      'Check in to record your site attendance',
+      'Daftar masuk untuk merekod kehadiran tapak'
+    ],
+    'dash.noDueProjects': [
+      'No upcoming due projects',
+      'Tiada projek perlu disiapkan tidak lama lagi'
+    ],
     'dash.weeklyAttendance': ['Weekly Attendance', 'Kehadiran Mingguan'],
-    'dash.allProjectsCombined': ['All projects combined', 'Semua projek digabungkan'],
+    'dash.allProjectsCombined': [
+      'All projects combined',
+      'Semua projek digabungkan'
+    ],
     'dash.viewAll': ['View All', 'Lihat Semua'],
     'dash.taskDistribution': ['Task Distribution', 'Taburan Tugasan'],
     'dash.allActiveProjects': ['All active projects', 'Semua projek aktif'],
-    'dash.todayAttendanceRate': ['Today Attendance Rate', 'Kadar Kehadiran Hari Ini'],
+    'dash.todayAttendanceRate': [
+      'Today Attendance Rate',
+      'Kadar Kehadiran Hari Ini'
+    ],
     'dash.autoAssignTasks': ['Auto Assign Tasks', 'Tugasan Auto Berikan'],
-    'dash.noAttendanceData': ['No attendance data this week yet', 'Tiada data kehadiran minggu ini'],
+    'dash.noAttendanceData': [
+      'No attendance data this week yet',
+      'Tiada data kehadiran minggu ini'
+    ],
     'dash.noTaskData': ['No task data yet', 'Tiada data tugasan'],
 
     // ============ Tasks ============
@@ -151,7 +172,10 @@ class AppStrings {
     'tasks.completed': ['Completed', 'Selesai'],
     'tasks.pending': ['Pending', 'Tertunda'],
     'tasks.overdue': ['Overdue', 'Lewat tempoh'],
-    'tasks.searchHint': ['Search tasks by name...', 'Cari tugasan mengikut nama...'],
+    'tasks.searchHint': [
+      'Search tasks by name...',
+      'Cari tugasan mengikut nama...'
+    ],
     'tasks.selectWorker': ['Select worker', 'Pilih pekerja'],
     'tasks.selectProject': ['Select project', 'Pilih projek'],
     'tasks.assign': ['Assign', 'Tugaskan'],
@@ -162,7 +186,10 @@ class AppStrings {
     'tasks.noDueDate': ['No due date', 'Tiada tarikh akhir'],
     'tasks.unassigned': ['Unassigned', 'Tidak ditugaskan'],
     'tasks.assignedWorker': ['Assigned Worker', 'Pekerja Ditetapkan'],
-    'tasks.noWorkerAssigned': ['No worker assigned yet', 'Tiada pekerja ditetapkan lagi'],
+    'tasks.noWorkerAssigned': [
+      'No worker assigned yet',
+      'Tiada pekerja ditetapkan lagi'
+    ],
     'tasks.changeAssignment': ['Change Assignment', 'Tukar Tugasan'],
     'tasks.assignWorker': ['Assign Worker', 'Tugaskan Pekerja'],
     'tasks.assignWorkersTitle': ['Assign Worker(s)', 'Tugaskan Pekerja'],
@@ -173,30 +200,69 @@ class AppStrings {
     'tasks.statusLabel': ['Status', 'Status'],
     'tasks.projectLabel': ['Project', 'Projek'],
     'tasks.dueUpdated': ['Due date updated', 'Tarikh akhir dikemas kini'],
-    'tasks.dueFailed': ['Failed to update due date', 'Gagal mengemas kini tarikh akhir'],
+    'tasks.dueFailed': [
+      'Failed to update due date',
+      'Gagal mengemas kini tarikh akhir'
+    ],
     'tasks.statusUpdated': ['Status updated', 'Status dikemas kini'],
-    'tasks.statusFailed': ['Failed to update status', 'Gagal mengemas kini status'],
-    'tasks.confirmCompleteTitle': ['Mark task as completed?', 'Tandakan tugasan sebagai selesai?'],
-    'tasks.confirmCompleteBody': ['This will move the task to completed. Continue?', 'Ini akan menandakan tugasan sebagai selesai. Teruskan?'],
+    'tasks.statusFailed': [
+      'Failed to update status',
+      'Gagal mengemas kini status'
+    ],
+    'tasks.confirmCompleteTitle': [
+      'Mark task as completed?',
+      'Tandakan tugasan sebagai selesai?'
+    ],
+    'tasks.confirmCompleteBody': [
+      'This will move the task to completed. Continue?',
+      'Ini akan menandakan tugasan sebagai selesai. Teruskan?'
+    ],
     'tasks.assignFailed': ['Failed to assign', 'Gagal menugaskan'],
-    'tasks.unassignAll': ['All workers unassigned', 'Semua pekerja dinyah-tugaskan'],
+    'tasks.unassignAll': [
+      'All workers unassigned',
+      'Semua pekerja dinyah-tugaskan'
+    ],
     'tasks.assignedCount': ['worker(s) assigned', 'pekerja ditugaskan'],
     'tasks.timeline': ['Timeline', 'Garis Masa'],
-    'tasks.noTimeline': ['No status changes recorded yet', 'Tiada perubahan status direkodkan lagi'],
+    'tasks.noTimeline': [
+      'No status changes recorded yet',
+      'Tiada perubahan status direkodkan lagi'
+    ],
     'tasks.updateProgress': ['Update Progress', 'Kemas Kini Kemajuan'],
     'tasks.progressNoteHint': ['Note (optional)', 'Nota (pilihan)'],
     'tasks.saveProgress': ['Save Progress', 'Simpan Kemajuan'],
     'tasks.progressSaved': ['Progress updated', 'Kemajuan dikemas kini'],
-    'tasks.progressSaveFailed': ['Failed to update progress', 'Gagal mengemas kini kemajuan'],
+    'tasks.progressSaveFailed': [
+      'Failed to update progress',
+      'Gagal mengemas kini kemajuan'
+    ],
     'tasks.completionNoteLabel': ['Completion note', 'Nota penyiapan'],
-    'tasks.completionNoteHint': ['Describe what was completed...', 'Terangkan apa yang telah disiapkan...'],
-    'tasks.completionNoteRequired': ['Completion note is required', 'Nota penyiapan diperlukan'],
-    'tasks.photoRequired': ['A site photo is required to complete this task', 'Gambar di tapak diperlukan untuk menyelesaikan tugasan ini'],
-    'tasks.photoCancelled': ['Photo cancelled — the task was not completed', 'Gambar dibatalkan — tugasan tidak diselesaikan'],
-    'tasks.photoFailed': ['Could not take the photo, please try again', 'Tidak dapat mengambil gambar, sila cuba lagi'],
+    'tasks.completionNoteHint': [
+      'Describe what was completed...',
+      'Terangkan apa yang telah disiapkan...'
+    ],
+    'tasks.completionNoteRequired': [
+      'Completion note is required',
+      'Nota penyiapan diperlukan'
+    ],
+    'tasks.photoRequired': [
+      'A site photo is required to complete this task',
+      'Gambar di tapak diperlukan untuk menyelesaikan tugasan ini'
+    ],
+    'tasks.photoCancelled': [
+      'Photo cancelled — the task was not completed',
+      'Gambar dibatalkan — tugasan tidak diselesaikan'
+    ],
+    'tasks.photoFailed': [
+      'Could not take the photo, please try again',
+      'Tidak dapat mengambil gambar, sila cuba lagi'
+    ],
     'tasks.completionPhoto': ['Completion photo', 'Gambar penyiapan'],
     'tasks.completionPhotoAt': ['Submitted at', 'Dihantar pada'],
-    'tasks.completionPhotoMissing': ['No completion photo', 'Tiada gambar penyiapan'],
+    'tasks.completionPhotoMissing': [
+      'No completion photo',
+      'Tiada gambar penyiapan'
+    ],
     'tasks.reopen': ['Reopen', 'Buka semula'],
     'tasks.reopenTitle': ['Reopen this task?', 'Buka semula tugasan ini?'],
     'tasks.reopenBody': [
@@ -208,10 +274,16 @@ class AppStrings {
       'e.g. Sign-off rejected, rework needed',
       'cth. Kelulusan ditolak, kerja perlu diulang'
     ],
-    'tasks.reopenReasonRequired': ['A reason is required to reopen', 'Sebab diperlukan untuk buka semula'],
+    'tasks.reopenReasonRequired': [
+      'A reason is required to reopen',
+      'Sebab diperlukan untuk buka semula'
+    ],
     'tasks.reopenTargetLabel': ['Move back to', 'Kembali ke'],
     'tasks.reopenDone': ['Task reopened', 'Tugasan dibuka semula'],
-    'tasks.reopenFailed': ['Failed to reopen task', 'Gagal membuka semula tugasan'],
+    'tasks.reopenFailed': [
+      'Failed to reopen task',
+      'Gagal membuka semula tugasan'
+    ],
     'tasks.reopenManagerOnly': [
       'Only a manager can reopen a task',
       'Hanya pengurus boleh membuka semula tugasan'
@@ -238,7 +310,10 @@ class AppStrings {
     'att.noWorkers': ['No workers found', 'Tiada pekerja dijumpai'],
     'att.active': ['Active', 'Aktif'],
     'att.timeWindows': ['Attendance Time Windows', 'Tetingkap Masa Kehadiran'],
-    'att.timeWindowsHint': ['Set when workers may check in / out and the break period. 24-hour HH:MM format.', 'Tetapkan bila pekerja boleh daftar masuk / keluar dan tempoh rehat. Format 24 jam HH:MM.'],
+    'att.timeWindowsHint': [
+      'Set when workers may check in / out and the break period. 24-hour HH:MM format.',
+      'Tetapkan bila pekerja boleh daftar masuk / keluar dan tempoh rehat. Format 24 jam HH:MM.'
+    ],
     'att.checkinWindow': ['Check-in Window', 'Tetingkap Daftar Masuk'],
     'att.checkoutWindow': ['Check-out Window', 'Tetingkap Daftar Keluar'],
     'att.breakWindow': ['Break (no check-in)', 'Rehat (tiada daftar masuk)'],
@@ -273,7 +348,10 @@ class AppStrings {
     'proj.edit': ['Edit', 'Sunting'],
     'proj.overallCompletion': ['Overall Completion', 'Keseluruhan Kemajuan'],
     'proj.siteGeofence': ['Site Geofence', 'Geofence Tapak'],
-    'proj.geofenceHint': ['Workers must be within {radius} m to check in', 'Pekerja mesti berada dalam lingkungan {radius} m untuk daftar masuk'],
+    'proj.geofenceHint': [
+      'Workers must be within {radius} m to check in',
+      'Pekerja mesti berada dalam lingkungan {radius} m untuk daftar masuk'
+    ],
     'proj.taskSummary': ['Task Summary', 'Ringkasan Tugasan'],
 
     // ============ Files ============
@@ -308,7 +386,10 @@ class AppStrings {
     'profile.email': ['Email', 'E-mel'],
     'profile.changePassword': ['Change password', 'Tukar kata laluan'],
     'profile.appSettings': ['App Settings', 'Tetapan Aplikasi'],
-    'profile.logoutConfirm': ['Are you sure you want to log out?', 'Adakah anda pasti mahu log keluar?'],
+    'profile.logoutConfirm': [
+      'Are you sure you want to log out?',
+      'Adakah anda pasti mahu log keluar?'
+    ],
 
     // ============ Notifications ============
     'notif.title': ['Notifications', 'Notifikasi'],
@@ -328,7 +409,10 @@ class AppStrings {
       'Could not load your saved settings, showing defaults. Saving will overwrite them.',
       'Tetapan tersimpan tidak dapat dimuatkan, memaparkan nilai lalai. Menyimpan akan menimpanya.',
     ],
-    'notif.settingsSaved': ['Notification settings saved', 'Tetapan notifikasi disimpan'],
+    'notif.settingsSaved': [
+      'Notification settings saved',
+      'Tetapan notifikasi disimpan'
+    ],
     'notif.settingsSaveFailed': ['Save failed', 'Gagal menyimpan'],
 
     // ============ Workers ============
@@ -347,9 +431,15 @@ class AppStrings {
     'workers.emailHint': ['worker@example.com', 'pekerja@contoh.com'],
     'workers.password': ['Password', 'Kata laluan'],
     'workers.passwordHint': ['Min 8 chars', 'Min 8 aksara'],
-    'workers.nameRequired': ["Enter the worker's name", 'Masukkan nama pekerja'],
+    'workers.nameRequired': [
+      "Enter the worker's name",
+      'Masukkan nama pekerja'
+    ],
     'workers.added': ['Worker added!', 'Pekerja ditambah!'],
-    'workers.searchHint': ['Search workers by name or trade...', 'Cari pekerja mengikut nama atau kemahiran...'],
+    'workers.searchHint': [
+      'Search workers by name or trade...',
+      'Cari pekerja mengikut nama atau kemahiran...'
+    ],
     'workers.noWorkersFound': ['No workers found', 'Tiada pekerja ditemui'],
     'workers.workerName': ['Worker name', 'Nama pekerja'],
     'workers.workerCode': ['Worker code', 'Kod pekerja'],
@@ -364,9 +454,15 @@ class AppStrings {
     'worker.workHours': ['Work Hours', 'Waktu Bekerja'],
     'worker.breakNoCheckin': ['Break (no check-in)', 'Rehat (tiada check-in)'],
     'worker.anytime': ['Anytime', 'Bila-bila masa'],
-    'worker.loadingTaskBoard': ['Loading task board...', 'Memuatkan papan tugas...'],
+    'worker.loadingTaskBoard': [
+      'Loading task board...',
+      'Memuatkan papan tugas...'
+    ],
     'worker.noTasks': ['No tasks assigned yet', 'Tiada tugasan diberikan lagi'],
-    'worker.noTasksHint': ['Your manager will assign tasks to your account.', 'Pengurus anda akan menetapkan tugasan ke akaun anda.'],
+    'worker.noTasksHint': [
+      'Your manager will assign tasks to your account.',
+      'Pengurus anda akan menetapkan tugasan ke akaun anda.'
+    ],
     'worker.tasks': ['My Tasks', 'Tugasan saya'],
     'worker.attendance': ['My Attendance', 'Kehadiran saya'],
     'worker.profile': ['My Profile', 'Profil saya'],
@@ -375,20 +471,29 @@ class AppStrings {
 
     // ============ Worker register ============
     'worker.register.title': ['Worker Registration', 'Pendaftaran Pekerja'],
-    'worker.register.subtitle': ['Create your BuildSmart worker account', 'Buat akaun pekerja BuildSmart anda'],
+    'worker.register.subtitle': [
+      'Create your BuildSmart worker account',
+      'Buat akaun pekerja BuildSmart anda'
+    ],
     'worker.register.roleBadge': ['Worker Role Only', 'Peranan Pekerja Sahaja'],
     'worker.register.fullName': ['Full Name', 'Nama Penuh'],
-    'worker.register.confirmPassword': ['Confirm Password', 'Sahkan Kata Laluan'],
+    'worker.register.confirmPassword': [
+      'Confirm Password',
+      'Sahkan Kata Laluan'
+    ],
     'worker.register.confirm': ['Confirm', 'Sahkan'],
     'worker.register.phone': ['Phone (required)', 'Telefon (wajib)'],
-    'worker.register.ic': ['IC Number (optional)', 'No. IC (pilihan)'],
+    'worker.register.ic': ['IC Number (required)', 'No. IC (wajib)'],
     'worker.register.trade': ['Skill Level', 'Tahap Kemahiran'],
     'worker.register.selectTrade': [
       'Select your skill level',
       'Pilih tahap kemahiran anda'
     ],
     'worker.register.submit': ['Create Worker Account', 'Buat Akaun Pekerja'],
-    'worker.register.haveAccount': ['Already have an account?  ', 'Sudah ada akaun?  '],
+    'worker.register.haveAccount': [
+      'Already have an account?  ',
+      'Sudah ada akaun?  '
+    ],
     'worker.register.backToLogin': ['Back to Login', 'Kembali ke Log Masuk'],
 
     // ============ Manager ============
@@ -400,36 +505,68 @@ class AppStrings {
 
     // ============ GPS ============
     'gps.enableTitle': ['Enable GPS', 'Aktifkan GPS'],
-    'gps.enableBody': ['Enable GPS to record your attendance location.', 'Aktifkan GPS untuk merekod lokasi kehadiran anda.'],
+    'gps.enableBody': [
+      'Enable GPS to record your attendance location.',
+      'Aktifkan GPS untuk merekod lokasi kehadiran anda.'
+    ],
     'gps.allow': ['Allow', 'Benarkan'],
     'gps.later': ['Later', 'Nanti'],
 
     // ============ Project status / task operations ============
     'proj.markCompleted': ['Mark as completed', 'Tandakan selesai'],
-    'proj.markCompletedDone': ['Project marked as completed', 'Projek ditandakan sebagai selesai'],
-    'proj.markCompletedFailed': ['Failed to mark project completed', 'Gagal menandakan projek selesai'],
+    'proj.markCompletedDone': [
+      'Project marked as completed',
+      'Projek ditandakan sebagai selesai'
+    ],
+    'proj.markCompletedFailed': [
+      'Failed to mark project completed',
+      'Gagal menandakan projek selesai'
+    ],
     'tasks.deleteConfirm': ['Delete this task?', 'Padam tugasan ini?'],
-    'tasks.deleteConfirmBody': ['This permanently removes the task and its assignments.', 'Tindakan ini memadam tugasan dan penugasan pekerjanya secara kekal.'],
+    'tasks.deleteConfirmBody': [
+      'This permanently removes the task and its assignments.',
+      'Tindakan ini memadam tugasan dan penugasan pekerjanya secara kekal.'
+    ],
     'tasks.deleteSuccess': ['Task deleted', 'Tugasan dipadam'],
     'tasks.deleteFailed': ['Failed to delete task', 'Gagal memadam tugasan'],
-    'tasks.autoAssignSameProject': ['Only match workers in this project', 'Hanya padankan pekerja dalam projek ini'],
+    'tasks.autoAssignSameProject': [
+      'Only match workers in this project',
+      'Hanya padankan pekerja dalam projek ini'
+    ],
 
     // ============ Navigation (beginner-friendly regroup) ============
     'nav.more': ['More', 'Lagi'],
     'nav.groupMain': ['CORE', 'TERAS'],
     'nav.groupMore': ['MORE TOOLS', 'ALAT LAIN'],
     'nav.moreTitle': ['More tools', 'Alat lain'],
-    'nav.moreSub': ['Attendance, files and notifications in one place',
-        'Kehadiran, fail dan notifikasi di satu tempat'],
-    'nav.hint.dashboard': ['Your key numbers at a glance', 'Angka utama anda sekilas pandang'],
+    'nav.moreSub': [
+      'Attendance, files and notifications in one place',
+      'Kehadiran, fail dan notifikasi di satu tempat'
+    ],
+    'nav.hint.dashboard': [
+      'Your key numbers at a glance',
+      'Angka utama anda sekilas pandang'
+    ],
     'nav.hint.projects': ['Track site projects', 'Pantau projek tapak'],
-    'nav.hint.tasks': ['Assign and follow up work', 'Tugaskan dan pantau kerja'],
+    'nav.hint.tasks': [
+      'Assign and follow up work',
+      'Tugaskan dan pantau kerja'
+    ],
     'nav.hint.workers': ['Manage site workers', 'Urus pekerja tapak'],
-    'nav.hint.attendance': ['Daily check-in records', 'Rekod daftar masuk harian'],
-    'nav.hint.files': ['Drawings, photos and reports', 'Lukisan, foto dan laporan'],
+    'nav.hint.attendance': [
+      'Daily check-in records',
+      'Rekod daftar masuk harian'
+    ],
+    'nav.hint.files': [
+      'Drawings, photos and reports',
+      'Lukisan, foto dan laporan'
+    ],
     'nav.hint.notifications': ['Alerts and updates', 'Makluman dan kemas kini'],
     'nav.hint.profile': ['Your account settings', 'Tetapan akaun anda'],
-    'nav.hint.settings': ['Language, theme, alerts and logout', 'Bahasa, tema, makluman dan log keluar'],
+    'nav.hint.settings': [
+      'Language, theme, alerts and logout',
+      'Bahasa, tema, makluman dan log keluar'
+    ],
 
     // ============ Dashboard welcome / quick actions ============
     'dash.welcomeBack': ['Welcome back', 'Selamat kembali'],
@@ -448,14 +585,21 @@ class AppStrings {
     'dash.actionNotifications': ['Notifications', 'Notifikasi'],
     'dash.actionFiles': ['Files', 'Fail'],
     'dash.insightsTitle': ['More insights', 'Lebih banyak analisis'],
-    'dash.insightsSub': ['Charts, project trend and upcoming deadlines',
-        'Carta, trend projek dan tarikh akhir'],
+    'dash.insightsSub': [
+      'Charts, project trend and upcoming deadlines',
+      'Carta, trend projek dan tarikh akhir'
+    ],
     'dash.aiPredictionTitle': ['AI progress prediction', 'Ramalan kemajuan AI'],
-    'dash.aiPredictionSub': ['Optional — runs only when you tap Update',
-        'Pilihan — berjalan hanya bila anda tekan Kemas kini'],
+    'dash.aiPredictionSub': [
+      'Optional — runs only when you tap Update',
+      'Pilihan — berjalan hanya bila anda tekan Kemas kini'
+    ],
     'dash.tapToExpand': ['Tap to expand', 'Tekan untuk buka'],
     'dash.tasksTitle': ['Active tasks', 'Tugasan aktif'],
-    'dash.productivityTitle': ['Overall productivity', 'Produktiviti keseluruhan'],
+    'dash.productivityTitle': [
+      'Overall productivity',
+      'Produktiviti keseluruhan'
+    ],
 
     // ============ Guided empty states ============
     'empty.projects.title': ['No projects yet', 'Belum ada projek'],
@@ -470,7 +614,10 @@ class AppStrings {
       'Tiada tugasan lagi. Cipta tugasan dan berikan kepada pekerja tapak anda.'
     ],
     'empty.tasks.action': ['Create first task', 'Cipta tugasan pertama'],
-    'empty.tasks.noMatch': ['No tasks match your filters', 'Tiada tugasan sepadan dengan penapis'],
+    'empty.tasks.noMatch': [
+      'No tasks match your filters',
+      'Tiada tugasan sepadan dengan penapis'
+    ],
     'empty.tasks.noMatchDesc': [
       'Try another keyword, or clear the filters to see everything again.',
       'Cuba kata kunci lain, atau kosongkan penapis untuk lihat semula semua.'
@@ -528,15 +675,24 @@ class AppStrings {
     'worker.statusOnSite': ['On site', 'Di tapak'],
     'worker.statusDone': ['Checked out', 'Sudah keluar'],
     'worker.attDetails': ['Check-in details', 'Butiran daftar masuk'],
-    'worker.attDetailsSub': ['Project, fences, windows and device', 'Projek, pagar, waktu dan peranti'],
-    'worker.tasksSectionSub': ['Tap a task to open it and update progress', 'Tekan tugasan untuk buka dan kemas kini kemajuan'],
+    'worker.attDetailsSub': [
+      'Project, fences, windows and device',
+      'Projek, pagar, waktu dan peranti'
+    ],
+    'worker.tasksSectionSub': [
+      'Tap a task to open it and update progress',
+      'Tekan tugasan untuk buka dan kemas kini kemajuan'
+    ],
     'worker.emptyTasksTitle': ['No tasks yet', 'Belum ada tugasan'],
     'worker.emptyTasksDesc': [
       'Your work sections will appear here once the manager assigns them. Pull down to refresh.',
       'Bahagian kerja anda akan muncul di sini selepas pengurus menetapkannya. Tarik ke bawah untuk muat semula.'
     ],
     'worker.emptyTasksAction': ['Refresh now', 'Muat semula'],
-    'worker.emptyAttTitle': ['No attendance yet today', 'Belum ada kehadiran hari ini'],
+    'worker.emptyAttTitle': [
+      'No attendance yet today',
+      'Belum ada kehadiran hari ini'
+    ],
     'worker.emptyAttDesc': [
       'Clock in from the Home screen when you reach the site. Your record will show up here.',
       'Daftar masuk dari skrin Utama apabila tiba di tapak. Rekod anda akan muncul di sini.'
@@ -550,7 +706,10 @@ class AppStrings {
     'proj.tabCommonTasks': ['Common Tasks', 'Tugasan Biasa'],
     'proj.tabFiles': ['Files', 'Fail'],
     'proj.commonTemplates': ['Daily templates', 'Templat harian'],
-    'proj.commonTemplatesSub': ['The three jobs every site repeats daily', 'Tiga tugasan harian di tapak'],
+    'proj.commonTemplatesSub': [
+      'The three jobs every site repeats daily',
+      'Tiga tugasan harian di tapak'
+    ],
     'proj.commonHistory': ['Daily completion log', 'Log penyiapan harian'],
     'proj.commonTaskFallback': ['Common task', 'Tugasan biasa'],
     'proj.commonInspection': [
@@ -567,10 +726,7 @@ class AppStrings {
       'No foreman on the roster yet',
       'Belum ada pengurus dalam senarai'
     ],
-    'proj.inspectionSheetTitle': [
-      'Inspection foremen',
-      'Pengurus pemeriksaan'
-    ],
+    'proj.inspectionSheetTitle': ['Inspection foremen', 'Pengurus pemeriksaan'],
     'proj.inspectionNoForemen': [
       'This project has no foreman yet',
       'Projek ini belum ada pengurus'
@@ -581,12 +737,27 @@ class AppStrings {
       'Inspection roster saved',
       'Senarai pemeriksaan disimpan'
     ],
-    'proj.emptyAttendanceTitle': ['No attendance records today', 'Tiada rekod kehadiran hari ini'],
-    'proj.emptyAttendanceDesc': ['Check-ins will appear here once workers arrive on site.', 'Daftar masuk akan muncul apabila pekerja tiba di tapak.'],
-    'proj.emptyCommonTitle': ['No common task records', 'Tiada rekod tugasan biasa'],
-    'proj.emptyCommonDesc': ['The three daily jobs and their completion log will appear here.', 'Tiga tugasan harian dan log penyiapan akan dipaparkan di sini.'],
+    'proj.emptyAttendanceTitle': [
+      'No attendance records today',
+      'Tiada rekod kehadiran hari ini'
+    ],
+    'proj.emptyAttendanceDesc': [
+      'Check-ins will appear here once workers arrive on site.',
+      'Daftar masuk akan muncul apabila pekerja tiba di tapak.'
+    ],
+    'proj.emptyCommonTitle': [
+      'No common task records',
+      'Tiada rekod tugasan biasa'
+    ],
+    'proj.emptyCommonDesc': [
+      'The three daily jobs and their completion log will appear here.',
+      'Tiga tugasan harian dan log penyiapan akan dipaparkan di sini.'
+    ],
     'proj.emptyFilesTitle': ['No files uploaded', 'Tiada fail dimuat naik'],
-    'proj.emptyFilesDesc': ['Photos and documents uploaded for this project will appear here.', 'Gambar dan dokumen projek akan dipaparkan di sini.'],
+    'proj.emptyFilesDesc': [
+      'Photos and documents uploaded for this project will appear here.',
+      'Gambar dan dokumen projek akan dipaparkan di sini.'
+    ],
   };
 
   /// Chinese copy for the redesigned surfaces.

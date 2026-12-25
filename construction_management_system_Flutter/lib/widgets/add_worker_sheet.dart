@@ -20,6 +20,7 @@ import '../constants/specialties.dart';
 Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
   final name = TextEditingController();
   final phone = TextEditingController();
+  final icNumber = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
   // Default to the lowest level so a manager never has to guess.
@@ -46,15 +47,23 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
               Center(
                 child: Container(
                   margin: const EdgeInsets.symmetric(vertical: 12),
-                  width: 36, height: 4,
-                  decoration: BoxDecoration(color: AppColors.border, borderRadius: AppRadius.rHair),
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                      color: AppColors.border, borderRadius: AppRadius.rHair),
                 ),
               ),
               Text(AppStrings.t('workers.addWorker'),
-                  style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                  style: GoogleFonts.inter(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary)),
               const SizedBox(height: 16),
-              TextField(controller: name,
-                  decoration: InputDecoration(labelText: AppStrings.t('workers.fullName'), hintText: AppStrings.t('workers.fullNameHint'))),
+              TextField(
+                  controller: name,
+                  decoration: InputDecoration(
+                      labelText: AppStrings.t('workers.fullName'),
+                      hintText: AppStrings.t('workers.fullNameHint'))),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: level,
@@ -64,7 +73,8 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
                   hintText: AppStrings.t('workers.tradeRoleHint'),
                 ),
                 items: TradeLevels.all
-                    .map((l) => DropdownMenuItem(value: l.value, child: Text(l.label)))
+                    .map((l) =>
+                        DropdownMenuItem(value: l.value, child: Text(l.label)))
                     .toList(),
                 onChanged: (v) => setD(() => level = v),
               ),
@@ -72,23 +82,55 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
               Text(
                   AppSettings.t('Specialties (optional)', '工种（可多选）',
                       'Kepakaran (pilihan)'),
-                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  style: GoogleFonts.inter(
+                      fontSize: 12.5, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               // Multi-select; "None" is a real choice for every worker and stays
               // mutually exclusive with the ten trades.
-              Wrap(spacing: 6, runSpacing: 6, children: Specialties.all.map((value) => FilterChip(
-                label: Text(Specialties.tr(value)), selected: specialties.contains(value),
-                onSelected: (selected) => setD(() => Specialties.toggle(specialties, value, selected)),
-              )).toList()),
+              Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: Specialties.all
+                      .map((value) => FilterChip(
+                            label: Text(Specialties.tr(value)),
+                            selected: specialties.contains(value),
+                            onSelected: (selected) => setD(() =>
+                                Specialties.toggle(
+                                    specialties, value, selected)),
+                          ))
+                      .toList()),
               const SizedBox(height: 12),
-              TextField(controller: phone, keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(labelText: AppStrings.t('workers.phone'), hintText: AppStrings.t('workers.phoneHint'))),
+              TextField(
+                  controller: phone,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                      labelText: AppStrings.t('workers.phone'),
+                      hintText: AppStrings.t('workers.phoneHint'))),
               const SizedBox(height: 12),
-              TextField(controller: email, keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(labelText: AppStrings.t('workers.emailForLogin'), hintText: AppStrings.t('workers.emailHint'))),
+              TextField(
+                controller: icNumber,
+                keyboardType: TextInputType.text,
+                decoration: InputDecoration(
+                  labelText: AppSettings.t(
+                      'IC Number (required for login account)',
+                      '身份证号码（登录账户必填）',
+                      'No. IC (wajib untuk akaun log masuk)'),
+                ),
+              ),
               const SizedBox(height: 12),
-              TextField(controller: password, obscureText: true,
-                  decoration: InputDecoration(labelText: AppStrings.t('workers.password'), hintText: AppStrings.t('workers.passwordHint'))),
+              TextField(
+                  controller: email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                      labelText: AppStrings.t('workers.emailForLogin'),
+                      hintText: AppStrings.t('workers.emailHint'))),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: password,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                      labelText: AppStrings.t('workers.password'),
+                      hintText: AppStrings.t('workers.passwordHint'))),
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: () async {
@@ -100,21 +142,36 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
                     toast(AppStrings.t('worker.register.trade'));
                     return;
                   }
+                  if (email.text.trim().isNotEmpty &&
+                      password.text.isNotEmpty &&
+                      icNumber.text.trim().isEmpty) {
+                    toast(AppSettings.t('Please enter the IC number',
+                        '请输入身份证号码', 'Sila masukkan nombor IC'));
+                    return;
+                  }
                   try {
-                    if (email.text.trim().isNotEmpty && password.text.isNotEmpty) {
+                    if (email.text.trim().isNotEmpty &&
+                        password.text.isNotEmpty) {
                       // Register as authenticated worker (project auto-assigned by backend)
                       await ApiService().registerWorker(
                         name: name.text.trim(),
                         email: email.text.trim().toLowerCase(),
                         password: password.text,
-                        phone: phone.text.trim().isEmpty ? null : phone.text.trim(),
+                        icNumber: icNumber.text.trim(),
+                        phone: phone.text.trim().isEmpty
+                            ? null
+                            : phone.text.trim(),
                         trade: level,
                         specialties: specialties.toList(),
                       );
                     } else {
                       await ApiService().createWorker({
-                        'name': name.text.trim(), 'trade': level, 'specialties': specialties.toList(),
+                        'name': name.text.trim(),
+                        'trade': level,
+                        'specialties': specialties.toList(),
                         'phone': phone.text.trim(),
+                        if (icNumber.text.trim().isNotEmpty)
+                          'ic_number': icNumber.text.trim(),
                       });
                     }
                     if (ctx.mounted) Navigator.pop(ctx);
@@ -131,7 +188,8 @@ Future<void> showAddWorkerSheet(BuildContext context, {VoidCallback? onAdded}) {
                   shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
                 ),
                 child: Text(AppStrings.t('workers.addWorker'),
-                    style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700)),
+                    style: GoogleFonts.inter(
+                        fontSize: 15, fontWeight: FontWeight.w700)),
               ),
             ],
           ),

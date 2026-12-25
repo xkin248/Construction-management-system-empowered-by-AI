@@ -69,6 +69,7 @@ def registration_payload(trade):
         "name": "Trade Check",
         "email": "trade.check@example.com",
         "password": "secret123",
+        "ic_number": "900101010002",
         "trade": trade,
     }
 
