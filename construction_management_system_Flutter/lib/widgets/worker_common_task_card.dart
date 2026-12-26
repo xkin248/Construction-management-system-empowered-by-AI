@@ -13,6 +13,7 @@ class WCommonTaskCard extends StatelessWidget {
   final String kind;
   final bool done;
   final bool busy;
+  final bool allowDoneTap;
 
   /// Backend status string when the caller knows it (pending / in_progress /
   /// submitted / approved / rejected). Falls back to a value derived from
@@ -26,6 +27,7 @@ class WCommonTaskCard extends StatelessWidget {
     required this.kind,
     required this.done,
     this.busy = false,
+    this.allowDoneTap = false,
     this.status,
     this.onTap,
   });
@@ -53,7 +55,7 @@ class WCommonTaskCard extends StatelessWidget {
         : (done ? 'approved' : (busy ? 'in_progress' : 'pending'));
     final s = wStatusOf(effective);
     final tint = wStatusTint(s);
-    final tappable = onTap != null && !done && !busy;
+    final tappable = onTap != null && (!done || allowDoneTap) && !busy;
 
     return Material(
       color: done ? AppColors.green.withValues(alpha: 0.10) : AppColors.bgCard,
@@ -75,27 +77,34 @@ class WCommonTaskCard extends StatelessWidget {
             Container(
               width: 52,
               height: 52,
-              decoration: BoxDecoration(color: tint.withValues(alpha: 0.14), shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.14), shape: BoxShape.circle),
               child: Icon(_icon, size: 28, color: tint),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                  wCommonTaskTitle(kind),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                      fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  wCommonTaskHint(kind),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted),
-                ),
-              ]),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      wCommonTaskTitle(kind),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.textPrimary),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      wCommonTaskHint(kind),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                          fontSize: 14, color: AppColors.textMuted),
+                    ),
+                  ]),
             ),
             const SizedBox(width: 8),
             if (busy)
@@ -137,10 +146,7 @@ String wCommonTaskTitle(String kind) {
     case 'housekeeping':
       return wT(en: 'CLEAN UP', ms: 'KEMAS', zh: '场地清理');
     case 'inspection':
-      return wT(
-          en: 'INSPECTION',
-          ms: 'PEMERIKSAAN',
-          zh: '检验申请');
+      return wT(en: 'INSPECTION', ms: 'PEMERIKSAAN', zh: '检验申请');
     default:
       return wT(en: 'JOB', ms: 'KERJA', zh: '任务');
   }

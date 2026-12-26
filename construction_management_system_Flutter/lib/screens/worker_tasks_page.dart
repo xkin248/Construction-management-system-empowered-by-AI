@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../widgets/app_page_intro.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
@@ -9,16 +10,16 @@ import '../widgets/app_scrollbar.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/w_status_chip.dart';
 import '../widgets/worker_ui.dart';
+import '../widgets/worker_common_task_card.dart';
 import 'worker_task_detail_page.dart';
-import 'worker_safety_page.dart';
+import 'worker_common_task_page.dart';
+import 'worker_toolbox_page.dart';
 
-/// Worker task list (spec A5).
-///
-/// Three buckets — Today / Upcoming / Completed — and inside each bucket the
-/// order is fixed to In Progress -> Pending -> Completed so a worker always
-/// finds "what to do right now" at the top of the screen.
+/// Assigned and daily tasks grouped by the worker's current action.
 class WorkerTasksPage extends StatefulWidget {
-  const WorkerTasksPage({super.key});
+  const WorkerTasksPage({super.key, this.active = true});
+
+  final bool active;
 
   @override
   State<WorkerTasksPage> createState() => _WorkerTasksPageState();
@@ -29,6 +30,11 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
 
   bool _loading = true;
   bool _failed = false;
+  bool _dailyFailed = false;
+  int _loadGeneration = 0;
+  int? _dailyProjectId;
+  bool _dailyProjectKnown = false;
+  List<Map<String, dynamic>> _dailyTasks = [];
   List<Map<String, dynamic>> _tasks = [];
   int _tab = 0;
 
@@ -38,7 +44,13 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
     _scrollCtrl = ScrollController();
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
-    _load();
+    if (widget.active) _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkerTasksPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _load();
   }
 
   @override
@@ -54,74 +66,126 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = _tasks.isEmpty;
-    });
-    try {
-      final r = await ApiService().workerTaskBoard(refresh: true);
-      final raw = (r['tasks'] ?? []) as List;
-      final list = raw
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList(growable: false);
-      if (!mounted) return;
-      setState(() {
-        _tasks = list;
-        _failed = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _failed = true);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+    final generation = ++_loadGeneration;
+    if (mounted) {
+      setState(() => _loading = _tasks.isEmpty && _dailyTasks.isEmpty);
     }
+    List<Map<String, dynamic>>? tasks;
+    List<Map<String, dynamic>>? daily;
+    var failed = false;
+    var dailyFailed = false;
+    await Future.wait([
+      () async {
+        try {
+          final r = await ApiService().workerTaskBoard(refresh: true);
+          tasks = ((r['tasks'] ?? []) as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        } catch (_) {
+          failed = true;
+        }
+      }(),
+      () async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (!mounted || generation != _loadGeneration) return;
+          final projectId = prefs.getInt('project_id');
+          if (mounted &&
+              generation == _loadGeneration &&
+              _dailyProjectKnown &&
+              projectId != _dailyProjectId) {
+            setState(() {
+              _dailyTasks = [];
+              _dailyFailed = false;
+            });
+          }
+          _dailyProjectId = projectId;
+          _dailyProjectKnown = true;
+          final r = await ApiService().commonTasksToday(projectId: projectId);
+          daily = ((r['tasks'] ?? []) as List)
+              .whereType<Map>()
+              .where((e) => e['task_kind'] != 'briefing')
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        } catch (_) {
+          dailyFailed = true;
+        }
+      }(),
+    ]);
+    if (!mounted || generation != _loadGeneration) return;
+    setState(() {
+      if (tasks != null) _tasks = tasks!;
+      if (daily != null) _dailyTasks = daily!;
+      _failed = failed;
+      _dailyFailed = dailyFailed;
+      _loading = false;
+    });
   }
 
-  void _openTask(Map<String, dynamic> task) {
+  Future<void> _openDailyTask(Map<String, dynamic> task) async {
+    final id = (task['instance_id'] as num?)?.toInt();
+    if (id == null) return;
+    final kind = (task['task_kind'] ?? '').toString();
+    final projectId = (task['project_id'] as num?)?.toInt();
+    final status = (task['status'] ?? 'pending').toString();
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => kind == 'toolbox'
+          ? WorkerToolboxPage(
+              dailyInstanceId: id,
+              dailyDone: _isCompleted(task),
+              projectId: projectId)
+          : WorkerCommonTaskPage(
+              instanceId: id,
+              projectId: projectId,
+              kind: kind,
+              initialStatus: status),
+    ));
+    if (mounted) await _load();
+  }
+
+  Future<void> _openTask(Map<String, dynamic> task) async {
     final id = task['task_id'] ?? task['id'];
     if (id is! num) {
       toast('NO TASK');
       return;
     }
-    Navigator.of(context).push(MaterialPageRoute(
+    await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => WorkerTaskDetailPage(
         taskId: id.toInt(),
         initial: task,
         onChanged: _load,
       ),
     ));
+    if (mounted) await _load();
   }
 
   // ── bucketing ────────────────────────────────────────────────────────────
 
-  bool _isCompleted(Map<String, dynamic> t) => wIsTerminalStatus(t['status']);
+  bool _isCompleted(Map<String, dynamic> t) {
+    final status = wStatusOf(t['status']);
+    return status == WStatus.approved || status == WStatus.submitted;
+  }
+
+  bool _isRework(Map<String, dynamic> t) =>
+      wStatusOf(t['status']) == WStatus.rejected;
 
   DateTime? _due(Map<String, dynamic> t) {
     final raw = t['due_date'] ?? t['due'];
-    if (raw == null) return null;
-    return DateTime.tryParse(raw.toString());
+    return raw == null ? null : DateTime.tryParse(raw.toString());
+  }
+
+  bool _inBucket(Map<String, dynamic> task, int tab) {
+    if (_isRework(task)) return tab == 2;
+    if (_isCompleted(task)) return tab == 1;
+    return tab == 0;
   }
 
   List<Map<String, dynamic>> _bucket(int tab) {
-    final now = DateTime.now();
-    final out = <Map<String, dynamic>>[];
-    for (final t in _tasks) {
-      final completed = _isCompleted(t);
-      if (tab == 2) {
-        if (completed) out.add(t);
-        continue;
-      }
-      if (completed) continue;
-      final isToday = wIsTaskDueToday(t, now: now);
-      if (tab == 0 ? isToday : !isToday) out.add(t);
-    }
+    final out = _tasks.where((task) => _inBucket(task, tab)).toList();
     out.sort((a, b) {
-      final ra = _rank(a);
-      final rb = _rank(b);
-      if (ra != rb) return ra.compareTo(rb);
+      final rank = _rank(a).compareTo(_rank(b));
+      if (rank != 0) return rank;
       final da = _due(a);
       final db = _due(b);
       if (da != null && db != null) return da.compareTo(db);
@@ -131,6 +195,9 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
     });
     return out;
   }
+
+  List<Map<String, dynamic>> _dailyBucket(int tab) =>
+      _dailyTasks.where((task) => _inBucket(task, tab)).toList();
 
   /// In Progress (0) -> Pending (1) -> Submitted/Approved (2) -> Completed (3).
   int _rank(Map<String, dynamic> t) {
@@ -167,14 +234,6 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
           worker: true,
         ),
         const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => const WorkerSafetyPage(),
-          )),
-          icon: const Icon(Icons.health_and_safety_outlined),
-          label: Text(wT(en: 'DAILY TASKS', ms: 'TUGASAN HARIAN', zh: '????')),
-        ),
-        const SizedBox(height: 12),
         _tabs(),
         const SizedBox(height: 12),
         Expanded(child: _body(visible)),
@@ -184,9 +243,9 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
 
   Widget _tabs() {
     final labels = [
-      wT(en: 'TODAY', ms: 'HARI INI', zh: '今天'),
-      wT(en: 'UPCOMING', ms: 'AKAN DATANG', zh: '即将'),
-      wT(en: 'COMPLETED', ms: 'SIAP', zh: '已完成'),
+      wT(en: 'INCOMPLETE', ms: 'BELUM SIAP', zh: '未完成'),
+      wT(en: 'COMPLETE', ms: 'SIAP', zh: '已完成'),
+      wT(en: 'REQUEST REWORK', ms: 'KERJA SEMULA', zh: '需要返工'),
     ];
     return Container(
       height: 60,
@@ -212,7 +271,7 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    '${labels[i]}  ${_bucket(i).length}',
+                    '${labels[i]}  ${_bucket(i).length + _dailyBucket(i).length}',
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
@@ -231,7 +290,7 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
 
   Widget _body(List<Map<String, dynamic>> visible) {
     if (_loading) return const SkeletonList();
-    if (_failed && _tasks.isEmpty) {
+    if (_failed && _dailyFailed && _tasks.isEmpty && _dailyTasks.isEmpty) {
       return AppScrollbar(
         controller: _scrollCtrl,
         child: ListView(controller: _scrollCtrl, children: [
@@ -247,13 +306,14 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
         ]),
       );
     }
-    if (visible.isEmpty) {
+    final daily = _dailyBucket(_tab);
+    if (visible.isEmpty && daily.isEmpty && !_failed && !_dailyFailed) {
       return AppScrollbar(
         controller: _scrollCtrl,
         child: ListView(controller: _scrollCtrl, children: [
           WEmpty(
-            icon: _tab == 2 ? Icons.done_all_rounded : Icons.checklist_rounded,
-            title: _tab == 2
+            icon: _tab == 1 ? Icons.done_all_rounded : Icons.checklist_rounded,
+            title: _tab == 1
                 ? wT(
                     en: 'NOTHING FINISHED YET',
                     ms: 'TIADA YANG SIAP',
@@ -270,15 +330,40 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
       onRefresh: _load,
       child: AppScrollbar(
         controller: _scrollCtrl,
-        child: ListView.separated(
+        child: ListView(
           controller: _scrollCtrl,
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(bottom: 24),
-          itemCount: visible.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (_, i) => _TaskCard(
-            task: visible[i],
-            onTap: () => _openTask(visible[i]),
-          ),
+          children: [
+            if (_failed || _dailyFailed) ...[
+              WErrorHint(
+                title: wT(
+                    en: 'SOME TASKS COULD NOT LOAD',
+                    ms: 'SESETENGAH TUGAS GAGAL DIMUAT',
+                    zh: '部分任务加载失败'),
+                hint: wT(
+                    en: 'Check your connection and try again.',
+                    ms: 'Semak sambungan dan cuba lagi.',
+                    zh: '请检查网络并重试。'),
+                onRetry: _load,
+              ),
+              const SizedBox(height: 10),
+            ],
+            for (final task in daily) ...[
+              WCommonTaskCard(
+                kind: (task['task_kind'] ?? '').toString(),
+                status: (task['status'] ?? 'pending').toString(),
+                done: _isCompleted(task),
+                allowDoneTap: task['task_kind'] == 'toolbox',
+                onTap: () => _openDailyTask(task),
+              ),
+              const SizedBox(height: 10),
+            ],
+            for (final task in visible) ...[
+              _TaskCard(task: task, onTap: () => _openTask(task)),
+              const SizedBox(height: 10),
+            ],
+          ],
         ),
       ),
     );
@@ -323,7 +408,8 @@ class _TaskCard extends StatelessWidget {
   bool get _overdue {
     final d = _due;
     if (d == null) return false;
-    if (wIsTerminalStatus(task['status'])) return false;
+    if (wIsTerminalStatus(task['status']) ||
+        wStatusOf(task['status']) == WStatus.submitted) return false;
     final now = DateTime.now();
     return d.isBefore(DateTime(now.year, now.month, now.day));
   }

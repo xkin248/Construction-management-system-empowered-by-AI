@@ -1,5 +1,5 @@
 import 'package:buildsmart/screens/worker_dashboard_page.dart';
-import 'package:buildsmart/screens/worker_safety_page.dart';
+import 'package:buildsmart/screens/worker_common_task_page.dart';
 import 'package:buildsmart/screens/worker_tasks_page.dart';
 import 'package:buildsmart/services/api_service.dart';
 import 'package:buildsmart/widgets/worker_common_task_card.dart';
@@ -89,10 +89,10 @@ void main() {
     await tester
         .pumpWidget(const MaterialApp(home: Scaffold(body: WorkerTasksPage())));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('DAILY TASKS'));
+    expect(find.text('CLEAN UP'), findsOneWidget);
+    await tester.tap(find.text('CLEAN UP'));
     await tester.pumpAndSettle();
-    expect(find.byType(WorkerSafetyPage), findsOneWidget);
-    expect(find.text('Housekeeping'), findsOneWidget);
+    expect(find.byType(WorkerCommonTaskPage), findsOneWidget);
     expect(
         requests
             .lastWhere((r) => r.path == '/common-tasks/today')

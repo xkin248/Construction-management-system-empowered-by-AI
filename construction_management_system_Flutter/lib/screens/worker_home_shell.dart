@@ -101,7 +101,7 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
 
   List<Widget> _buildPages() => [
         WorkerDashboardPage(onNavigate: (index, _) => _go(index)),
-        const WorkerTasksPage(),
+        WorkerTasksPage(active: idx == kWorkerTabTasks),
         const WorkerProfilePage(),
       ];
 
