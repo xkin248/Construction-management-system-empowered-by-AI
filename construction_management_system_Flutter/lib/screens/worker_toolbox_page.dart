@@ -19,11 +19,13 @@ class WorkerToolboxPage extends StatefulWidget {
   /// Today's `toolbox` common-task instance, forwarded to the take page so the
   /// hand-over photo can also tick the daily checklist item.
   final int? dailyInstanceId;
+  final int? projectId;
   final bool dailyDone;
 
   const WorkerToolboxPage({
     super.key,
     this.dailyInstanceId,
+    this.projectId,
     this.dailyDone = false,
   });
 
@@ -94,6 +96,7 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => WorkerToolboxTakePage(
         dailyInstanceId: widget.dailyInstanceId,
+        projectId: widget.projectId,
         dailyDone: widget.dailyDone,
       ),
     ));
@@ -122,7 +125,9 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
         title: Text(
           wT(en: 'TOOLBOX', ms: 'TOOLBOX', zh: '工具箱'),
           style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
         actions: [
           IconButton(
@@ -149,7 +154,7 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
               worker: true,
             ),
             const SizedBox(height: 14),
-                        WNumberTile(
+            WNumberTile(
               icon: Icons.inventory_2_rounded,
               value: '$_totalQty',
               label: wT(en: 'OUT NOW', ms: 'KELUAR', zh: '未归还'),
@@ -179,7 +184,8 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
               )
             else if (_error != null)
               WErrorHint(
-                title: wT(en: 'NO CONNECTION', ms: 'TIADA SAMBUNGAN', zh: '连接失败'),
+                title:
+                    wT(en: 'NO CONNECTION', ms: 'TIADA SAMBUNGAN', zh: '连接失败'),
                 hint: _error!,
                 onRetry: _load,
               )
@@ -239,7 +245,8 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
             color: AppColors.yellowLight,
             shape: BoxShape.circle,
           ),
-          child: Icon(Icons.handyman_rounded, size: 22, color: AppColors.yellow),
+          child:
+              Icon(Icons.handyman_rounded, size: 22, color: AppColors.yellow),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -248,14 +255,18 @@ class _WorkerToolboxPageState extends State<WorkerToolboxPage> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-                fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary),
           ),
         ),
         const SizedBox(width: 8),
         Text(
           'x$qty',
           style: GoogleFonts.inter(
-              fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
       ]),
     );

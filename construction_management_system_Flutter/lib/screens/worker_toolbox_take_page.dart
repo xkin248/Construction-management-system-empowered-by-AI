@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/photo_capture.dart';
+import '../services/task_upload_checkin.dart';
 import '../theme/app_theme.dart';
 import '../widgets/worker_ui.dart';
 
@@ -18,11 +19,13 @@ class WorkerToolboxTakePage extends StatefulWidget {
   /// Today's `toolbox` common-task instance, so taking the tools can also close
   /// the daily checklist item with the very same photo (no second shot).
   final int? dailyInstanceId;
+  final int? projectId;
   final bool dailyDone;
 
   const WorkerToolboxTakePage({
     super.key,
     this.dailyInstanceId,
+    this.projectId,
     this.dailyDone = false,
   });
 
@@ -107,6 +110,18 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
       _error = null;
     });
     try {
+      if (widget.dailyInstanceId != null && !widget.dailyDone) {
+        final checkInError =
+            await taskUploadCheckInError(projectId: widget.projectId);
+        if (!mounted) return;
+        if (checkInError != null) {
+          setState(() {
+            _busy = false;
+            _error = checkInError;
+          });
+          return;
+        }
+      }
       final photo = await PhotoCapture.takeEvidencePhoto(context);
       if (!mounted) return;
       final r = await ApiService().toolboxTake(
@@ -115,13 +130,20 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
         photoMimeType: photo.mimeType,
       );
       // The tray photo doubles as the daily toolbox-talk evidence.
-      await _closeDailyTask(photo);
+      final dailySaved = await _closeDailyTask(photo);
       if (!mounted) return;
       setState(() => _busy = false);
-      toast(wT(
-          en: '${r['count'] ?? items.length} tools recorded',
-          ms: '${r['count'] ?? items.length} alat direkod',
-          zh: '已登记 ${r['count'] ?? items.length} 件工具'));
+      if (dailySaved) {
+        toast(wT(
+            en: '${r['count'] ?? items.length} tools recorded',
+            ms: '${r['count'] ?? items.length} alat direkod',
+            zh: '已登记 ${r['count'] ?? items.length} 件工具'));
+      } else {
+        toast(wT(
+            en: 'Tools recorded, but the daily task was not submitted. Check attendance and connection before retrying.',
+            ms: 'Alat direkod, tetapi tugasan harian gagal dihantar. Semak kehadiran dan sambungan sebelum mencuba lagi.',
+            zh: '工具已登记，但日常任务未提交。请检查打卡和网络后重试。'));
+      }
       Navigator.of(context).pop(true);
     } on PhotoCaptureException catch (e) {
       if (!mounted) return;
@@ -138,7 +160,7 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = _apiError(e);
+        _error = taskUploadError(e);
       });
     } catch (e) {
       if (!mounted) return;
@@ -151,25 +173,19 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
 
   /// Best effort: the tools are already signed out at this point, so a failure
   /// here must never turn a successful hand-over into an error screen.
-  Future<void> _closeDailyTask(CapturedPhoto photo) async {
+  Future<bool> _closeDailyTask(CapturedPhoto photo) async {
     final id = widget.dailyInstanceId;
-    if (id == null || widget.dailyDone) return;
+    if (id == null || widget.dailyDone) return true;
     try {
       await ApiService().completeCommonTask(
         id,
         photoBase64: photo.base64,
         photoMimeType: photo.mimeType,
       );
+      return true;
     } catch (_) {
-      // Left as "not done"; the worker can still finish it from the home card.
+      return false;
     }
-  }
-
-  String _apiError(DioException e) {
-    final data = e.response?.data;
-    if (data is Map && data['detail'] != null) return data['detail'].toString();
-    if (data is String && data.isNotEmpty) return data;
-    return e.message ?? 'Request failed';
   }
 
   @override

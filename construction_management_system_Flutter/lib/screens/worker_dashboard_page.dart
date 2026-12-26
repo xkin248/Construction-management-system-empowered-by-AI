@@ -949,12 +949,17 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
 
     if (kind == 'toolbox') {
       await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => WorkerToolboxPage(dailyInstanceId: id, dailyDone: done),
+        builder: (_) => WorkerToolboxPage(
+          dailyInstanceId: id,
+          dailyDone: done,
+          projectId: (t['project_id'] as num?)?.toInt(),
+        ),
       ));
     } else {
       await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => WorkerCommonTaskPage(
           instanceId: id,
+          projectId: (t['project_id'] as num?)?.toInt(),
           kind: kind,
           initialStatus: (t['status'] ?? 'pending').toString(),
         ),

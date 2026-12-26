@@ -1,6 +1,6 @@
 """Regression tests for project-scoped role authorization."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -173,6 +173,8 @@ def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkey
 
     worker = db.get(Worker, scoped["worker_id"])
     worker.trade = "foreman"
+    db.add(AttendanceLog(worker_id=worker.worker_id, project_id=scoped["project_a"],
+                         status="checked_in", check_in_time=datetime.utcnow()))
     db.commit()
     monkeypatch.setattr(
         common_task_module,

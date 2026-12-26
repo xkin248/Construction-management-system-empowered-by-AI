@@ -1,5 +1,5 @@
 """Completion-photo responsibility; all records and photos are synthetic."""
-from app.models import Manager, Project, Task, TaskWorker, Worker, WorkerNotification, TaskProgressLog
+from app.models import AttendanceLog, Manager, Project, Task, TaskWorker, Worker, WorkerNotification, TaskProgressLog
 from app.routers.auth import mk_tok
 from app.routers import ai_task
 
@@ -32,6 +32,8 @@ def setup_task(db):
 
 def test_designated_worker_submits_fresh_photo_then_manager_reviews(client, db, monkeypatch):
     task, original, selected, _ = setup_task(db)
+    db.add(AttendanceLog(worker_id=selected.worker_id, project_id=task.project_id, status='checked_in'))
+    db.commit()
     manager = headers('owner-photo@example.com', 'manager')
     result = client.put(f'/api/tasks/{task.task_id}/completion-assignee', headers=manager, json={'worker_id': selected.worker_id})
     assert result.status_code == 200, result.text

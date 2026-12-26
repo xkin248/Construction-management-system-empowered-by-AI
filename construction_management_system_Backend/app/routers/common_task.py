@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.task_checkin import require_task_check_in
 from app.attendance_photo import PhotoError
 from app.common_photo import (
     COMMON_TASK_SUBDIR,
@@ -374,6 +375,8 @@ def complete_common_task(
         raise HTTPException(
             403, "This inspection task is assigned to another foreman"
         )
+
+    require_task_check_in(db, user.worker_id, instance.project_id)
 
     photo_b64 = (payload.photo_base64 or "").strip()
     if not photo_b64:

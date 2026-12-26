@@ -1,3 +1,4 @@
+from app.task_checkin import require_task_check_in
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
@@ -704,12 +705,13 @@ def complete_task_with_photo(
         raise HTTPException(403, "This task is not assigned to you")
     if not worker_in_project(db, worker, task.project_id):
         raise HTTPException(403, "You are no longer a member of this project")
-
     if task.completion_assignee_worker_id is not None:
         if task.completion_assignee_worker_id != worker.worker_id:
             raise HTTPException(403, "Another worker has been assigned to submit the completion photo")
         if not str(payload.get("photo_base64") or "").strip():
             raise HTTPException(400, "A new completion photo is required")
+
+    require_task_check_in(db, worker.worker_id, task.project_id)
 
     old_status = (task.status or "pending").lower()
     is_resubmission = old_status == "rejected"
@@ -1011,6 +1013,11 @@ def update_task(
                 403,
                 "Workers must use the completion endpoint to finish a task",
             )
+
+    if user.user_type == "worker" and (
+        "progress" in payload or "progress_photo_base64" in payload
+    ):
+        require_task_check_in(db, user.id, task.project_id)
 
     progress_photo = str(payload.get("progress_photo_base64") or "").strip()
     if progress_photo:

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/photo_capture.dart';
+import '../services/task_upload_checkin.dart';
 import '../theme/app_theme.dart';
 import '../widgets/worker_common_task_card.dart';
 import '../widgets/worker_ui.dart';
@@ -20,12 +21,14 @@ class WorkerCommonTaskPage extends StatefulWidget {
   final int instanceId;
   final String kind;
   final String initialStatus;
+  final int? projectId;
 
   const WorkerCommonTaskPage({
     super.key,
     required this.instanceId,
     required this.kind,
     this.initialStatus = 'pending',
+    this.projectId,
   });
 
   @override
@@ -65,6 +68,16 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
       _error = null;
     });
     try {
+      final checkInError =
+          await taskUploadCheckInError(projectId: widget.projectId);
+      if (!mounted) return;
+      if (checkInError != null) {
+        setState(() {
+          _busy = false;
+          _error = checkInError;
+        });
+        return;
+      }
       final photo = await PhotoCapture.takeEvidencePhoto(context);
       if (!mounted) return;
       final r = await ApiService().completeCommonTask(
@@ -96,7 +109,7 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = _apiError(e);
+        _error = taskUploadError(e);
       });
     } catch (e) {
       if (!mounted) return;
@@ -105,13 +118,6 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
         _error = '$e';
       });
     }
-  }
-
-  String _apiError(DioException e) {
-    final data = e.response?.data;
-    if (data is Map && data['detail'] != null) return data['detail'].toString();
-    if (data is String && data.isNotEmpty) return data;
-    return e.message ?? 'Request failed';
   }
 
   String? _fmtTime(Object? v) {

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../services/api_service.dart';
 import '../services/photo_capture.dart';
+import '../services/task_upload_checkin.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
 import '../widgets/worker_ui.dart';
@@ -124,7 +125,25 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
 
   /// Progress update — same PUT endpoint, capped at 99% so that the only way to
   /// finish a task stays the photo-evidence flow.
+  Future<bool> _readyToUpload() async {
+    if (_busy) return false;
+    setState(() => _busy = true);
+    final rawProjectId = _task?['project_id'];
+    final projectId = rawProjectId is num
+        ? rawProjectId.toInt()
+        : int.tryParse(rawProjectId?.toString() ?? '');
+    final error = await taskUploadCheckInError(projectId: projectId);
+    if (!mounted) return false;
+    setState(() => _busy = false);
+    if (error != null) {
+      toast(error);
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _uploadProgress() async {
+    if (!await _readyToUpload() || !mounted) return;
     var value = _progress.clamp(0, 99);
     CapturedPhoto? photoShot;
 
@@ -182,7 +201,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                   } on PhotoCaptureException catch (e) {
                     if (!e.cancelled) toast(e.message);
                   } catch (e) {
-                    toast('$e');
+                    toast(taskUploadError(e));
                   }
                 },
                 child: Text(wT(en: 'TAKE PHOTO', ms: 'AMBIL FOTO', zh: '拍照'),
@@ -227,7 +246,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       widget.onChanged?.call();
       await _load();
     } catch (e) {
-      toast('$e');
+      toast(taskUploadError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -236,6 +255,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
   /// Camera first, preview second, submit last — a task can never close without
   /// on-site photo evidence.
   Future<void> _markCompleted() async {
+    if (!await _readyToUpload() || !mounted) return;
     CapturedPhoto photo;
     try {
       photo = await PhotoCapture.takeEvidencePhoto(context);
@@ -243,7 +263,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       if (!e.cancelled) toast(e.message);
       return;
     } catch (e) {
-      toast('$e');
+      toast(taskUploadError(e));
       return;
     }
     if (!mounted) return;
@@ -269,7 +289,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       widget.onChanged?.call();
       await _load();
     } catch (e) {
-      toast('$e');
+      toast(taskUploadError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
