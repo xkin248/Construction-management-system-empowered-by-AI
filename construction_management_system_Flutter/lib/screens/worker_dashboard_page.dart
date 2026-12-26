@@ -379,8 +379,9 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         if (!mounted) return;
         if (fix == null) {
           setState(() {
+            _checkInError = true;
             _statusMsg = kIsWeb
-                ? 'Location is unavailable in this browser. Use the BuildSmart app on your phone to check in.'
+                ? 'Allow location in your browser and device settings, then try again.'
                 : 'Allow location and turn on GPS to check in.';
             _checkInLoading = false;
           });

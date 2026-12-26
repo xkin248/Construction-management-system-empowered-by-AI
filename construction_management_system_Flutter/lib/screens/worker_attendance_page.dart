@@ -289,8 +289,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         return;
       }
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings:
-            const LocationSettings(accuracy: LocationAccuracy.high),
+        locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
       );
       if (!mounted) return;
       setState(() {
@@ -407,11 +407,16 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
         isMockLocation: _mockLocation,
         photoTakenAt: _photoTakenAtUtc?.toIso8601String(),
       );
-      final att = r['attendance'];
-      final raw = att is Map ? (att['check_in_time'] ?? att['check_in']) : null;
-      final parsed = raw == null ? null : DateTime.tryParse(raw.toString());
       if (!mounted) return;
-      // Success is only surfaced here — after the backend answered.
+      final status = (r['status'] ?? '').toString().toLowerCase();
+      if (status != 'checked_in') {
+        setState(() =>
+            _fault = status == 'rejected' ? _Fault.outside : _Fault.unknown);
+        return;
+      }
+      final raw = r['check_in_time'];
+      final parsed = raw == null ? null : DateTime.tryParse(raw.toString());
+      // Show success only after the server records the check-in.
       setState(() => _successAt = parsed?.toLocal() ?? DateTime.now());
     } on DioException catch (e) {
       if (!mounted) return;
@@ -482,9 +487,9 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             zh: '请开启定位后重新获取位置。');
       case _Fault.permDenied:
         return wT(
-            en: 'Allow location for this app, then try again.',
+            en: 'Allow location in your browser or device settings, then try again.',
             ms: 'Benarkan lokasi untuk app ini, cuba lagi.',
-            zh: '请允许本应用使用定位后重试。');
+            zh: '请在浏览器或设备设置中允许定位，然后重试。');
       case _Fault.permForever:
         return wT(
             en: 'Open system settings and allow location.',

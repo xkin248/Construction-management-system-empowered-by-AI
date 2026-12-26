@@ -20,7 +20,22 @@ class DevicePermissionService {
   DevicePermissionService._();
 
   static Future<DevicePermissionState> requestLocation() async {
-    if (kIsWeb) return DevicePermissionState.unsupported;
+    if (kIsWeb) {
+      // The browser requests consent when geolocation is first accessed.
+      // A timeout prevents an unavailable GPS fix from leaving the UI stuck.
+      try {
+        final status = await Geolocator.requestPermission()
+            .timeout(const Duration(seconds: 20));
+        return switch (status) {
+          LocationPermission.always ||
+          LocationPermission.whileInUse =>
+            DevicePermissionState.granted,
+          _ => DevicePermissionState.denied,
+        };
+      } catch (_) {
+        return DevicePermissionState.denied;
+      }
+    }
 
     if (!await Geolocator.isLocationServiceEnabled()) {
       return DevicePermissionState.serviceDisabled;
@@ -33,8 +48,8 @@ class DevicePermissionService {
   }
 
   static Future<DevicePermissionState> requestCamera() async {
-    // Browsers own their own camera permission prompt. image_picker triggers
-    // that prompt only after the user explicitly starts a capture.
+    // The browser requests camera permission when live capture starts,
+    // after the user has agreed to take a photo.
     if (kIsWeb) return DevicePermissionState.granted;
 
     var status = await permission.Permission.camera.status;

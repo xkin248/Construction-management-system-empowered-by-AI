@@ -6,7 +6,7 @@ import '../services/device_permission_service.dart';
 import '../widgets/location_permission_prompt.dart';
 
 /// Platform-safe wrapper for GPS location.
-/// Returns null on web or if permission is denied.
+/// Uses the device or browser location after the user grants permission.
 class GeoHelper {
   /// Whether the device location service (GPS) is enabled.
   static Future<bool> isServiceEnabled() async {
@@ -25,13 +25,12 @@ class GeoHelper {
   /// backend validates (`accuracy_m`, `is_mock_location`), so check-in/out
   /// callers never have to query the GPS twice.
   static Future<GeoFix?> getCurrentFix(BuildContext context) async {
-    if (kIsWeb) return null;
-
     final permission = await requestLocationWithPrompt(context);
     if (permission != DevicePermissionState.granted) return null;
 
     final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
     );
     return GeoFix(
       lat: pos.latitude,

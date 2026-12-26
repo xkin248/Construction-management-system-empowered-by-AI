@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../l10n/app_strings.dart';
 import 'device_permission_service.dart';
+import 'browser_selfie_stub.dart'
+    if (dart.library.html) 'browser_selfie_web.dart' as browser_selfie;
 
 /// A captured photo ready to be posted as base64 to the backend.
 class CapturedPhoto {
@@ -95,6 +97,18 @@ class PhotoCapture {
         permissionDenied: true,
         settingsRequired: settingsRequired,
       );
+    }
+
+    if (kIsWeb && preferFrontCamera) {
+      final encoded = await browser_selfie.captureBrowserSelfie(context);
+      if (encoded == null) {
+        throw PhotoCaptureException('Photo was cancelled', cancelled: true);
+      }
+      final photo = CapturedPhoto(base64: encoded, mimeType: 'image/jpeg');
+      if (photo.byteLength > maxBytes) {
+        throw PhotoCaptureException('The photo is too large, please retake.');
+      }
+      return photo;
     }
 
     XFile? file;
