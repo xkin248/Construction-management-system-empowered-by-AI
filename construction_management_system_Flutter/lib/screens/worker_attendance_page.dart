@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
 import '../widgets/location_permission_prompt.dart';
 import '../widgets/worker_ui.dart';
+import 'attendance_geo_helper.dart';
 
 /// Attendance / clock-in, rebuilt to the current UI reference sheet.
 ///
@@ -85,6 +87,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   /// reject a picture that was not taken just now.
   DateTime? _photoTakenAtUtc;
   _Fault _fault = _Fault.none;
+  String? _locationErrorMessage;
   bool _cameraSettingsRequired = false;
 
   DateTime? _alreadyInAt;
@@ -266,6 +269,7 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   Future<void> _locate() async {
     setState(() {
       _locating = true;
+      _locationErrorMessage = null;
       _lat = null;
       _lng = null;
       _accuracy = null;
@@ -276,35 +280,57 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
       _cameraSettingsRequired = false;
     });
     try {
-      final permission = await requestLocationWithPrompt(context);
-      if (permission != DevicePermissionState.granted) {
-        if (!mounted) return;
-        setState(() {
-          _fault = switch (permission) {
-            DevicePermissionState.serviceDisabled => _Fault.gpsOff,
-            DevicePermissionState.permanentlyDenied => _Fault.permForever,
-            _ => _Fault.permDenied,
-          };
-        });
-        return;
+      late final GeoFix fix;
+      if (kIsWeb) {
+        final browserFix = await GeoHelper.getCurrentFix(context);
+        if (browserFix == null) {
+          if (mounted) setState(() => _fault = _Fault.permDenied);
+          return;
+        }
+        fix = browserFix;
+      } else {
+        final permission = await requestLocationWithPrompt(context);
+        if (permission != DevicePermissionState.granted) {
+          if (!mounted) return;
+          setState(() {
+            _fault = switch (permission) {
+              DevicePermissionState.serviceDisabled => _Fault.gpsOff,
+              DevicePermissionState.permanentlyDenied => _Fault.permForever,
+              _ => _Fault.permDenied,
+            };
+          });
+          return;
+        }
+        final position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 20)),
+        ).timeout(const Duration(seconds: 20));
+        fix = GeoFix(
+            lat: position.latitude,
+            lng: position.longitude,
+            accuracy: position.accuracy,
+            isMocked: position.isMocked);
       }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
-      );
       if (!mounted) return;
       setState(() {
-        _lat = pos.latitude;
-        _lng = pos.longitude;
-        _accuracy = pos.accuracy;
-        _mockLocation = pos.isMocked;
+        _lat = fix.lat;
+        _lng = fix.lng;
+        _accuracy = fix.accuracy;
+        _mockLocation = fix.isMocked;
         if (_centerLat != null && _centerLng != null) {
           _distance = Geolocator.distanceBetween(
-              pos.latitude, pos.longitude, _centerLat!, _centerLng!);
+              fix.lat, fix.lng, _centerLat!, _centerLng!);
           _inside = _distance! <= _radius;
         }
         if (!_inside) _fault = _Fault.outside;
       });
+    } on GeoFixException catch (e) {
+      if (mounted)
+        setState(() {
+          _fault = _Fault.unknown;
+          _locationErrorMessage = e.message;
+        });
     } catch (_) {
       if (mounted) setState(() => _fault = _Fault.unknown);
     } finally {
@@ -359,24 +385,58 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     if (_projectId == null || _lat == null || _lng == null || _photo == null)
       return;
     if (_submitting) return;
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _locationErrorMessage = null;
+    });
     try {
-      final permission = await requestLocationWithPrompt(context);
-      if (!mounted) return;
-      if (permission != DevicePermissionState.granted) {
+      if (kIsWeb) {
+        final fix = await GeoHelper.getCurrentFix(context);
+        if (!mounted) return;
+        if (fix == null) {
+          setState(() {
+            _inside = false;
+            _fault = _Fault.permDenied;
+          });
+          return;
+        }
         setState(() {
-          _lat = null;
-          _lng = null;
-          _distance = null;
-          _inside = false;
-          _fault = switch (permission) {
-            DevicePermissionState.serviceDisabled => _Fault.gpsOff,
-            DevicePermissionState.permanentlyDenied => _Fault.permForever,
-            _ => _Fault.permDenied,
-          };
+          _lat = fix.lat;
+          _lng = fix.lng;
+          _accuracy = fix.accuracy;
+          _mockLocation = fix.isMocked;
+          _distance = _centerLat != null && _centerLng != null
+              ? Geolocator.distanceBetween(
+                  fix.lat, fix.lng, _centerLat!, _centerLng!)
+              : null;
+          _inside = _distance != null && _distance! <= _radius;
+          if (!_inside) _fault = _Fault.outside;
         });
-        return;
+      } else {
+        final permission = await requestLocationWithPrompt(context);
+        if (!mounted) return;
+        if (permission != DevicePermissionState.granted) {
+          setState(() {
+            _lat = null;
+            _lng = null;
+            _distance = null;
+            _inside = false;
+            _fault = switch (permission) {
+              DevicePermissionState.serviceDisabled => _Fault.gpsOff,
+              DevicePermissionState.permanentlyDenied => _Fault.permForever,
+              _ => _Fault.permDenied,
+            };
+          });
+          return;
+        }
       }
+    } on GeoFixException catch (e) {
+      if (mounted)
+        setState(() {
+          _fault = _Fault.unknown;
+          _locationErrorMessage = e.message;
+        });
+      return;
     } catch (_) {
       if (mounted) setState(() => _fault = _Fault.unknown);
       return;
@@ -521,7 +581,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             ms: 'Matikan aplikasi GPS palsu dan lokasi olok-olok, dapatkan lokasi semula.',
             zh: '请关闭虚拟定位应用与模拟位置后重新获取位置。');
       case _Fault.unknown:
-        return wT(en: 'Please try again.', ms: 'Sila cuba lagi.', zh: '请重试。');
+        return _locationErrorMessage ??
+            wT(en: 'Please try again.', ms: 'Sila cuba lagi.', zh: '请重试。');
       case _Fault.none:
         return '';
     }

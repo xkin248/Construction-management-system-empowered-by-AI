@@ -39,6 +39,9 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   final ScrollController _scrollCtrl = ScrollController();
 
   bool _loadingAtt = true;
+  bool _attendanceLoadError = false;
+  bool _projectLoadError = false;
+  bool _loadingProjects = false;
   bool _loadingTasks = true;
   bool _checkInLoading = false;
   bool _checkedIn = false;
@@ -131,12 +134,14 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   }
 
   Future<void> _loadAll() async {
-    await _loadProjects();
     await Future.wait([
+      () async {
+        await _loadProjects();
+        await _loadCommonTasks();
+      }(),
       _loadAttendance(),
       _loadMe(),
       _loadTaskBoard(),
-      _loadCommonTasks(),
     ]);
   }
 
@@ -204,8 +209,10 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   }
 
   Future<void> _loadProjects() async {
+    if (mounted) setState(() => _loadingProjects = true);
     try {
-      _projects = await ProjectCache.get(ApiService(), forceRefresh: true);
+      _projects = await ProjectCache.get(ApiService(), forceRefresh: true)
+          .timeout(const Duration(seconds: 20));
       if (_projects.isEmpty) {
         _selectedProjectId = null;
       } else if (!_projects.any((p) => p['project_id'] == _selectedProjectId)) {
@@ -217,15 +224,23 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             exists ? savedPid : _projects.first['project_id'] as int;
         await sp.setInt('project_id', _selectedProjectId!);
       }
-    } catch (_) {}
+      if (mounted) setState(() => _projectLoadError = false);
+    } catch (_) {
+      if (mounted) setState(() => _projectLoadError = true);
+    } finally {
+      if (mounted) setState(() => _loadingProjects = false);
+    }
   }
 
   Future<void> _loadAttendance() async {
     setState(() => _loadingAtt = true);
     try {
-      final r = await ApiService().workerTodayAttendance();
+      final r = await ApiService()
+          .workerTodayAttendance()
+          .timeout(const Duration(seconds: 20));
       if (mounted) {
         setState(() {
+          _attendanceLoadError = false;
           _checkedIn = r['checked_in'] ?? false;
           _checkedOut = r['checked_out'] ?? false;
           _hoursToday = (r['hours_today'] as num?)?.toDouble() ?? 0;
@@ -275,7 +290,15 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         });
       }
     } catch (e) {
-      _statusMsg = 'Failed to load attendance';
+      if (mounted) {
+        setState(() {
+          _attendanceLoadError = true;
+          _statusMsg = wT(
+              en: 'Could not load attendance. Check your connection and retry.',
+              ms: 'Kehadiran tidak dapat dimuat. Semak sambungan dan cuba lagi.',
+              zh: '无法加载考勤。请检查网络并重试。');
+        });
+      }
     } finally {
       if (mounted) setState(() => _loadingAtt = false);
     }
@@ -357,7 +380,25 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
 
   Future<void> _doCheckIn() async {
     if (_selectedProjectId == null) {
-      toast('Please select a project first');
+      setState(() {
+        _checkInError = true;
+        _statusMsg = _loadingProjects
+            ? wT(
+                en: 'Loading your projects. Please wait.',
+                ms: 'Memuat projek anda. Sila tunggu.',
+                zh: '正在加载项目，请稍候。')
+            : _projectLoadError
+                ? wT(
+                    en:
+                        'Could not load your projects. Check your connection and retry.',
+                    ms:
+                        'Projek tidak dapat dimuat. Semak sambungan dan cuba lagi.',
+                    zh: '无法加载项目。请检查网络并重试。')
+                : wT(
+                    en: 'No project is selected. Ask your manager to assign you to a project.',
+                    ms: 'Tiada projek dipilih. Minta pengurus menugaskan projek.',
+                    zh: '尚未选择项目。请联系经理分配项目。');
+      });
       return;
     }
     // No web fallback on purpose: the browser build used to fake the GPS
@@ -365,6 +406,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     // Both conditions (inside the fence + a live selfie) are enforced now.
     setState(() {
       _checkInLoading = true;
+      _checkInError = false;
       _statusMsg = 'Getting your location...';
     });
     try {
@@ -410,7 +452,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       // worker take a selfie for a check-in that cannot be submitted.
       final photo = await _captureCheckInPhoto();
       if (photo == null) {
-        setState(() => _checkInLoading = false);
+        if (mounted) setState(() => _checkInLoading = false);
         return;
       }
       // CapturedPhoto carries no timestamp, so stamp the instant the selfie
@@ -447,10 +489,17 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
                   '${inStatus.isEmpty ? 'unknown' : inStatus}).';
           _checkInLoading = false;
         });
+        final failure = _statusMsg;
         toast(inStatus == 'rejected'
             ? 'Check-in rejected — you are outside the site geofence'
             : 'Check-in was not recorded by the server');
         await _loadAttendance();
+        if (mounted && !_checkedIn && !_attendanceLoadError) {
+          setState(() {
+            _checkInError = true;
+            _statusMsg = failure;
+          });
+        }
         return;
       }
       setState(() {
@@ -474,11 +523,27 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         _checkInError = true;
         _checkInLoading = false;
       });
+      final failure = _statusMsg;
       toast('Check-in failed: ${_apiError(e)}');
       await _loadAttendance();
-    } catch (e) {
+      if (mounted && !_checkedIn && !_attendanceLoadError) {
+        setState(() {
+          _checkInError = true;
+          _statusMsg = failure;
+        });
+      }
+    } on GeoFixException catch (e) {
+      if (!mounted) return;
       setState(() {
-        _statusMsg = '❌ Error: $e';
+        _statusMsg = e.message;
+        _checkInError = true;
+        _checkInLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMsg =
+            'Check-in could not be completed. Check your connection and try again.';
         _checkInError = true;
         _checkInLoading = false;
       });
@@ -501,6 +566,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       if (!mounted) return null;
       if (!e.cancelled) toast(e.message);
       setState(() {
+        _checkInError = true;
         _statusMsg = e.cancelled
             ? '❌ A photo of yourself is required to check in.'
             : '❌ ${e.message}';
@@ -517,6 +583,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     }
     setState(() {
       _checkInLoading = true;
+      _checkInError = false;
       _statusMsg = 'Processing check-out...';
     });
     try {
@@ -606,9 +673,18 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       });
       toast('Check-out failed: ${_apiError(e)}');
       await _loadAttendance();
-    } catch (e) {
+    } on GeoFixException catch (e) {
+      if (!mounted) return;
       setState(() {
-        _statusMsg = '❌ Error: $e';
+        _statusMsg = e.message;
+        _checkInError = true;
+        _checkInLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMsg = 'Check-out could not be completed. Please try again.';
+        _checkInError = true;
         _checkInLoading = false;
       });
     }
@@ -988,8 +1064,24 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         : working
             ? wT(en: 'CHECK OUT', ms: 'KELUAR', zh: '下班打卡')
             : wT(en: 'CHECK IN', ms: 'MASUK', zh: '上班打卡');
-    final VoidCallback? onTap =
-        done ? null : (working ? _doCheckOut : _doCheckIn);
+    final VoidCallback? onTap = _attendanceLoadError
+        ? _loadAttendance
+        : (_projectLoadError && _selectedProjectId == null && !working && !done
+            ? _loadAll
+            : (done ? null : (working ? _doCheckOut : _doCheckIn)));
+    final waitingForProject =
+        !working && !done && _selectedProjectId == null && _loadingProjects;
+    final projectUnavailable = !_attendanceLoadError &&
+        _projectLoadError &&
+        !_loadingProjects &&
+        _selectedProjectId == null &&
+        !working &&
+        !done;
+    final buttonLabel = _attendanceLoadError
+        ? wT(en: 'RETRY ATTENDANCE', ms: 'CUBA KEHADIRAN', zh: '重试考勤')
+        : projectUnavailable
+            ? wT(en: 'RETRY PROJECTS', ms: 'CUBA PROJEK', zh: '重试项目')
+            : label;
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1001,10 +1093,18 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       child: Column(children: [
         WBigAction(
           icon: icon,
-          label: label,
+          label: _loadingAtt
+              ? wT(
+                  en: 'LOADING ATTENDANCE',
+                  ms: 'MEMUAT KEHADIRAN',
+                  zh: '正在加载考勤')
+              : waitingForProject
+                  ? wT(
+                      en: 'LOADING PROJECTS', ms: 'MEMUAT PROJEK', zh: '正在加载项目')
+                  : buttonLabel,
           color: color,
           height: 64,
-          busy: _checkInLoading || _loadingAtt,
+          busy: _checkInLoading || _loadingAtt || waitingForProject,
           onTap: onTap,
         ),
         const SizedBox(height: 12),
@@ -1040,14 +1140,23 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             ],
           ),
         ),
-        if (_checkInError) ...[
+        if (_checkInLoading) ...[
+          const SizedBox(height: 12),
+          Text(_statusMsg, textAlign: TextAlign.center),
+        ],
+        if (_checkInError || _attendanceLoadError || projectUnavailable) ...[
           const SizedBox(height: 12),
           WErrorHint(
-            title: wT(en: 'OUTSIDE SITE', ms: 'LUAR TAPAK', zh: '不在工地范围'),
-            hint: wT(
-                en: 'Move to the site. Tap again.',
-                ms: 'Pergi ke tapak. Tekan lagi.',
-                zh: '走到工地范围内再按一次'),
+            title: wT(
+                en: 'ATTENDANCE NOT UPDATED',
+                ms: 'KEHADIRAN BELUM DIKEMAS KINI',
+                zh: '考勤未更新'),
+            hint: projectUnavailable
+                ? wT(
+                    en: 'Could not load your projects. Check your connection and retry.',
+                    ms: 'Projek tidak dapat dimuat. Semak sambungan dan cuba lagi.',
+                    zh: '无法加载项目。请检查网络并重试。')
+                : _statusMsg,
             onRetry: _checkInLoading ? null : onTap,
           ),
         ],
