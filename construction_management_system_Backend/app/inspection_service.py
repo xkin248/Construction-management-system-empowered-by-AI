@@ -2,9 +2,11 @@
 
 Product rules (2026-12):
 
-* Only ``trade_level == foreman`` workers may be on the roster.
-* The roster is *fixed*: the manager sets it once, and every listed foreman
-  gets one ``inspection`` common task per day until they are removed.
+* A manager may select managed workers whose skill level is foreman.
+  Existing roster entries are kept until explicitly removed, even if their
+  skill level has since changed.
+* At most one foreman can be saved per project. Existing multi-person rosters
+  remain intact until a manager explicitly replaces them.
 * Setting the roster is a full replacement (the UI is a checklist of foremen),
   and removal only deactivates the row so history stays readable.
 
@@ -19,25 +21,21 @@ from typing import Iterable, List, Optional, Sequence
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import InspectionWorker, Worker
-from app.worker_pool import worker_in_project
+from app.models import InspectionWorker, Project, Worker
+from app.worker_pool import join_project, manager_worker_filter
 from app.trade_levels import FOREMAN, trade_level
 
 INSPECTION_KIND = "inspection"
 
 
-def is_foreman(worker: Worker) -> bool:
-    """True when the worker's trade resolves to the foreman level.
-
-    Accepts the camelCase spellings some clients send (``foreman`` /
-    ``semiSkilledWorker``) by retrying with the camel humps split into spaces.
-    """
-    raw = getattr(worker, "trade", None)
+def worker_skill_level(worker: Worker) -> Optional[str]:
+    """Resolve the stored trade, including legacy camel-case spellings."""
+    raw = worker.trade
     level = trade_level(raw)
-    if level is None and isinstance(raw, str) and raw:
+    if level is None and raw:
         spaced = "".join(" " + ch if ch.isupper() else ch for ch in raw).strip()
         level = trade_level(spaced)
-    return level == FOREMAN
+    return level
 
 
 def list_roster(
@@ -77,13 +75,28 @@ def set_roster(
 ) -> List[InspectionWorker]:
     """Replace the roster with exactly *worker_ids*.
 
-    Validation is all-or-nothing: if any id is unknown, belongs to another
-    project, or is not a foreman, nothing is written and ``ValueError`` carries a
-    message the API turns into a 400/422. Previously active foremen missing from
-    the new list are deactivated, not deleted.
+    Validation is all-or-nothing: unknown, unmanaged or newly selected
+    non-foreman workers are rejected.
+    Previously active workers missing from the new list are deactivated, not
+    deleted. Selected workers join the project in the same transaction.
     """
     project_id = int(project_id)
     wanted = _clean_ids(worker_ids)
+    if len(wanted) > 1:
+        raise ValueError("only one foreman can be assigned per project")
+
+    # Serialize roster replacements per project so simultaneous saves cannot
+    # both insert different active foremen on databases that support row locks.
+    project = db.query(Project).filter(Project.project_id == project_id).with_for_update().first()
+    if project is None:
+        raise ValueError("project does not exist")
+
+    existing = {
+        row.worker_id: row
+        for row in db.query(InspectionWorker)
+        .filter(InspectionWorker.project_id == project_id)
+        .all()
+    }
 
     if wanted:
         workers = db.query(Worker).filter(Worker.worker_id.in_(wanted)).order_by(Worker.worker_id).with_for_update().all()
@@ -93,27 +106,21 @@ def set_roster(
             raise ValueError(
                 "unknown worker id(s): " + ", ".join(str(i) for i in missing)
             )
-        foreign = [
-            wid for wid in wanted
-            if not worker_in_project(db, found[wid], project_id)
-        ]
-        if foreign:
-            raise ValueError(
-                "worker(s) not in this project: " + ", ".join(str(i) for i in foreign)
-            )
-        not_foreman = [wid for wid in wanted if not is_foreman(found[wid])]
-        if not_foreman:
-            raise ValueError(
-                "only foreman workers can be assigned to inspection: "
-                + ", ".join(str(i) for i in not_foreman)
-            )
-
-    existing = {
-        row.worker_id: row
-        for row in db.query(InspectionWorker)
-        .filter(InspectionWorker.project_id == project_id)
-        .all()
-    }
+        if assigned_by is None:
+            raise ValueError("manager identity is required")
+        managed_ids = {row[0] for row in db.query(Worker.worker_id).filter(
+            Worker.worker_id.in_(wanted), manager_worker_filter(assigned_by)
+        ).all()}
+        if any(wid not in managed_ids for wid in wanted):
+            raise ValueError("one or more workers are not managed by you")
+        if any(
+            worker_skill_level(found[wid]) != FOREMAN
+            and not (wid in existing and existing[wid].is_active)
+            for wid in wanted
+        ):
+            raise ValueError("only foreman workers can be newly assigned to inspection")
+        for wid in wanted:
+            join_project(db, found[wid], project_id)
     wanted_set = set(wanted)
 
     for wid, row in existing.items():
@@ -138,9 +145,9 @@ def set_roster(
 
     try:
         db.commit()
-    except IntegrityError:
-        # Concurrent identical write: the roster is already what was asked for.
+    except IntegrityError as exc:
         db.rollback()
+        raise ValueError("Inspection roster changed; please refresh and try again") from exc
     return list_roster(db, project_id)
 
 

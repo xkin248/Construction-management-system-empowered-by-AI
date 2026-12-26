@@ -18,6 +18,7 @@ from app.models import (
 from app.routers.ai import router as ai_router
 from app.routers.ai_task import router as tasks_router
 from app.routers.auth import mk_tok
+from app.routers.attendance import router as attendance_router
 from app.routers.common_task import router as common_task_router
 from app.routers.files import router as files_router
 from app.routers.inspection import router as inspection_router
@@ -45,6 +46,7 @@ def api(session_factory):
     app.include_router(common_task_router, prefix="/api")
     app.include_router(files_router, prefix="/api")
     app.include_router(inspection_router, prefix="/api")
+    app.include_router(attendance_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     return TestClient(app)
 
@@ -308,3 +310,134 @@ def test_ai_endpoints_are_limited_to_the_managers_projects(api, scoped):
         json={"project_id": scoped["project_a"], "task_name": "Install wiring"},
         headers=scoped["worker"],
     ).status_code == 403
+
+
+def test_inspection_roster_selects_managed_workers_and_adds_project_membership(api, scoped, db):
+    from app.models import CommonTaskInstance, ProjectWorker
+
+    alpha = db.query(Manager).filter_by(email='alpha@example.com').one()
+    beta = db.query(Manager).filter_by(email='beta@example.com').one()
+    other_site = Project(project_name='Other Alpha Site', location_address='A2', manager_id=alpha.manager_id)
+    db.add(other_site)
+    db.flush()
+    owned = Worker(name='Sam', email='sam@example.com', password_hash='x', role='worker',
+                   trade='foreman', project_id=other_site.project_id, owner_manager_id=alpha.manager_id)
+    foreign = Worker(name='Foreign', email='foreign@example.com', password_hash='x', role='worker',
+                     trade='foreman', project_id=scoped['project_b'], owner_manager_id=beta.manager_id)
+    second = Worker(name='Rina', email='rina@example.com', password_hash='x', role='worker',
+                    trade='foreman', project_id=other_site.project_id, owner_manager_id=alpha.manager_id)
+    db.add_all([owned, foreign, second])
+    db.flush()
+    original_task = Task(task_name='Existing work', project_id=other_site.project_id,
+                         assigned_worker_id=owned.worker_id, status='in_progress', progress=40)
+    db.add(original_task)
+    db.commit()
+    pid = scoped['project_a']
+    endpoint = f'/api/inspections/roster?project_id={pid}'
+    candidates = api.get(f'/api/inspections/foremen?project_id={pid}', headers=scoped['alpha'])
+    assert candidates.status_code == 200
+    candidate_ids = {row['worker_id'] for row in candidates.json()}
+    assert owned.worker_id in candidate_ids
+    assert foreign.worker_id not in candidate_ids
+    assert scoped['worker_id'] not in candidate_ids
+    attendance = api.get('/api/attendance/today', headers=scoped['alpha'])
+    assert attendance.status_code == 200
+    attendance_foremen = {
+        row['worker_id'] for row in attendance.json()['rows']
+        if row['trade'] == 'foreman'
+    }
+    assert owned.worker_id in attendance_foremen
+    assert foreign.worker_id not in attendance_foremen
+    assert api.get(f'/api/inspections/foremen?project_id={pid}', headers=scoped['worker']).status_code == 403
+
+    rejected = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [foreign.worker_id]})
+    assert rejected.status_code == 422
+    db.expire_all()
+    assert db.get(ProjectWorker, (pid, owned.worker_id)) is None
+    assert api.get(endpoint, headers=scoped['alpha']).json() == []
+    invalid_skill = api.put(endpoint, headers=scoped['alpha'],
+                            json={'worker_ids': [scoped['worker_id']]})
+    assert invalid_skill.status_code == 422
+    too_many = api.put(endpoint, headers=scoped['alpha'],
+                       json={'worker_ids': [owned.worker_id, second.worker_id]})
+    assert too_many.status_code == 422
+    db.expire_all()
+    assert db.get(ProjectWorker, (pid, owned.worker_id)) is None
+
+    assigned = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [owned.worker_id]})
+    assert assigned.status_code == 200, assigned.text
+    assert [row['worker_id'] for row in assigned.json()] == [owned.worker_id]
+    assert api.put(endpoint, headers=scoped['alpha'],
+                   json={'worker_ids': [owned.worker_id, second.worker_id]}).status_code == 422
+    assert [row['worker_id'] for row in api.get(endpoint, headers=scoped['alpha']).json()] == [owned.worker_id]
+    db.expire_all()
+    assert db.get(ProjectWorker, (pid, owned.worker_id)) is not None
+    assert db.get(Worker, owned.worker_id).trade == 'foreman'
+    assert db.get(Worker, owned.worker_id).project_id == other_site.project_id
+    worker_headers = {'Authorization': f"Bearer {mk_tok('sam@example.com', 'worker')}"}
+    projects = api.get('/api/projects', headers=worker_headers)
+    assert projects.status_code == 200
+    assert {p['project_id'] for p in projects.json()} >= {pid, other_site.project_id}
+    previous_work = api.get(f'/api/projects/{other_site.project_id}/tasks', headers=worker_headers)
+    assert previous_work.status_code == 200
+    assert any(row['task_id'] == original_task.task_id for row in previous_work.json())
+    db.expire_all()
+    assert db.get(Task, original_task.task_id).assigned_worker_id == owned.worker_id
+    assert db.get(Task, original_task.task_id).status == 'in_progress'
+    assert db.get(Task, original_task.task_id).progress == 40
+    daily = api.get(f'/api/common-tasks/today?project_id={pid}', headers=worker_headers)
+    assert daily.status_code == 200, daily.text
+    inspection = [item for item in daily.json()['tasks'] if item['task_kind'] == 'inspection']
+    assert len(inspection) == 1
+    assert inspection[0]['worker_id'] == owned.worker_id
+    assert api.put(endpoint, headers=worker_headers, json={'worker_ids': [owned.worker_id]}).status_code == 403
+    assert api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': []}).status_code == 200
+    db.expire_all()
+    assert db.get(ProjectWorker, (pid, owned.worker_id)) is not None
+    assert db.get(CommonTaskInstance, inspection[0]['instance_id']) is not None
+    after_removal = api.get(f'/api/common-tasks/today?project_id={pid}', headers=worker_headers)
+    assert all(item['task_kind'] != 'inspection' for item in after_removal.json()['tasks'])
+
+
+def test_inspection_roster_preserves_existing_non_foreman_until_explicitly_removed(api, scoped, db):
+    from app.models import InspectionWorker
+
+    worker = db.get(Worker, scoped['worker_id'])
+    worker.trade = 'skilled worker'
+    db.add(InspectionWorker(project_id=scoped['project_a'], worker_id=worker.worker_id, is_active=True))
+    db.commit()
+    endpoint = f"/api/inspections/roster?project_id={scoped['project_a']}"
+    retained = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [worker.worker_id]})
+    assert retained.status_code == 200
+    assert [row['worker_id'] for row in retained.json()] == [worker.worker_id]
+    assert api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': []}).status_code == 200
+    assert api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [worker.worker_id]}).status_code == 422
+
+
+def test_existing_multiple_inspection_assignees_are_kept_until_manager_selects_one(api, scoped, db):
+    from app.models import InspectionWorker
+
+    manager = db.query(Manager).filter_by(email='alpha@example.com').one()
+    first = db.get(Worker, scoped['worker_id'])
+    first.trade = 'foreman'
+    second = Worker(name='Second', email='second@example.com', password_hash='x', role='worker',
+                    trade='foreman', project_id=scoped['project_a'], owner_manager_id=manager.manager_id)
+    db.add(second)
+    db.flush()
+    db.add_all([
+        InspectionWorker(project_id=scoped['project_a'], worker_id=first.worker_id, is_active=True),
+        InspectionWorker(project_id=scoped['project_a'], worker_id=second.worker_id, is_active=True),
+    ])
+    db.commit()
+    endpoint = f"/api/inspections/roster?project_id={scoped['project_a']}"
+    assert len(api.get(endpoint, headers=scoped['alpha']).json()) == 2
+    assert api.put(endpoint, headers=scoped['alpha'],
+                   json={'worker_ids': [first.worker_id, second.worker_id]}).status_code == 422
+    assert len(api.get(endpoint, headers=scoped['alpha']).json()) == 2
+    selected = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [second.worker_id]})
+    assert selected.status_code == 200
+    assert [row['worker_id'] for row in selected.json()] == [second.worker_id]
+    history = api.get(endpoint + '&include_inactive=true', headers=scoped['alpha']).json()
+    assert {row['worker_id']: row['is_active'] for row in history} == {
+        first.worker_id: False, second.worker_id: True,
+    }

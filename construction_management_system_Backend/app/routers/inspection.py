@@ -1,10 +1,8 @@
 """Request for Inspection — the fixed daily inspection to-do list.
 
-A manager ticks the foremen who must carry out an inspection round; from then
-on every ticked foreman sees one ``inspection`` common task per day and closes it
-with a site photo.  Only ``trade_level == foreman`` workers can be ticked, and the
-roster is *fixed* (no per-day reselection), which is why setting it is a single
-full-replacement call.
+A manager selects workers to carry out an inspection round; every selected
+worker sees one ``inspection`` common task per day and closes it with a site
+photo. The roster is fixed until changed and is saved as a full replacement.
 
 Routes live under ``/inspections`` and stay separate from ``/common-tasks`` so the
 three site-wide daily jobs keep their existing contract:
@@ -25,12 +23,12 @@ from app.inspection_service import (
     remove_from_roster,
     serialize_roster_row,
     set_roster,
+    worker_skill_level,
 )
-from app.models import Worker
-from app.worker_pool import get_project_workers
+from app.worker_pool import get_manager_workers
 from app.routers.auth import project_for_user, require_any_authorized
 from app.schemas import InspectionRosterRow, InspectionRosterSetIn
-from app.trade_levels import FOREMAN, trade_level
+from app.trade_levels import FOREMAN
 
 router = APIRouter(prefix="/inspections", tags=["🔍 Request for Inspection"])
 
@@ -44,17 +42,12 @@ def _project_id_param(project_id: Optional[int]) -> int:
         raise HTTPException(400, "project_id must be an integer")
 
 
-def _foreman_rows(db: Session, project_id: int) -> List[Dict[str, object]]:
-    """Every worker of the project whose trade resolves to foreman."""
-    workers = sorted(get_project_workers(db, project_id), key=lambda w: w.name or "")
+def _foreman_rows(db: Session, manager_id: int) -> List[Dict[str, object]]:
+    """Managed foremen who can be selected for inspection."""
+    workers = sorted(get_manager_workers(db, manager_id), key=lambda w: w.name or "")
     rows: List[Dict[str, object]] = []
     for worker in workers:
-        level = trade_level(worker.trade)
-        if level is None and worker.trade:
-            spaced = "".join(
-                " " + ch if ch.isupper() else ch for ch in worker.trade
-            ).strip()
-            level = trade_level(spaced)
+        level = worker_skill_level(worker)
         if level != FOREMAN:
             continue
         rows.append(
@@ -75,10 +68,10 @@ def list_foremen(
     user=Depends(require_any_authorized),
     db: Session = Depends(get_db),
 ):
-    """Foremen of the project — the checkbox source for the roster screen."""
+    """Managed foremen available for the project's inspection checklist."""
     pid = _project_id_param(project_id)
-    project_for_user(db, user, pid)
-    return _foreman_rows(db, pid)
+    project_for_user(db, user, pid, manager_only=True)
+    return _foreman_rows(db, user.manager_id)
 
 
 @router.get("/roster", response_model=List[InspectionRosterRow])
@@ -107,8 +100,9 @@ def replace_roster(
     """Full replacement of the roster (the UI is a checklist, not a diff).
 
     Unticked foremen are deactivated rather than deleted so yesterday's completed
-    inspections stay readable.  Any id that is unknown, belongs to another project
-    or is not a foreman rejects the whole request — nothing is half written.
+    inspections stay readable. At most one managed foreman can be selected.
+    Existing entries can be retained even after a skill-level change. Selected
+    workers are added to this project if necessary.
     """
     pid = _project_id_param(project_id or payload.project_id)
     project_for_user(db, user, pid, manager_only=True)
