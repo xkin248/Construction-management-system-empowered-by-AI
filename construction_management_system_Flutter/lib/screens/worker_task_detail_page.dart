@@ -176,8 +176,11 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
               TextButton(
                 onPressed: () async {
                   try {
-                    final shot = await PhotoCapture.takeEvidencePhoto();
+                    final shot = await PhotoCapture.takeEvidencePhoto(ctx);
+                    if (!ctx.mounted) return;
                     setLocal(() => photoShot = shot);
+                  } on PhotoCaptureException catch (e) {
+                    if (!e.cancelled) toast(e.message);
                   } catch (e) {
                     toast('$e');
                   }
@@ -235,9 +238,9 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
   Future<void> _markCompleted() async {
     CapturedPhoto photo;
     try {
-      photo = await PhotoCapture.takeEvidencePhoto();
+      photo = await PhotoCapture.takeEvidencePhoto(context);
     } on PhotoCaptureException catch (e) {
-      toast(e.message);
+      if (!e.cancelled) toast(e.message);
       return;
     } catch (e) {
       toast('$e');
@@ -351,8 +354,9 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     // Whitelisted against the [TradeLevels] whitelist: a dirty `trade` (e.g.
     // "426788") must render as the "—" placeholder instead of reaching the screen.
     final tradeLabel = wTradeLabel(t['trade'] ?? t['required_skill']);
-    final trade =
-        tradeLabel.isNotEmpty ? tradeLabel : wTradeLabel(t['required_specialty']);
+    final trade = tradeLabel.isNotEmpty
+        ? tradeLabel
+        : wTradeLabel(t['required_specialty']);
     final photoUrl = (t['completion_photo_url'] ?? '').toString();
     final taskId = (t['task_id'] as num?)?.toInt();
     final pct = _progress;
@@ -361,7 +365,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
-
         // Title block: task name + project + status pill.
         Container(
           padding: const EdgeInsets.all(16),
@@ -432,12 +435,22 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
         if (_isSubmittedState && !_isClosed) _reviewBanner(),
         if (_isClosed) _reviewBanner(isClosed: true),
         if (_isRejected) _reviewBanner(isRejected: true),
-        if (t['completion_assignee_worker_id'] != null && !_isClosed && !_isSubmittedState)
+        if (t['completion_assignee_worker_id'] != null &&
+            !_isClosed &&
+            !_isSubmittedState)
           _card(
             title: wT(en: 'Completion photo', ms: 'Foto penyiapan', zh: '完成照片'),
             child: Text(_canSubmitCompletion
-                ? wT(en: 'Your manager asked you to take and submit the completion photo.', ms: 'Pengurus meminta anda mengambil dan menghantar foto penyiapan.', zh: '经理指定你拍摄并提交完成照片。')
-                : wT(en: 'Your manager assigned another worker to submit the completion photo.', ms: 'Pengurus telah memilih pekerja lain untuk menghantar foto penyiapan.', zh: '经理已指定其他工人提交完成照片。')),
+                ? wT(
+                    en:
+                        'Your manager asked you to take and submit the completion photo.',
+                    ms:
+                        'Pengurus meminta anda mengambil dan menghantar foto penyiapan.',
+                    zh: '经理指定你拍摄并提交完成照片。')
+                : wT(
+                    en: 'Your manager assigned another worker to submit the completion photo.',
+                    ms: 'Pengurus telah memilih pekerja lain untuk menghantar foto penyiapan.',
+                    zh: '经理已指定其他工人提交完成照片。')),
           ),
 
         _card(
@@ -669,9 +682,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
     }
     if (isClosed) {
       title = wT(
-          en: 'Approved by manager',
-          ms: 'Diluluskan pengurus',
-          zh: 'Approved');
+          en: 'Approved by manager', ms: 'Diluluskan pengurus', zh: 'Approved');
       body = wT(
         en: 'Your photo evidence was accepted. This task is complete.',
         ms: 'Bukti foto anda diterima. Tugasan ini selesai.',
@@ -783,8 +794,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             label: wT(en: 'Start Task', ms: 'Mula Tugasan', zh: '开始任务'),
             icon: Icons.play_arrow_rounded,
             loading: _busy,
-            loadingLabel:
-                wT(en: 'Starting…', ms: 'Memulakan…', zh: '正在开始…'),
+            loadingLabel: wT(en: 'Starting…', ms: 'Memulakan…', zh: '正在开始…'),
             onPressed: _busy ? null : _startTask,
             height: 52,
           ),
@@ -804,8 +814,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             label: wT(en: 'Mark as Completed', ms: 'Tanda Selesai', zh: '标记完成'),
             icon: Icons.check_circle_outline_rounded,
             loading: _busy,
-            loadingLabel:
-                wT(en: 'Submitting…', ms: 'Menghantar…', zh: '正在提交…'),
+            loadingLabel: wT(en: 'Submitting…', ms: 'Menghantar…', zh: '正在提交…'),
             onPressed: _busy || !_canSubmitCompletion ? null : _markCompleted,
             height: 52,
           ),

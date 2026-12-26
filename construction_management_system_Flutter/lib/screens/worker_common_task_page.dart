@@ -65,7 +65,8 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
       _error = null;
     });
     try {
-      final photo = await PhotoCapture.takeEvidencePhoto();
+      final photo = await PhotoCapture.takeEvidencePhoto(context);
+      if (!mounted) return;
       final r = await ApiService().completeCommonTask(
         widget.instanceId,
         photoBase64: photo.base64,
@@ -136,7 +137,9 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
         title: Text(
           title,
           style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
       ),
       body: SafeArea(
@@ -156,7 +159,7 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
                   worker: true,
                 ),
                 const SizedBox(height: 14),
-                                _statusBlock(color),
+                _statusBlock(color),
                 const SizedBox(height: 14),
                 _ruleBox(),
                 if (_error != null) ...[
@@ -194,7 +197,8 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
       decoration: BoxDecoration(
         color: AppColors.bgCard,
         borderRadius: AppRadius.rLg,
-        border: Border.all(color: _done ? color : AppColors.border, width: _done ? 2 : 1),
+        border: Border.all(
+            color: _done ? color : AppColors.border, width: _done ? 2 : 1),
       ),
       child: Column(children: [
         Container(
@@ -215,11 +219,15 @@ class _WorkerCommonTaskPageState extends State<WorkerCommonTaskPage> {
           _done
               ? wT(en: 'DONE', ms: 'SIAP', zh: '已完成')
               : wT(en: 'NOT DONE', ms: 'BELUM', zh: '待完成'),
-          style: GoogleFonts.inter(fontSize: 30, fontWeight: FontWeight.w900, color: color),
+          style: GoogleFonts.inter(
+              fontSize: 30, fontWeight: FontWeight.w900, color: color),
         ),
         if (_doneAt != null) ...[
           const SizedBox(height: 8),
-          WChip(icon: Icons.schedule_rounded, label: _doneAt!, color: AppColors.blue),
+          WChip(
+              icon: Icons.schedule_rounded,
+              label: _doneAt!,
+              color: AppColors.blue),
         ],
       ]),
     );

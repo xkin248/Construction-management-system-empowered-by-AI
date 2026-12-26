@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../services/device_permission_service.dart';
+import '../widgets/location_permission_prompt.dart';
 
 /// Platform-safe wrapper for GPS location.
 /// Returns null on web or if permission is denied.
@@ -12,8 +14,9 @@ class GeoHelper {
     return Geolocator.isLocationServiceEnabled();
   }
 
-  static Future<Map<String, double>?> getCurrentPosition() async {
-    final fix = await getCurrentFix();
+  static Future<Map<String, double>?> getCurrentPosition(
+      BuildContext context) async {
+    final fix = await getCurrentFix(context);
     if (fix == null) return null;
     return {'lat': fix.lat, 'lng': fix.lng};
   }
@@ -21,10 +24,10 @@ class GeoHelper {
   /// Same fix as [getCurrentPosition] but keeps the anti-fraud signals the
   /// backend validates (`accuracy_m`, `is_mock_location`), so check-in/out
   /// callers never have to query the GPS twice.
-  static Future<GeoFix?> getCurrentFix() async {
+  static Future<GeoFix?> getCurrentFix(BuildContext context) async {
     if (kIsWeb) return null;
 
-    final permission = await DevicePermissionService.requestLocation();
+    final permission = await requestLocationWithPrompt(context);
     if (permission != DevicePermissionState.granted) return null;
 
     final pos = await Geolocator.getCurrentPosition(

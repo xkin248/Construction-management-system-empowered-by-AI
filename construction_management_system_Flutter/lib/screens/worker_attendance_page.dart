@@ -15,6 +15,7 @@ import '../services/device_permission_service.dart';
 import '../services/photo_capture.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
+import '../widgets/location_permission_prompt.dart';
 import '../widgets/worker_ui.dart';
 
 /// Attendance / clock-in, rebuilt to the current UI reference sheet.
@@ -265,11 +266,17 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   Future<void> _locate() async {
     setState(() {
       _locating = true;
+      _lat = null;
+      _lng = null;
+      _accuracy = null;
+      _distance = null;
+      _inside = false;
+      _mockLocation = false;
       if (_fault != _Fault.outside) _fault = _Fault.none;
       _cameraSettingsRequired = false;
     });
     try {
-      final permission = await DevicePermissionService.requestLocation();
+      final permission = await requestLocationWithPrompt(context);
       if (permission != DevicePermissionState.granted) {
         if (!mounted) return;
         setState(() {
@@ -314,12 +321,13 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     });
     CapturedPhoto shot;
     try {
-      shot = await PhotoCapture.takeSelfie();
+      shot = await PhotoCapture.takeSelfie(context);
       // Stamp the shutter moment right away: it is what the backend compares
       // against `now` to prove the selfie is fresh.
       _photoTakenAtUtc = DateTime.now().toUtc();
     } on PhotoCaptureException catch (e) {
       if (!mounted) return;
+      if (e.cancelled) return;
       setState(() {
         _fault = e.permissionDenied ? _Fault.cameraDenied : _Fault.unknown;
         _cameraSettingsRequired = e.settingsRequired;
@@ -351,6 +359,31 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     if (_projectId == null || _lat == null || _lng == null || _photo == null)
       return;
     if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final permission = await requestLocationWithPrompt(context);
+      if (!mounted) return;
+      if (permission != DevicePermissionState.granted) {
+        setState(() {
+          _lat = null;
+          _lng = null;
+          _distance = null;
+          _inside = false;
+          _fault = switch (permission) {
+            DevicePermissionState.serviceDisabled => _Fault.gpsOff,
+            DevicePermissionState.permanentlyDenied => _Fault.permForever,
+            _ => _Fault.permDenied,
+          };
+        });
+        return;
+      }
+    } catch (_) {
+      if (mounted) setState(() => _fault = _Fault.unknown);
+      return;
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+    if (!mounted || _lat == null || _lng == null || !_inside) return;
     // Mirror the server's anti-fraud rules locally so a request that would be
     // rejected with 400 never leaves the device.
     final precheck = _precheckFault();

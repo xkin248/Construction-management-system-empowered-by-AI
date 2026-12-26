@@ -67,7 +67,8 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
 
   void _addLine() {
     if (_lines.length >= 20) {
-      toast(wT(en: 'Maximum 20 tools', ms: 'Maksimum 20 alat', zh: '最多 20 件工具'));
+      toast(
+          wT(en: 'Maximum 20 tools', ms: 'Maksimum 20 alat', zh: '最多 20 件工具'));
       return;
     }
     setState(() => _lines.add(_ToolLine(_nextKey++)));
@@ -106,7 +107,8 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
       _error = null;
     });
     try {
-      final photo = await PhotoCapture.takeEvidencePhoto();
+      final photo = await PhotoCapture.takeEvidencePhoto(context);
+      if (!mounted) return;
       final r = await ApiService().toolboxTake(
         items: items,
         photoBase64: photo.base64,
@@ -182,7 +184,9 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
         title: Text(
           wT(en: 'TAKE TOOLS', ms: 'AMBIL ALAT', zh: '领取工具'),
           style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
       ),
       body: SafeArea(
@@ -192,18 +196,18 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
             Expanded(
               child: ListView(
                 children: [
-          AppPageIntro(
-            icon: Icons.add_circle_outline_rounded,
-            enTitle: 'TAKE TOOLS',
-            msTitle: 'AMBIL ALAT',
-            zhTitle: '领取工具',
-            enSubtitle: 'Add tools, then take a photo',
-            msSubtitle: 'Tambah alat, kemudian ambil gambar',
-            zhSubtitle: '添加工具后拍照提交',
-            worker: true,
-          ),
-          const SizedBox(height: 14),
-          for (final line in _lines) ...[
+                  AppPageIntro(
+                    icon: Icons.add_circle_outline_rounded,
+                    enTitle: 'TAKE TOOLS',
+                    msTitle: 'AMBIL ALAT',
+                    zhTitle: '领取工具',
+                    enSubtitle: 'Add tools, then take a photo',
+                    msSubtitle: 'Tambah alat, kemudian ambil gambar',
+                    zhSubtitle: '添加工具后拍照提交',
+                    worker: true,
+                  ),
+                  const SizedBox(height: 14),
+                  for (final line in _lines) ...[
                     _lineCard(line),
                     const SizedBox(height: 10),
                   ],
@@ -218,7 +222,8 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
                   const SizedBox(height: 12),
                   if (_error != null)
                     WErrorHint(
-                      title: wT(en: 'CHECK AGAIN', ms: 'SEMAK SEMULA', zh: '请再检查'),
+                      title:
+                          wT(en: 'CHECK AGAIN', ms: 'SEMAK SEMULA', zh: '请再检查'),
                       hint: _error!,
                     ),
                   const SizedBox(height: 8),
@@ -266,14 +271,19 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
             child: TextField(
               controller: line.name,
               style: GoogleFonts.inter(
-                  fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary),
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
                 isDense: true,
                 hintText: wT(en: 'Tool name', ms: 'Nama alat', zh: '工具名称'),
                 hintStyle: GoogleFonts.inter(
-                    fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMuted),
-                prefixIcon: Icon(Icons.handyman_rounded, size: 26, color: AppColors.accent),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textMuted),
+                prefixIcon: Icon(Icons.handyman_rounded,
+                    size: 26, color: AppColors.accent),
                 border: OutlineInputBorder(borderRadius: AppRadius.rMd),
               ),
             ),
@@ -297,7 +307,9 @@ class _WorkerToolboxTakePageState extends State<WorkerToolboxTakePage> {
               child: Text(
                 '${line.qty}',
                 style: GoogleFonts.inter(
-                    fontSize: 34, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                    fontSize: 34,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.textPrimary),
               ),
             ),
           ),

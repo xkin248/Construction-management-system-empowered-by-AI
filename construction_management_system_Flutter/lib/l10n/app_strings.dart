@@ -504,11 +504,28 @@ class AppStrings {
     'mgr.pendingApproval': ['Pending approval', 'Menunggu kelulusan'],
 
     // ============ GPS ============
+    'camera.confirmTitle': ['Open camera?', 'Buka kamera?'],
+    'camera.selfieBody': [
+      'Allow the camera to take an attendance selfie?',
+      'Benarkan kamera untuk mengambil swafoto kehadiran?'
+    ],
+    'camera.evidenceBody': [
+      'Allow the camera to take a photo for this record?',
+      'Benarkan kamera untuk mengambil foto bagi rekod ini?'
+    ],
+    'camera.confirm': ['Allow and take photo', 'Benarkan dan ambil foto'],
+    'camera.blockedTitle': ['Camera access blocked', 'Akses kamera disekat'],
+    'camera.blockedBody': [
+      'Allow camera access in the app settings, then try taking the photo again.',
+      'Benarkan akses kamera dalam tetapan aplikasi, kemudian cuba ambil foto semula.'
+    ],
+    'camera.openSettings': ['Open app settings', 'Buka tetapan aplikasi'],
     'gps.enableTitle': ['Enable GPS', 'Aktifkan GPS'],
     'gps.enableBody': [
-      'Enable GPS to record your attendance location.',
-      'Aktifkan GPS untuk merekod lokasi kehadiran anda.'
+      'Turn on device location in settings, then return here and tap Retry.',
+      'Aktifkan lokasi peranti dalam tetapan, kemudian kembali dan ketik Cuba semula.'
     ],
+    'gps.openSettings': ['Open location settings', 'Buka tetapan lokasi'],
     'gps.allow': ['Allow', 'Benarkan'],
     'gps.later': ['Later', 'Nanti'],
 
@@ -771,6 +788,17 @@ class AppStrings {
   /// blocking the build. Any new key added for the beginner-friendly UI must be
   /// added here as well.
   static const Map<String, String> _zh = {
+    'camera.confirmTitle': '打开相机？',
+    'camera.selfieBody': '是否同意打开相机拍摄考勤自拍？',
+    'camera.evidenceBody': '是否同意打开相机为此记录拍照？',
+    'camera.confirm': '同意并拍照',
+    'camera.blockedTitle': '相机权限已被禁用',
+    'camera.blockedBody': '请在应用设置中允许相机权限，然后重新拍照。',
+    'camera.openSettings': '打开应用设置',
+    'gps.enableTitle': '开启 GPS',
+    'gps.enableBody': '请在设置中开启设备定位，然后返回这里点击重试。',
+    'gps.openSettings': '打开定位设置',
+    'gps.later': '稍后',
     // Notifications (rewritten page, reports/issues removed)
     'notif.title': '通知',
     'notif.settingsTitle': '通知设置',

@@ -115,8 +115,8 @@ class _FenceMapState extends State<_FenceMap> {
 // ─────────────────────────────────────────────
 //  GPS helper (same pattern as attendance_geo_helper.dart)
 // ─────────────────────────────────────────────
-Future<Map<String, double>?> _getSiteGps() async {
-  return GeoHelper.getCurrentPosition();
+Future<Map<String, double>?> _getSiteGps(BuildContext context) async {
+  return GeoHelper.getCurrentPosition(context);
   /*
   if (kIsWeb) return null;
   try {
@@ -608,12 +608,18 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
 
   Future<void> _getGps() async {
     setState(() => _gpsLoading = true);
-    final pos = await _getSiteGps();
+    Map<String, double>? pos;
+    try {
+      pos = await _getSiteGps(context);
+    } catch (_) {
+      // A failed sensor or settings request follows the existing retry state.
+    }
     if (!mounted) return;
-    if (pos != null) {
+    final position = pos;
+    if (position != null) {
       setState(() {
-        _lat = pos['lat']!;
-        _lng = pos['lng']!;
+        _lat = position['lat']!;
+        _lng = position['lng']!;
         _hasGps = true;
         _gpsFailed = false;
         _gpsLoading = false;

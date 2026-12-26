@@ -141,7 +141,8 @@ class _DashboardPageState extends State<DashboardPage> {
       _supMsg = 'Getting your location...';
     });
     try {
-      final fix = await GeoHelper.getCurrentFix();
+      final fix = await GeoHelper.getCurrentFix(context);
+      if (!mounted) return;
       if (fix == null) {
         setState(() {
           _supMsg = 'Allow location and turn on GPS to check in.';
@@ -235,7 +236,8 @@ class _DashboardPageState extends State<DashboardPage> {
       _supMsg = 'Getting your location...';
     });
     try {
-      final fix = await GeoHelper.getCurrentFix();
+      final fix = await GeoHelper.getCurrentFix(context);
+      if (!mounted) return;
       if (fix == null) {
         setState(() {
           _supMsg = 'Location permission denied';
@@ -301,7 +303,8 @@ class _DashboardPageState extends State<DashboardPage> {
       _supMsg = 'Opening camera — take a photo of yourself on site...';
     });
     try {
-      final photo = await PhotoCapture.takeSelfie();
+      final photo = await PhotoCapture.takeSelfie(context);
+      if (!mounted) return null;
       // Stamp the shutter moment right away: it is what the backend compares
       // against `now` to prove the selfie is fresh.
       _supPhotoTakenAtUtc = DateTime.now().toUtc();
@@ -310,6 +313,7 @@ class _DashboardPageState extends State<DashboardPage> {
       });
       return photo;
     } on PhotoCaptureException catch (e) {
+      if (!mounted) return null;
       if (!e.cancelled) toast(e.message);
       setState(() {
         _supMsg = e.cancelled

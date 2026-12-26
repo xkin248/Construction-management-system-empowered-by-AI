@@ -18,7 +18,8 @@ class WorkerToolboxReturnPage extends StatefulWidget {
   const WorkerToolboxReturnPage({super.key});
 
   @override
-  State<WorkerToolboxReturnPage> createState() => _WorkerToolboxReturnPageState();
+  State<WorkerToolboxReturnPage> createState() =>
+      _WorkerToolboxReturnPageState();
 }
 
 class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
@@ -91,7 +92,8 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
       _error = null;
     });
     try {
-      final photo = await PhotoCapture.takeEvidencePhoto();
+      final photo = await PhotoCapture.takeEvidencePhoto(context);
+      if (!mounted) return;
       final r = await ApiService().toolboxReturn(
         issueIds: _selected.toList(),
         photoBase64: photo.base64,
@@ -167,7 +169,9 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
         title: Text(
           wT(en: 'RETURN TOOLS', ms: 'PULANG ALAT', zh: '归还工具'),
           style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
         actions: [
           IconButton(
@@ -183,22 +187,23 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
           child: Column(children: [
-          AppPageIntro(
-            icon: Icons.assignment_return_rounded,
-            enTitle: 'RETURN TOOLS',
-            msTitle: 'PULANG ALAT',
-            zhTitle: '归还工具',
-            enSubtitle: 'Select tools and take a return photo',
-            msSubtitle: 'Pilih alat dan ambil gambar',
-            zhSubtitle: '选择工具并拍照归还',
-            worker: true,
-          ),
-          const SizedBox(height: 14),
-          Expanded(child: _body()),
+            AppPageIntro(
+              icon: Icons.assignment_return_rounded,
+              enTitle: 'RETURN TOOLS',
+              msTitle: 'PULANG ALAT',
+              zhTitle: '归还工具',
+              enSubtitle: 'Select tools and take a return photo',
+              msSubtitle: 'Pilih alat dan ambil gambar',
+              zhSubtitle: '选择工具并拍照归还',
+              worker: true,
+            ),
+            const SizedBox(height: 14),
+            Expanded(child: _body()),
             const SizedBox(height: 10),
             WBigAction(
               icon: Icons.photo_camera_rounded,
-              label: wT(en: 'PHOTO & RETURN', ms: 'GAMBAR & PULANG', zh: '拍照归还'),
+              label:
+                  wT(en: 'PHOTO & RETURN', ms: 'GAMBAR & PULANG', zh: '拍照归还'),
               color: AppColors.green,
               height: 96,
               busy: _busy,
@@ -227,8 +232,8 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
       return Center(
         child: WEmpty(
           icon: Icons.inventory_2_rounded,
-          title: wT(
-              en: 'No tools out', ms: 'Tiada alat keluar', zh: '没有未归还的工具'),
+          title:
+              wT(en: 'No tools out', ms: 'Tiada alat keluar', zh: '没有未归还的工具'),
           actionLabel: wT(en: 'REFRESH', ms: 'MUAT SEMULA', zh: '刷新'),
           onAction: _load,
         ),
@@ -319,7 +324,9 @@ class _WorkerToolboxReturnPageState extends State<WorkerToolboxReturnPage> {
             Text(
               'x$qty',
               style: GoogleFonts.inter(
-                  fontSize: 26, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary),
             ),
           ]),
         ),

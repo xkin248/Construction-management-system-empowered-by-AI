@@ -373,7 +373,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       double? inAccuracy;
       bool inMocked = false;
       {
-        final fix = await GeoHelper.getCurrentFix();
+        final fix = await GeoHelper.getCurrentFix(context);
+        if (!mounted) return;
         if (fix == null) {
           setState(() {
             _statusMsg = kIsWeb
@@ -488,10 +489,12 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     setState(() =>
         _statusMsg = 'Opening camera — take a photo of yourself on site...');
     try {
-      final photo = await PhotoCapture.takeSelfie();
+      final photo = await PhotoCapture.takeSelfie(context);
+      if (!mounted) return null;
       setState(() => _statusMsg = 'Photo captured, submitting check-in...');
       return photo;
     } on PhotoCaptureException catch (e) {
+      if (!mounted) return null;
       if (!e.cancelled) toast(e.message);
       setState(() {
         _statusMsg = e.cancelled
@@ -521,7 +524,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       double? outAccuracy;
       bool outMocked = false;
       {
-        final fix = await GeoHelper.getCurrentFix();
+        final fix = await GeoHelper.getCurrentFix(context);
+        if (!mounted) return;
         if (fix == null) {
           setState(() {
             _checkInError = true;

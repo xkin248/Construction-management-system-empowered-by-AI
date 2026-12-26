@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../l10n/app_strings.dart';
 import 'device_permission_service.dart';
 
 /// A captured photo ready to be posted as base64 to the backend.
@@ -64,17 +66,28 @@ class PhotoCapture {
   /// Throws [PhotoCaptureException] with `cancelled = true` when the user backs
   /// out, and with a readable message when the camera is unavailable, so callers
   /// can show a localised hint instead of a raw platform error.
-  static Future<CapturedPhoto> takeSelfie() => _take(preferFrontCamera: true);
+  static Future<CapturedPhoto> takeSelfie(BuildContext context) =>
+      _take(context, preferFrontCamera: true);
 
   /// Opens the camera for task-completion evidence (rear camera by default).
-  static Future<CapturedPhoto> takeEvidencePhoto() =>
-      _take(preferFrontCamera: false);
+  static Future<CapturedPhoto> takeEvidencePhoto(BuildContext context) =>
+      _take(context, preferFrontCamera: false);
 
-  static Future<CapturedPhoto> _take({required bool preferFrontCamera}) async {
+  static Future<CapturedPhoto> _take(BuildContext context,
+      {required bool preferFrontCamera}) async {
+    final agreed =
+        await confirmCameraCapture(context, selfie: preferFrontCamera);
+    if (!agreed || !context.mounted) {
+      throw PhotoCaptureException('Photo was cancelled', cancelled: true);
+    }
     final cameraPermission = await DevicePermissionService.requestCamera();
+    if (!context.mounted) {
+      throw PhotoCaptureException('Photo was cancelled', cancelled: true);
+    }
     if (cameraPermission != DevicePermissionState.granted) {
       final settingsRequired =
           cameraPermission == DevicePermissionState.permanentlyDenied;
+      if (settingsRequired) await _showCameraSettings(context);
       throw PhotoCaptureException(
         settingsRequired
             ? 'Camera permission is blocked. Open system settings to allow camera access.'
@@ -134,4 +147,55 @@ class PhotoCapture {
     // image_picker re-encodes to JPEG when imageQuality / maxWidth is set.
     return 'image/jpeg';
   }
+}
+
+/// Consent is requested for each capture, even if OS permission was granted.
+Future<bool> confirmCameraCapture(BuildContext context,
+    {required bool selfie}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(AppStrings.t('camera.confirmTitle')),
+      content: Text(
+          AppStrings.t(selfie ? 'camera.selfieBody' : 'camera.evidenceBody')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(AppStrings.t('common.cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: Text(AppStrings.t('camera.confirm')),
+        ),
+      ],
+    ),
+  );
+  return result == true;
+}
+
+Future<void> _showCameraSettings(BuildContext context) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(AppStrings.t('camera.blockedTitle')),
+      content: Text(AppStrings.t('camera.blockedBody')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(AppStrings.t('common.cancel')),
+        ),
+        TextButton(
+          onPressed: () async {
+            try {
+              await DevicePermissionService.openAppSettings();
+            } catch (_) {
+              // The user can still open the app's settings manually.
+            }
+            if (dialogContext.mounted) Navigator.pop(dialogContext);
+          },
+          child: Text(AppStrings.t('camera.openSettings')),
+        ),
+      ],
+    ),
+  );
 }
