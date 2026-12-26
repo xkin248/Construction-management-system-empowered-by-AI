@@ -24,8 +24,16 @@ class QuickActionsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = [
       (Icons.add_task_rounded, AppStrings.t('dash.actionNewTask'), onNewTask),
-      (Icons.person_add_alt_1_rounded, AppStrings.t('dash.actionAddWorker'), onAddWorker),
-      (Icons.notifications_active_outlined, AppStrings.t('dash.actionNotifications'), onNotifications),
+      (
+        Icons.person_add_alt_1_rounded,
+        AppStrings.t('dash.actionNewWorker'),
+        onAddWorker
+      ),
+      (
+        Icons.notifications_active_outlined,
+        AppStrings.t('dash.actionNotifications'),
+        onNotifications
+      ),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SectionHeader(AppStrings.t('dash.quickActions')),
@@ -66,36 +74,40 @@ class QuickActionTile extends StatelessWidget {
     return semanticTapTarget(
       label: label,
       child: Material(
-      color: AppColors.bgCard,
-      borderRadius: AppRadius.rMd,
-      child: InkWell(
-        borderRadius: AppRadius.rMd,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-          decoration: BoxDecoration(
+          color: AppColors.bgCard,
+          borderRadius: AppRadius.rMd,
+          child: InkWell(
             borderRadius: AppRadius.rMd,
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: AppColors.accentLight, borderRadius: AppRadius.rSm),
-              child: Icon(icon, size: 19, color: AppColors.accent),
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.rMd,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                      color: AppColors.accentLight,
+                      borderRadius: AppRadius.rSm),
+                  child: Icon(icon, size: 19, color: AppColors.accent),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary),
+                ),
+              ]),
             ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            ),
-          ]),
-        ),
-      )),
+          )),
     );
   }
 }
