@@ -55,7 +55,12 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
       final name = (me['full_name'] ?? me['name'] ?? '').toString().trim();
       final initials = name.isEmpty
           ? '?'
-          : name.split(RegExp(r'\s+')).take(2).map((part) => part[0]).join().toUpperCase();
+          : name
+              .split(RegExp(r'\s+'))
+              .take(2)
+              .map((part) => part[0])
+              .join()
+              .toUpperCase();
       if (mounted) setState(() => _profileInitials = initials);
     } catch (_) {
       // The avatar is decorative; the worker shell remains usable offline.
@@ -63,7 +68,8 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
   }
 
   void _openProfile() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage()));
+    Navigator.push(
+        context, MaterialPageRoute(builder: (_) => const ProfilePage()));
   }
 
   /// English is the first-run language for every role. The one-time marker
@@ -93,10 +99,10 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
     setState(() => idx = i);
   }
 
-  List<Widget> _buildPages() => const [
-        WorkerDashboardPage(),
-        WorkerTasksPage(),
-        WorkerProfilePage(),
+  List<Widget> _buildPages() => [
+        WorkerDashboardPage(onNavigate: (index, _) => _go(index)),
+        const WorkerTasksPage(),
+        const WorkerProfilePage(),
       ];
 
   Future<void> _openAlerts() async {
@@ -140,7 +146,8 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
                 gradient: AppColors.brandGradient,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(Icons.architecture_rounded, size: 16, color: AppColors.onAccent),
+              child: Icon(Icons.architecture_rounded,
+                  size: 16, color: AppColors.onAccent),
             ),
             const SizedBox(width: 8),
           ],
@@ -150,7 +157,9 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                  color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w900),
+                  color: AppColors.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900),
             ),
           ),
         ]),
@@ -158,7 +167,8 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
           Stack(children: [
             IconButton(
               iconSize: 26,
-              icon: Icon(Icons.notifications_none_rounded, color: AppColors.textSecondary),
+              icon: Icon(Icons.notifications_none_rounded,
+                  color: AppColors.textSecondary),
               tooltip: wT(en: 'ALERTS', ms: 'AMARAN', zh: '通知'),
               onPressed: _openAlerts,
             ),
@@ -208,10 +218,12 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
                 wT(en: 'HOME', ms: 'UTAMA', zh: '首页')),
             _navItem(kWorkerTabTasks, Icons.assignment_rounded,
                 wT(en: 'TASKS', ms: 'TUGASAN', zh: '任务')),
-            if (_showLegacyTabs) _navItem(kWorkerTabAttendance, Icons.fingerprint_rounded,
-                wT(en: 'ATTEND', ms: 'HADIR', zh: '考勤')),
-            if (_showLegacyTabs) _navItem(kWorkerTabSafety, Icons.health_and_safety_rounded,
-                wT(en: 'SAFETY', ms: 'SELAMAT', zh: '安全')),
+            if (_showLegacyTabs)
+              _navItem(kWorkerTabAttendance, Icons.fingerprint_rounded,
+                  wT(en: 'ATTEND', ms: 'HADIR', zh: '考勤')),
+            if (_showLegacyTabs)
+              _navItem(kWorkerTabSafety, Icons.health_and_safety_rounded,
+                  wT(en: 'SAFETY', ms: 'SELAMAT', zh: '安全')),
             _navItem(kWorkerTabProfile, Icons.person_rounded,
                 wT(en: 'ME', ms: 'SAYA', zh: '我的')),
           ]),
@@ -231,13 +243,15 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
                 decoration: BoxDecoration(
                   color: active ? AppColors.accentLight : AppColors.transparent,
                   borderRadius: AppRadius.rPill,
                 ),
                 child: Icon(icon,
-                    size: 23, color: active ? AppColors.accentText : AppColors.textMuted),
+                    size: 23,
+                    color: active ? AppColors.accentText : AppColors.textMuted),
               ),
               const SizedBox(height: 3),
               Text(label,
@@ -246,7 +260,8 @@ class _WorkerHomeShellState extends State<WorkerHomeShell> {
                   style: GoogleFonts.inter(
                       fontSize: 11,
                       fontWeight: active ? FontWeight.w900 : FontWeight.w600,
-                      color: active ? AppColors.accentText : AppColors.textMuted)),
+                      color:
+                          active ? AppColors.accentText : AppColors.textMuted)),
             ],
           ),
         ),

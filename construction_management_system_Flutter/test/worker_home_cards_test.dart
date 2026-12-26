@@ -1,0 +1,102 @@
+import 'package:buildsmart/screens/worker_dashboard_page.dart';
+import 'package:buildsmart/screens/worker_safety_page.dart';
+import 'package:buildsmart/screens/worker_tasks_page.dart';
+import 'package:buildsmart/services/api_service.dart';
+import 'package:buildsmart/widgets/worker_common_task_card.dart';
+import 'package:buildsmart/widgets/worker_ui.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'project_id': 42});
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  InterceptorsWrapper mockApi(List<RequestOptions> requests) =>
+      InterceptorsWrapper(onRequest: (options, handler) {
+        requests.add(options);
+        dynamic data = <String, dynamic>{};
+        if (options.path == '/projects') {
+          data = [
+            {'project_id': 42, 'project_name': 'Site 42'}
+          ];
+        } else if (options.path == '/worker/task-board') {
+          data = {
+            'tasks': [
+              {'task_id': 8, 'task_name': 'plumber', 'status': 'pending'}
+            ]
+          };
+        } else if (options.path == '/common-tasks/today') {
+          data = {
+            'tasks': [
+              {
+                'instance_id': 1,
+                'project_id': 42,
+                'task_kind': 'housekeeping',
+                'status': 'pending'
+              }
+            ]
+          };
+        } else if (options.path == '/auth/me') {
+          data = {'worker_id': 1, 'name': 'Worker'};
+        } else if (options.path.contains('outstanding')) {
+          data = <dynamic>[];
+        }
+        handler.resolve(
+            Response(requestOptions: options, data: data, statusCode: 200));
+      });
+
+  testWidgets('home hides daily and task preview cards and opens tasks',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final requests = <RequestOptions>[];
+    final api = ApiService()..init();
+    final interceptor = mockApi(requests);
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    int? tab;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: WorkerDashboardPage(onNavigate: (index, _) => tab = index))));
+    await tester.pumpAndSettle();
+    expect(find.byType(WCommonTaskCard), findsNothing);
+    expect(find.byType(WTaskRow), findsNothing);
+    expect(find.text('plumber'), findsNothing);
+    await tester.ensureVisible(find.text('ALL TASKS'));
+    await tester.tap(find.text('ALL TASKS'));
+    expect(tab, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('daily tasks remain reachable for the selected project',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final requests = <RequestOptions>[];
+    final api = ApiService()..init();
+    final interceptor = mockApi(requests);
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: WorkerTasksPage())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DAILY TASKS'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkerSafetyPage), findsOneWidget);
+    expect(find.text('Housekeeping'), findsOneWidget);
+    expect(
+        requests
+            .lastWhere((r) => r.path == '/common-tasks/today')
+            .queryParameters['project_id'],
+        42);
+  });
+}

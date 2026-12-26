@@ -305,6 +305,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
 
   /// Open the worker task detail page; refresh the board when it reports a
   /// status/progress change so the card and the record never diverge.
+  // ignore: unused_element
   Future<void> _openTask(Map<String, dynamic> task) async {
     final id = task['task_id'] ?? task['id'];
     final taskId = id is int ? id : int.tryParse(id?.toString() ?? '');
@@ -769,8 +770,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           const SizedBox(height: 14),
           _numbersRow(),
           const SizedBox(height: 10),
-          _commonTasksSection(),
-          const SizedBox(height: 16),
           _tasksSection(),
         ],
       ),
@@ -815,6 +814,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   }
 
   // ──────────────── 0. today's jobs (big icon cards) ────────────────
+  // ignore: unused_element
   Widget _commonTasksSection() {
     final doneCount = _commonTasks.where(_isCommonDone).length;
 
@@ -1261,31 +1261,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         onRetry: _loadTaskBoard,
       );
     }
-    final tasks = ((_taskBoard?['tasks'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
-    if (tasks.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
-          color: AppColors.bgCard,
-          borderRadius: AppRadius.rLg,
-          border: Border.all(color: AppColors.border),
-        ),
-        child: WEmpty(
-          icon: Icons.check_circle_outline_rounded,
-          title: wT(en: 'NO TASKS', ms: 'TIADA TUGASAN', zh: '暂无任务'),
-          actionLabel: wT(en: 'REFRESH', ms: 'MUAT SEMULA', zh: '刷新'),
-          onAction: _loadTaskBoard,
-        ),
-      );
-    }
-    final preview = tasks.take(3).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ...preview.map((t) => Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: WTaskRow(task: t, onTap: () => _openTask(t)),
-          )),
       WBigAction(
         icon: Icons.list_alt_rounded,
         label: wT(en: 'ALL TASKS', ms: 'SEMUA', zh: '全部任务'),

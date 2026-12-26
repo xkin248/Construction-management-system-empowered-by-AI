@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../widgets/app_page_intro.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -56,7 +57,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
 
   bool _isDone(Map<String, dynamic> t) {
     final s = (t['status'] ?? '').toString().toLowerCase();
-    return s == 'done' || s == 'completed';
+    return s == 'done' || s == 'completed' || s == 'approved';
   }
 
   Future<void> _load() async {
@@ -82,7 +83,24 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
         // identity lookup is best-effort: the checklist still loads
       }
 
-      final r = await ApiService().commonTasksToday();
+      final preferences = await SharedPreferences.getInstance();
+      final selectedProjectId = preferences.getInt('project_id');
+      if (selectedProjectId != null) {
+        _projectName = '';
+        try {
+          final projects = await ApiService().getProjects();
+          for (final project in projects) {
+            if (project is Map && project['project_id'] == selectedProjectId) {
+              _projectName = (project['project_name'] ?? '').toString();
+              break;
+            }
+          }
+        } catch (_) {
+          // The checklist endpoint remains authoritative about project access.
+        }
+      }
+      final r =
+          await ApiService().commonTasksToday(projectId: selectedProjectId);
       final raw = r['tasks'];
       final list = <Map<String, dynamic>>[];
       if (raw is List) {

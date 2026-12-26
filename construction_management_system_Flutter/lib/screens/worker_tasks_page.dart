@@ -10,6 +10,7 @@ import '../widgets/loading_skeleton.dart';
 import '../widgets/w_status_chip.dart';
 import '../widgets/worker_ui.dart';
 import 'worker_task_detail_page.dart';
+import 'worker_safety_page.dart';
 
 /// Worker task list (spec A5).
 ///
@@ -166,6 +167,14 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
           worker: true,
         ),
         const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => const WorkerSafetyPage(),
+          )),
+          icon: const Icon(Icons.health_and_safety_outlined),
+          label: Text(wT(en: 'DAILY TASKS', ms: 'TUGASAN HARIAN', zh: '????')),
+        ),
+        const SizedBox(height: 12),
         _tabs(),
         const SizedBox(height: 12),
         Expanded(child: _body(visible)),
