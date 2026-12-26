@@ -9,7 +9,7 @@ Covered here, one block per change:
   over-limit upload leaves no temporary file behind)
 * notification dedupe (``dedupe_key`` unique index, ``None`` on the loser,
   NULL keys stay repeatable, sweeper key format)
-* attendance anti-fraud (mock GPS / imprecise fix / replayed or future photo are
+* attendance anti-fraud (mock GPS / replayed or future photo are
   rejected *before* any ``AttendanceLog`` row is written)
 * JWT revocation via ``token_version`` (bumped counter kills older tokens,
   tokens without a ``tv`` claim keep working until a bump)
@@ -407,12 +407,53 @@ def test_check_in_rejects_mock_location(api_client, db, worker, project):
     assert db.query(AttendanceLog).count() == 0
 
 
-def test_check_in_rejects_imprecise_gps_fix(api_client, db, worker, project):
-    resp = _post_check_in(api_client, db, worker, project, accuracy_m=80)
+def test_approximate_location_inside_configured_radius_is_accepted(api_client, db, worker, project, upload_root):
+    project.fence_radius = 500
+    db.commit()
+    # About 111 m from the centre, with deliberately coarse reported accuracy.
+    resp = _post_check_in(api_client, db, worker, project,
+                          lat=3.1400, accuracy_m=3000, photo_base64="/9j/")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "checked_in"
+    db.expire_all()
+    assert db.query(AttendanceLog).one().in_verified is True
 
+
+def test_approximate_location_outside_configured_radius_is_rejected(api_client, db, worker, project, upload_root):
+    project.fence_radius = 500
+    db.commit()
+    # Accuracy does not enlarge the 500 m boundary.
+    resp = _post_check_in(api_client, db, worker, project,
+                          lat=3.1450, accuracy_m=3000, photo_base64="/9j/")
     assert resp.status_code == 400, resp.text
-    assert "gps" in resp.json()["detail"].lower()
-    assert db.query(AttendanceLog).count() == 0
+    assert "allowed range 500m" in resp.json()["detail"]
+    assert db.query(AttendanceLog).one().status == "rejected"
+
+
+def test_geofence_at_zero_latitude_is_not_skipped(api_client, db, worker, project, upload_root):
+    project.center_lat = 0
+    project.center_lng = 101.6869
+    project.fence_radius = 500
+    db.commit()
+    resp = _post_check_in(api_client, db, worker, project,
+                          lat=0.01, accuracy_m=3000, photo_base64="/9j/")
+    assert resp.status_code == 400, resp.text
+    assert "outside the site geofence" in resp.json()["detail"]
+
+
+def test_approximate_checkout_and_mock_protection(api_client, db, worker, project, upload_root):
+    checked = _post_check_in(api_client, db, worker, project, accuracy_m=3000, photo_base64="/9j/")
+    assert checked.status_code == 200, checked.text
+    headers = {"Authorization": f"Bearer {mk_tok(worker.email, 'worker', tv=0)}"}
+    body = {"lat": 3.139, "lng": 101.6869, "accuracy_m": 3000}
+    fake = api_client.post(f"{API}/attendance/worker/check-out", json={**body, "is_mock_location": True}, headers=headers)
+    assert fake.status_code == 400, fake.text
+    assert db.query(AttendanceLog).one().status == "checked_in"
+    checked_out = api_client.post(f"{API}/attendance/worker/check-out", json=body, headers=headers)
+    assert checked_out.status_code == 200, checked_out.text
+    assert checked_out.json()["status"] == "checked_out"
+    db.expire_all()
+    assert db.query(AttendanceLog).one().out_verified is True
 
 
 def test_check_in_rejects_stale_photo(api_client, db, worker, project):

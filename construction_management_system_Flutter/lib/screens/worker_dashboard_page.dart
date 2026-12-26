@@ -32,9 +32,6 @@ class WorkerDashboardPage extends StatefulWidget {
 }
 
 class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
-  /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
-  static const double _maxAccuracyM = 50;
-
   /// Drives the always-available scrollbar of the dashboard scroll view.
   final ScrollController _scrollCtrl = ScrollController();
 
@@ -410,9 +407,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       _statusMsg = 'Getting your location...';
     });
     try {
-      // Same contract as _doCheckOut: the backend refuses mock fixes, accuracy
-      // worse than ATTENDANCE_MAX_GPS_ACCURACY_M (50 m) and stale evidence, so
-      // this entry point must report accuracy / mock flag / photo time too.
+      // Send the device position and accuracy; the server checks the
+      // reported position against the configured project radius.
       double inLat;
       double inLng;
       double? inAccuracy;
@@ -436,9 +432,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         inMocked = fix.isMocked;
         // Mirror the server's anti-fraud gate locally so a request that would
         // be refused with 400 never leaves the device.
-        if (inMocked || (inAccuracy != null && inAccuracy > _maxAccuracyM)) {
-          final blockedMsg = AppStrings.t(
-              inMocked ? 'att.mockLocationBlocked' : 'att.gpsAccuracyBlocked');
+        if (inMocked) {
+          final blockedMsg = AppStrings.t('att.mockLocationBlocked');
           setState(() {
             _checkInError = true;
             _statusMsg = '❌ Check-in blocked — $blockedMsg';
@@ -613,20 +608,14 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         outMocked = fix.isMocked;
         // Mirror the server's anti-fraud gate locally so a request that would
         // be refused with 400 never leaves the device.
-        if (outMocked || (outAccuracy != null && outAccuracy > _maxAccuracyM)) {
+        if (outMocked) {
           setState(() {
             _checkInError = true;
-            _statusMsg = outMocked
-                ? '❌ Check-out blocked — mock location detected. Turn off any '
-                    'fake-GPS app and try again.'
-                : '❌ Check-out blocked — GPS accuracy is '
-                    '±${outAccuracy!.toStringAsFixed(0)} m, which is worse than '
-                    '$_maxAccuracyM m. Move to an open area and try again.';
+            _statusMsg =
+                'Check-out blocked: mock location detected. Turn off fake GPS and try again.';
             _checkInLoading = false;
           });
-          toast(outMocked
-              ? 'Check-out blocked: mock location detected'
-              : 'Check-out blocked: GPS accuracy too poor');
+          toast('Check-out blocked: mock location detected');
           return;
         }
       }

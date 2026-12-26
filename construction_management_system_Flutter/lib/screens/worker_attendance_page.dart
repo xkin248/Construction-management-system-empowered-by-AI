@@ -53,15 +53,11 @@ enum _Fault {
   cameraDenied,
   network,
   outside,
-  gpsPoor,
   mockLocation,
   unknown
 }
 
 class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
-  /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
-  static const double _maxAccuracyM = 50;
-
   bool _locating = false;
   bool _submitting = false;
 
@@ -376,8 +372,6 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   /// the selfie are good enough for the backend.
   _Fault? _precheckFault() {
     if (_mockLocation) return _Fault.mockLocation;
-    final accuracy = _accuracy;
-    if (accuracy != null && accuracy > _maxAccuracyM) return _Fault.gpsPoor;
     return null;
   }
 
@@ -521,11 +515,6 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             en: 'Outside project area',
             ms: 'Di luar kawasan projek',
             zh: '不在项目范围内');
-      case _Fault.gpsPoor:
-        return wT(
-            en: 'GPS signal too weak',
-            ms: 'Isyarat GPS terlalu lemah',
-            zh: 'GPS 信号太弱');
       case _Fault.mockLocation:
         return wT(
             en: 'Mock location detected',
@@ -570,11 +559,6 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
             en: 'Move closer to the site until the fence turns green.',
             ms: 'Dekatkan diri ke tapak sehingga pagar hijau.',
             zh: '请靠近工地，直至围栏状态变绿。');
-      case _Fault.gpsPoor:
-        return wT(
-            en: 'Accuracy must be within 50 m. Move to an open area, then press Get My Location.',
-            ms: 'Ketepatan mesti dalam 50 m. Pergi ke kawasan terbuka, tekan Dapatkan Lokasi.',
-            zh: '精度必须在 50 米以内。请到开阔处后重新获取位置。');
       case _Fault.mockLocation:
         return wT(
             en: 'Turn off fake GPS apps and mock location, then get your location again.',
@@ -1152,13 +1136,11 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
     final hasFence = _lat != null && _distance != null;
     final hasPhoto = _photo != null;
     final already = _alreadyInAt != null;
-    final accurate = _accuracy != null && _accuracy! <= _maxAccuracyM;
     final blocked = already ||
         !hasProject ||
         !hasFence ||
         !_inside ||
         _mockLocation ||
-        !accurate ||
         !hasPhoto;
 
     final String reason;
@@ -1187,11 +1169,6 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
           en: 'Fake GPS is on. Clock-in is blocked.',
           ms: 'GPS palsu dihidupkan. Daftar masuk disekat.',
           zh: '正在使用模拟定位，无法打卡。');
-    } else if (!accurate) {
-      reason = wT(
-          en: 'GPS accuracy must be within 50 m.',
-          ms: 'Ketepatan GPS mesti dalam 50 m.',
-          zh: 'GPS 精度需在 50 米以内。');
     } else if (!hasPhoto) {
       reason = wT(
           en: 'Take and confirm your selfie.',

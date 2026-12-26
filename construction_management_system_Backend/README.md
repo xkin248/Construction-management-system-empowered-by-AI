@@ -99,10 +99,11 @@ uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `ATTENDANCE_MAX_GPS_ACCURACY_M` | `50` | GPS 精度半径上限（米），超过即拒绝 |
 | `ATTENDANCE_PHOTO_MAX_AGE_MIN` | `10` | 自拍拍摄时间早于该分钟数即判定为相册旧图，拒绝 |
 | `REJECTED_ATTENDANCE_PHOTO_RETENTION_DAYS` | `7` | 被拒绝考勤记录的照片保留天数，到期只删照片、保留记录行 |
 | `FENCE_LEAVE_TOLERANCE_MIN` / `HEARTBEAT_INTERVAL_MIN` | `10` / `15` | 出围栏自动取消容差、前端定位上报间隔 |
+
+Approximate GPS is accepted. The reported coordinates must still be inside the configured project radius; GPS uncertainty does not expand the fence.
 
 ### 3.5 限流
 
@@ -175,7 +176,6 @@ uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1
 | 校验项 | 触发条件 | 结果 |
 |---|---|---|
 | 模拟定位 | `is_mock_location = true` | 400，不写记录、不存照片 |
-| GPS 精度 | `accuracy_m > ATTENDANCE_MAX_GPS_ACCURACY_M`（默认 50m） | 400 |
 | 照片过旧 | `photo_taken_at < now - ATTENDANCE_PHOTO_MAX_AGE_MIN`（默认 10 分钟） | 400 |
 | 照片来自未来 | `photo_taken_at > now + 2 分钟` | 400 |
 

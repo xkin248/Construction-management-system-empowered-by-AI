@@ -318,14 +318,10 @@ class AppStrings {
     'att.checkoutWindow': ['Check-out Window', 'Tetingkap Daftar Keluar'],
     'att.breakWindow': ['Break (no check-in)', 'Rehat (tiada daftar masuk)'],
     'att.saveTimeWindows': ['Save Time Windows', 'Simpan Tetingkap Masa'],
-    // Anti-fraud gates mirrored from the backend (mock GPS / ±50 m radius).
+    // Anti-fraud gate mirrored from the backend (mock GPS).
     'att.mockLocationBlocked': [
       'Mock location detected — turn off any fake-GPS app and try again.',
       'Lokasi palsu dikesan — matikan aplikasi GPS palsu dan cuba lagi.'
-    ],
-    'att.gpsAccuracyBlocked': [
-      'GPS accuracy must be within 50 m. Move to an open area and try again.',
-      'Ketepatan GPS mesti dalam 50 m. Pergi ke kawasan terbuka dan cuba lagi.'
     ],
 
     // ============ Projects ============
@@ -1001,9 +997,8 @@ class AppStrings {
     'proj.emptyCommonDesc': '每日工作与完成记录会显示在这里。',
     'proj.emptyFilesTitle': '还没有上传文件',
     'proj.emptyFilesDesc': '本项目上传的照片与文档会显示在这里。',
-    // Anti-fraud gates mirrored from the backend (mock GPS / ±50 m radius).
+    // Anti-fraud gate mirrored from the backend (mock GPS).
     'att.mockLocationBlocked': '检测到模拟定位 —— 请关闭伪造 GPS 应用后重试。',
-    'att.gpsAccuracyBlocked': 'GPS 精度需在 50 米以内 —— 请到开阔处后重试。',
   };
 
   /// Look up a string by key for the current language (en / zh / ms).

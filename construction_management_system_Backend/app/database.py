@@ -48,12 +48,7 @@ class Settings(BaseSettings):
     # GPS geofence rules
     FENCE_LEAVE_TOLERANCE_MIN: int = 10  # Auto-cancel check-in if outside the fence for more than 10 minutes
     HEARTBEAT_INTERVAL_MIN: int = 15     # Frontend location report interval
-    # Attendance anti-fraud. A fix wider than this radius is not evidence of
-    # presence, and a selfie whose capture time is older than the window is a
-    # replayed gallery photo rather than proof of the current site visit.
-    ATTENDANCE_MAX_GPS_ACCURACY_M: int = int(
-        os.getenv("ATTENDANCE_MAX_GPS_ACCURACY_M", "50")
-    )
+    # Attendance photo freshness is checked independently of fence radius.
     ATTENDANCE_PHOTO_MAX_AGE_MIN: int = int(
         os.getenv("ATTENDANCE_PHOTO_MAX_AGE_MIN", "10")
     )

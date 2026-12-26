@@ -200,7 +200,7 @@ def _as_naive_utc(dt: datetime) -> datetime:
 def _validate_anti_fraud(d) -> Optional[datetime]:
     """Reject obviously forged check-in/check-out signals. Returns photo time.
 
-    All three checks are pure input validation: they run before anything is
+    These checks are pure input validation: they run before anything is
     persisted, so a bad request never creates an ``AttendanceLog`` row and never
     stores a selfie. A failed *geofence* test is deliberately not handled here,
     because a rejected attempt is still recorded with its selfie as evidence.
@@ -215,13 +215,8 @@ def _validate_anti_fraud(d) -> Optional[datetime]:
             "device's real GPS position. Turn off any fake-GPS app and try again.",
         )
 
-    max_accuracy = settings.ATTENDANCE_MAX_GPS_ACCURACY_M
-    if d.accuracy_m is not None and d.accuracy_m > max_accuracy:
-        raise HTTPException(
-            400,
-            f"GPS signal too imprecise: reported accuracy {round(float(d.accuracy_m), 1)}m "
-            f"exceeds the allowed {max_accuracy}m. Move to an open area and try again.",
-        )
+    # Approximate device locations are accepted; the project fence still
+    # checks the reported coordinates without widening its configured radius.
 
     if d.photo_taken_at is None:
         return None
@@ -474,7 +469,7 @@ def worker_self_check_in(
 
     # ── Time window & break checks removed: attendance allowed at any time ──
 
-    # ── Anti-fraud input checks: mock GPS, imprecise fix, replayed photo ──
+    # ── Anti-fraud input checks: mock GPS and replayed photo ──
     # Rejected before the photo is stored and before the row is written, so an
     # invalid request leaves no trace (this is a parameter error, not a failed
     # site visit).
@@ -488,7 +483,7 @@ def worker_self_check_in(
     )
 
     # ── Geofence validation (skipped when the project has no fence configured) ──
-    if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
+    if p.fence_radius and p.fence_radius > 0 and p.center_lat is not None and p.center_lng is not None:
         verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
     else:
         verified, dist = True, 0.0
@@ -556,7 +551,7 @@ def worker_self_check_out(
     # mutation of the open record or any stored photo.
     photo_taken_at = _validate_anti_fraud(d)
 
-    if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
+    if p.fence_radius and p.fence_radius > 0 and p.center_lat is not None and p.center_lng is not None:
         out_verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
     else:
         out_verified, dist = True, 0.0
@@ -771,7 +766,7 @@ def manager_self_check_in(
         d, "manager", user.id, d.project_id, taken_at=photo_taken_at
     )
 
-    if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
+    if p.fence_radius and p.fence_radius > 0 and p.center_lat is not None and p.center_lng is not None:
         verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
     else:
         verified, dist = True, 0.0
@@ -838,7 +833,7 @@ def manager_self_check_out(
     # before the open record is mutated or a photo is stored.
     photo_taken_at = _validate_anti_fraud(d)
 
-    if p.fence_radius and p.fence_radius > 0 and p.center_lat and p.center_lng:
+    if p.fence_radius and p.fence_radius > 0 and p.center_lat is not None and p.center_lng is not None:
         out_verified, dist = is_within_fence(d.lat, d.lng, p.center_lat, p.center_lng, p.fence_radius)
     else:
         out_verified, dist = True, 0.0
