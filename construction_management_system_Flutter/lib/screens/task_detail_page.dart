@@ -121,7 +121,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
   Future<bool> _loadWorkers() async {
     try {
-      _projectWorkers = await ApiService().getWorkers();
+      final projectId = _task['project_id'];
+      if (projectId is! int) return false;
+      _projectWorkers = await ApiService().getWorkers(pid: projectId);
       return true;
     } catch (_) {
       return false;
@@ -712,7 +714,15 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     );
   }
 
-  void _openAssignSheet() {
+  Future<void> _openAssignSheet() async {
+    if (!await _loadWorkers()) {
+      if (mounted) {
+        toast(AppSettings.t('Could not load workers. Please try again.',
+            '无法加载工人，请重试。', 'Tidak dapat memuatkan pekerja. Sila cuba lagi.'));
+      }
+      return;
+    }
+    if (!mounted) return;
     // Current set of assigned worker_ids (checkbox toggles inside the sheet; save replaces all)
     final currentIds = _assignedWorkers
         .map((w) => w['worker_id'] as int?)

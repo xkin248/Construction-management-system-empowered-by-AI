@@ -3,8 +3,8 @@
 Two routers live here because the flows are different even though they share the
 same tab on the phone:
 
-* ``router`` (``/common-tasks``) — the three jobs every site repeats daily
-  (morning briefing, toolbox talk, housekeeping). The day's checklist is created
+* ``router`` (``/common-tasks``) — the jobs every site repeats daily
+  (toolbox talk and housekeeping). The day's checklist is created
   lazily on first read (see :mod:`app.common_task_service`), so it shows up
   without a background scheduler, and it can only be closed with a photo.
 * ``toolbox_router`` (``/toolbox``) — tools signed out and brought back. Several
@@ -21,7 +21,7 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.attendance_photo import PhotoError
@@ -106,7 +106,7 @@ def _resolve_project(db: Session, user, project_id: Optional[int]) -> int:
 
 
 def _manager_daily_summary(db: Session, manager_id: int, day: date) -> List[Dict[str, object]]:
-    """Summarise the three daily jobs across a manager's projects.
+    """Summarise daily jobs across a manager's projects.
 
     The dashboard's default scope is "All projects".  A daily job is still
     created and completed per project; this helper only supplies the compact
@@ -281,7 +281,7 @@ def today_tasks(
 
     pid = _resolve_project(db, user, project_id)
     instances = list(ensure_daily_instances(db, pid, day))
-    # Request for Inspection is per-foreman, so it is appended after the three
+    # Request for Inspection is per-foreman, so it is appended after the
     # site-wide jobs.  A worker only ever sees their own row; a manager sees
     # every foreman on the roster (that is how they check who has done it).
     instances.extend(
@@ -321,6 +321,12 @@ def list_common_tasks(
         CommonTaskInstance.project_id == pid,
         CommonTaskInstance.work_date >= since,
         CommonTaskInstance.work_date <= today,
+        # Keep completed briefing evidence visible in history without showing
+        # retired, uncompleted briefings as outstanding daily work.
+        or_(
+            CommonTaskInstance.task_kind != "briefing",
+            func.lower(CommonTaskInstance.status).in_(("done", "completed", "approved")),
+        ),
     )
     if user.user_type == "worker":
         # Site-wide jobs plus this worker's own inspection rounds - never a
@@ -358,6 +364,9 @@ def complete_common_task(
         raise HTTPException(404, "Common task not found")
 
     _resolve_project(db, user, instance.project_id)
+
+    if instance.task_kind == "briefing":
+        raise HTTPException(410, "Morning briefing is no longer a daily task")
 
     # An inspection round belongs to one foreman: only that foreman may close it
     # (even a colleague on the same site must not sign it off).

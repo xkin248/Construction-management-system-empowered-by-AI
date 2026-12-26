@@ -17,6 +17,8 @@ services:
       - key: APP_ENV
         value: production
       - key: CORS_ALLOWED_ORIGINS
+        # Set manually on Render. Include https://xkin248.github.io along with
+        # any other existing trusted browser origins, separated by commas.
         sync: false
       - key: ALGORITHM
         value: HS256

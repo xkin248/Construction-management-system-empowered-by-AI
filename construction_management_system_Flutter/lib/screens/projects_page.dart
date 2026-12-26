@@ -20,12 +20,13 @@ import '../widgets/app_scrollbar.dart';
 import '../widgets/project_card.dart';
 import '../widgets/project_delete_confirmation.dart';
 import '../widgets/project_files_folders.dart';
-import '../widgets/worker_list_card.dart';
+import '../widgets/attendance_time_card.dart';
+import '../widgets/tasks/assign_worker_tile.dart';
+import '../constants/trade_levels.dart';
 import 'tasks_page.dart' show TaskDetailPage;
 import '../widgets/a11y.dart';
 import '../models/file.dart';
 import '../widgets/dashboard/dashboard_section_parts.dart';
-import '../widgets/manager/attendance_photo_viewer.dart';
 import 'attendance_geo_helper.dart';
 
 // ─────────────────────────────────────────────
@@ -182,9 +183,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
   /// Drives the always-visible scrollbar of the project list.
   final ScrollController _scrollCtrl = ScrollController();
 
-  // ── Search + status scope (spec PART B4) ──
+  // Search projects by name or site.
   String _q = '';
-  String _scope = 'all';
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
@@ -243,28 +243,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   String _t(String en, String zh, String ms) => AppSettings.t(en, zh, ms);
 
-  /// Projects matching the search text and the status scope.
+  /// Projects matching the search text.
   List get _visible {
     final q = _q.trim().toLowerCase();
     return projects.where((p) {
-      final status = (p['status'] ?? '').toString().toLowerCase();
-      bool inScope;
-      switch (_scope) {
-        case 'planning':
-          inScope = status == 'planning';
-          break;
-        case 'active':
-          inScope = status == 'in_progress';
-          break;
-        case 'completed':
-          inScope = ['completed', 'done'].contains(status);
-          break;
-        default:
-          // "All" is the only scope that also keeps archived / on-hold /
-          // cancelled projects visible.
-          inScope = true;
-      }
-      if (!inScope) return false;
       if (q.isEmpty) return true;
       final hay =
           '${p['project_name'] ?? ''} ${p['location'] ?? ''}'.toLowerCase();
@@ -272,14 +254,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }).toList();
   }
 
-  /// Search field + All / Planning / Active / Completed segments (spec B4).
-  Widget _filterBar({required bool isPhone}) {
-    final scopes = {
-      'all': _t('All', '全部', 'Semua'),
-      'planning': _t('Planning', '规划中', 'Perancangan'),
-      'active': _t('Active', '进行中', 'Aktif'),
-      'completed': _t('Completed', '已完成', 'Selesai'),
-    };
+  Widget _searchBar() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -322,42 +297,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 borderSide: BorderSide(color: AppColors.accent)),
           ),
         ),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final e in scopes.entries) ...[
-              _scopeChip(e.key, e.value),
-              const SizedBox(width: 8),
-            ],
-          ]),
-        ),
       ]),
-    );
-  }
-
-  Widget _scopeChip(String key, String label) {
-    final selected = _scope == key;
-    return InkWell(
-      onTap: () => setState(() => _scope = key),
-      borderRadius: AppRadius.rSm,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.accentSolid : AppColors.bgCard,
-          borderRadius: AppRadius.rSm,
-          border: Border.all(
-              color: selected ? AppColors.accentSolid : AppColors.border),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: selected ? AppColors.onAccent : AppColors.textSecondary,
-          ),
-        ),
-      ),
     );
   }
 
@@ -392,10 +332,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 worker: false,
               ),
               const SizedBox(height: 14),
-              LayoutBuilder(
-                builder: (ctx, cs) =>
-                    _filterBar(isPhone: cs.maxWidth < AppBreakpoints.phone),
-              ),
+              _searchBar(),
               Expanded(
                 child: ld
                     ? const SkeletonList(rows: 5)
@@ -432,11 +369,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
                                                 )
                                               : DashboardEmptyBox(
                                                   _t(
-                                                      'No project matches this filter',
-                                                      '没有符合筛选条件的项目',
-                                                      'Tiada projek sepadan'),
-                                                  icon: Icons
-                                                      .filter_alt_off_rounded,
+                                                      'No project matches your search',
+                                                      '没有符合搜索条件的项目',
+                                                      'Tiada projek sepadan dengan carian'),
+                                                  icon:
+                                                      Icons.search_off_rounded,
                                                 )),
                                     ),
                                   ],
@@ -1128,12 +1065,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   // Attendance time-window settings (same fields/logic as attendance_page)
   bool _settingsLd = true;
   Map _settings = {};
-  final _checkInStart = TextEditingController();
-  final _checkInEnd = TextEditingController();
-  final _checkOutStart = TextEditingController();
-  final _checkOutEnd = TextEditingController();
-  final _breakStart = TextEditingController();
-  final _breakEnd = TextEditingController();
+  Object? _settingsError;
 
   @override
   void initState() {
@@ -1153,31 +1085,25 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   void dispose() {
     AppColors.darkMode.removeListener(_rebuild);
     AppSettings.lang.removeListener(_rebuild);
-    _checkInStart.dispose();
-    _checkInEnd.dispose();
-    _checkOutStart.dispose();
-    _checkOutEnd.dispose();
-    _breakStart.dispose();
-    _breakEnd.dispose();
     super.dispose();
   }
 
   Future<void> _loadSettings() async {
+    if (mounted)
+      setState(() {
+        _settingsLd = true;
+        _settingsError = null;
+      });
     try {
       _settings = await ApiService().getSettings();
-      _checkInStart.text = _settings['check_in_start'] ?? '08:00';
-      _checkInEnd.text = _settings['check_in_end'] ?? '10:30';
-      _checkOutStart.text = _settings['check_out_start'] ?? '15:00';
-      _checkOutEnd.text = _settings['check_out_end'] ?? '17:00';
-      _breakStart.text = _settings['break_start'] ?? '12:00';
-      _breakEnd.text = _settings['break_end'] ?? '13:00';
-    } catch (_) {
+    } catch (error) {
+      _settingsError = error;
     } finally {
       if (mounted) setState(() => _settingsLd = false);
     }
   }
 
-  /// Load the inspection roster and the foreman candidates of this project.
+  /// Use the same all-project worker list shown on the Attendance page.
   Future<void> _loadInspection() async {
     if (mounted) {
       setState(() {
@@ -1186,12 +1112,17 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       });
     }
     try {
-      final res = await Future.wait([
-        ApiService().inspectionForemen(widget.projectId),
+      final res = await Future.wait<dynamic>([
+        ApiService().attendanceToday(),
         ApiService().inspectionRoster(widget.projectId),
       ]);
-      _inspectionForemen = res[0];
-      _inspectionRoster = res[1];
+      final attendance = res[0] as Map;
+      final workers = attendance['rows'] ?? attendance['workers'];
+      if (workers is! List) {
+        throw const FormatException('Attendance worker list is missing');
+      }
+      _inspectionForemen = workers;
+      _inspectionRoster = res[1] as List;
     } catch (error) {
       _rosterError = error;
     } finally {
@@ -1199,48 +1130,14 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     }
   }
 
-  bool _validHHMM(String s) {
-    final parts = s.trim().split(':');
-    if (parts.length != 2) return false;
-    final h = int.tryParse(parts[0]), m = int.tryParse(parts[1]);
-    return h != null && m != null && h >= 0 && h <= 23 && m >= 0 && m <= 59;
+  Future<Map> _saveSettings(Map<String, String> values) async {
+    final updated =
+        await ApiService().updateSettings({..._settings, ...values});
+    _settings = updated;
+    toast(AppSettings.t(
+        'Attendance times saved', '考勤时间已保存', 'Masa kehadiran disimpan'));
+    return updated;
   }
-
-  Future<void> _saveSettings() async {
-    final vals = [
-      _checkInStart.text,
-      _checkInEnd.text,
-      _checkOutStart.text,
-      _checkOutEnd.text,
-      _breakStart.text,
-      _breakEnd.text,
-    ];
-    if (vals.any((v) => !_validHHMM(v))) {
-      toast('All times must use HH:MM 24-hour format (e.g. 08:00)');
-      return;
-    }
-    try {
-      await ApiService().updateSettings({
-        ..._settings,
-        'check_in_start': _checkInStart.text.trim(),
-        'check_in_end': _checkInEnd.text.trim(),
-        'check_out_start': _checkOutStart.text.trim(),
-        'check_out_end': _checkOutEnd.text.trim(),
-        'break_start': _breakStart.text.trim(),
-        'break_end': _breakEnd.text.trim(),
-      });
-      toast('Attendance windows saved');
-    } on DioException catch (e) {
-      toast(e.message ?? 'Failed to save settings');
-    }
-  }
-
-  Widget _timeField(TextEditingController ctrl, String label) => Expanded(
-        child: TextField(
-          controller: ctrl,
-          decoration: InputDecoration(labelText: label, helperText: 'HH:MM'),
-        ),
-      );
 
   Future<void> _load() async {
     setState(() => ld = true);
@@ -1261,7 +1158,9 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       _attendance = ((res[2] as Map)['workers'] as List?) ??
           ((res[2] as Map)['rows'] as List?) ??
           const [];
-      _common = ((res[3] as Map)['tasks'] as List?) ?? const [];
+      _common = (((res[3] as Map)['tasks'] as List?) ?? const [])
+          .where((task) => task is! Map || task['task_kind'] != 'briefing')
+          .toList();
       _files = (res[4] as List)
           .map((e) => FileItem.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
@@ -1383,7 +1282,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                 tasks.length),
             const SizedBox(width: 8),
             _tabChip(2, Icons.fingerprint_rounded,
-                AppStrings.t('proj.tabAttendance'), _attendance.length),
+                AppStrings.t('proj.tabAttendance'), null),
             const SizedBox(width: 8),
             _tabChip(3, Icons.cleaning_services_rounded,
                 AppStrings.t('proj.tabCommonTasks'), _common.length),
@@ -1531,71 +1430,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                   value: '${tasks.length - completed}',
                   iconColor: AppColors.accent)),
         ]),
-        const SizedBox(height: 16),
-
-        // ── Attendance Time Window Settings ─────────────────────
-        sectionCard(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                    color: AppColors.greenLight, shape: BoxShape.circle),
-                child: Icon(Icons.schedule_rounded,
-                    size: 16, color: AppColors.green),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text('Attendance Time Window',
-                    style: GoogleFonts.inter(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: AppColors.textPrimary)),
-              ),
-              if (!_settingsLd)
-                TextButton.icon(
-                  onPressed: _saveSettings,
-                  icon: const Icon(Icons.save_outlined, size: 16),
-                  label: Text(AppStrings.t('proj.edit')),
-                  style:
-                      TextButton.styleFrom(foregroundColor: AppColors.accent),
-                ),
-            ]),
-            const SizedBox(height: 8),
-            Text('Work start / late threshold / check-out window',
-                style: GoogleFonts.inter(
-                    fontSize: 13, color: AppColors.textMuted)),
-            const SizedBox(height: 16),
-            if (_settingsLd)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                ),
-              )
-            else ...[
-              Row(children: [
-                _timeField(_checkInStart, 'Check-in start'),
-                const SizedBox(width: 12),
-                _timeField(_checkInEnd, 'Late threshold'),
-              ]),
-              const SizedBox(height: 12),
-              Row(children: [
-                _timeField(_checkOutStart, 'Check-out start'),
-                const SizedBox(width: 12),
-                _timeField(_checkOutEnd, 'Check-out end'),
-              ]),
-              const SizedBox(height: 12),
-              Row(children: [
-                _timeField(_breakStart, 'Break start'),
-                const SizedBox(width: 12),
-                _timeField(_breakEnd, 'Break end'),
-              ]),
-            ],
-          ]),
-        ),
       ]);
 
   /// Real-time project snapshot assembled from project-specific workers,
@@ -2058,68 +1892,31 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       ]);
 
   // ── Attendance tab ──
-  Widget _attendanceTab() {
-    if (_attendance.isEmpty) {
-      return _detailEmpty(
-          Icons.fingerprint_rounded,
-          AppStrings.t('proj.emptyAttendanceTitle'),
-          AppStrings.t('proj.emptyAttendanceDesc'));
-    }
-    final present =
-        _attendance.where((r) => '${r['today_status']}' == 'present').length;
-    final late =
-        _attendance.where((r) => '${r['today_status']}' == 'late').length;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      Row(children: [
-        Expanded(
-            child: statCard(
-                label: 'On site',
-                value: '$present',
-                iconColor: AppColors.green)),
-        const SizedBox(width: 12),
-        Expanded(
-            child: statCard(
-                label: 'Late', value: '$late', iconColor: AppColors.yellow)),
-        const SizedBox(width: 12),
-        Expanded(
-            child: statCard(
-                label: 'Absent',
-                value: '${_attendance.length - present - late}',
-                iconColor: AppColors.red)),
-      ]),
-      const SizedBox(height: 16),
-      ..._attendance.map((r) {
-        final Map row = r as Map;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: WorkerListCard(
-            worker: row,
-            onTap: () => _openAttendancePhoto(row),
-          ),
-        );
-      }),
-    ]);
-  }
-
-  Future<void> _openAttendancePhoto(Map row) async {
-    final wid = (row['worker_id'] as num?)?.toInt();
-    if (wid == null) {
-      toast('Invalid worker');
-      return;
-    }
-    try {
-      final d = await ApiService().attendanceWorkerToday(wid);
-      final url = d?['in_photo_url'] as String?;
-      if (url == null || url.isEmpty) {
-        toast('No check-in selfie for this worker today');
-        return;
-      }
-      if (!mounted) return;
-      showAttendancePhoto(context, url, title: row['name']?.toString());
-    } catch (e) {
-      toast('Photo unavailable: $e');
-    }
-  }
+  Widget _attendanceTab() => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_settingsLd)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+            )
+          else if (_settingsError != null)
+            sectionCard(
+              child: Column(children: [
+                Text(AppSettings.t('Could not load attendance times.',
+                    '无法加载考勤时间。', 'Tidak dapat memuatkan masa kehadiran.')),
+                TextButton(
+                  onPressed: _loadSettings,
+                  child: Text(AppSettings.t('Retry', '重试', 'Cuba lagi')),
+                ),
+              ]),
+            )
+          else
+            AttendanceTimeCard(settings: _settings, onSave: _saveSettings),
+        ],
+      );
 
   // ── Common tasks tab ──
   static const Map<String, String> _commonKindLabels = {
@@ -2155,7 +1952,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       Text(t('proj.commonTemplatesSub'),
           style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.textMuted)),
       const SizedBox(height: 12),
-      // The three daily jobs are fixed by the spec, so they stay visible even
+      // The daily jobs stay visible even
       // when the endpoint has not seeded today's instances yet.
       ..._commonTemplates().map((c) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -2183,6 +1980,19 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       .where((r) => r['is_active'] != false)
       .map((r) => Map<String, dynamic>.from(r))
       .toList();
+
+  String _inspectionWorkerName(Map row) {
+    final name = (row['worker_name'] ?? '').toString().trim();
+    if (name.isNotEmpty) return name;
+    final id = row['worker_id'];
+    for (final worker in _inspectionForemen.whereType<Map>()) {
+      if (worker['worker_id'] == id) {
+        final candidate = (worker['name'] ?? '').toString().trim();
+        if (candidate.isNotEmpty) return candidate;
+      }
+    }
+    return AppSettings.t('Worker #$id', '工人 #$id', 'Pekerja #$id');
+  }
 
   Widget _inspectionRosterCard() {
     final t = AppStrings.t;
@@ -2250,7 +2060,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             spacing: 8,
             runSpacing: 8,
             children: active.map((r) {
-              final name = (r['worker_name'] ?? '').toString();
+              final name = _inspectionWorkerName(r);
               return Chip(
                 label: Text(name),
                 labelStyle: GoogleFonts.inter(
@@ -2269,128 +2079,276 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
 
   /// Bottom sheet that replaces the roster with the ticked foremen (PUT).
   Future<void> _manageInspectionRoster() async {
+    await _loadInspection();
+    if (!mounted || _rosterError != null) return;
     final t = AppStrings.t;
     final selected = <int>{
       for (final r in _activeRoster()) (r['worker_id'] as num).toInt(),
     };
+    var saving = false;
+    String? saveError;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
       backgroundColor: AppColors.bgCard,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setS) {
-          final candidates = _inspectionForemen.whereType<Map>().toList();
+          final candidates =
+              _inspectionForemen.whereType<Map>().where((worker) {
+            final skill =
+                (worker['trade_level'] ?? worker['trade'])?.toString();
+            return TradeLevels.normalise(skill) == TradeLevels.foreman &&
+                worker['worker_id'] is num;
+          }).toList();
+          final candidateIds =
+              candidates.map((w) => (w['worker_id'] as num).toInt()).toSet();
+          final hasLegacy = selected.any((id) => !candidateIds.contains(id));
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(
-                  t('proj.inspectionSheetTitle'),
-                  style: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  t('proj.inspectionRosterSub'),
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(
-                      fontSize: 12, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 12),
-                if (candidates.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    child: Text(
-                      t('proj.inspectionNoForemen'),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                        child: Container(
+                            width: 36,
+                            height: 4,
+                            decoration: BoxDecoration(
+                                color: AppColors.border,
+                                borderRadius: AppRadius.rPill))),
+                    const SizedBox(height: 16),
+                    Text(
+                      t('proj.inspectionSheetTitle'),
                       style: GoogleFonts.inter(
-                          fontSize: 13, color: AppColors.textMuted),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary),
                     ),
-                  )
-                else
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                        maxHeight: MediaQuery.of(ctx).size.height * 0.5),
-                    child: ListView(shrinkWrap: true, children: [
-                      ...candidates.map((f) {
-                        final wid = (f['worker_id'] as num).toInt();
-                        return CheckboxListTile(
-                          value: selected.contains(wid),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          activeColor: AppColors.accent,
-                          title: Text(
-                            (f['name'] ?? '').toString(),
-                            style: GoogleFonts.inter(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary),
-                          ),
-                          subtitle: Text(
-                            (f['trade'] ?? '').toString(),
-                            style: GoogleFonts.inter(
-                                fontSize: 11.5, color: AppColors.textMuted),
-                          ),
-                          onChanged: (v) => setS(() {
-                            if (v == true) {
-                              selected.add(wid);
-                            } else {
-                              selected.remove(wid);
-                            }
+                    const SizedBox(height: 2),
+                    Text(
+                      t('proj.inspectionSelectHelp'),
+                      style: GoogleFonts.inter(
+                          fontSize: 12, color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 12),
+                    if (hasLegacy) ...[
+                      Text(t('proj.inspectionLegacyNotice'),
+                          style: GoogleFonts.inter(
+                              fontSize: 12, color: AppColors.textMuted)),
+                      const SizedBox(height: 12),
+                    ],
+                    if (selected.length > 1) ...[
+                      Text(t('proj.inspectionOneOnly'),
+                          style: GoogleFonts.inter(
+                              fontSize: 12, color: AppColors.textMuted)),
+                      const SizedBox(height: 12),
+                    ],
+                    if (saveError != null) ...[
+                      Text(saveError!,
+                          style: TextStyle(color: AppColors.red, fontSize: 12)),
+                      const SizedBox(height: 12),
+                    ],
+                    if (candidates.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        child: Text(
+                          t('proj.inspectionNoForemen'),
+                          style: GoogleFonts.inter(
+                              fontSize: 13, color: AppColors.textMuted),
+                        ),
+                      )
+                    else ...[
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(t('proj.inspectionForemenList'),
+                              style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textSecondary))),
+                      const SizedBox(height: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                            maxHeight: MediaQuery.of(ctx).size.height * 0.5),
+                        child: ListView(shrinkWrap: true, children: [
+                          ...candidates.map((f) {
+                            final wid = (f['worker_id'] as num).toInt();
+                            return IgnorePointer(
+                              ignoring: saving,
+                              child: WorkerTile(
+                                worker: {...f, 'trade': TradeLevels.foreman},
+                                selected: selected.contains(wid),
+                                onToggle: () => setS(() {
+                                  if (selected.length == 1 &&
+                                      selected.contains(wid)) {
+                                    selected.clear();
+                                  } else {
+                                    selected
+                                      ..clear()
+                                      ..add(wid);
+                                  }
+                                }),
+                              ),
+                            );
                           }),
-                        );
-                      }),
-                    ]),
-                  ),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx, false),
+                        ]),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: saving || selected.length > 1
+                            ? null
+                            : () async {
+                                setS(() {
+                                  saving = true;
+                                  saveError = null;
+                                });
+                                final error = await _saveInspectionRoster(
+                                    selected.toList());
+                                if (!ctx.mounted) return;
+                                if (error == null) {
+                                  Navigator.pop(ctx, true);
+                                } else {
+                                  setS(() {
+                                    saving = false;
+                                    saveError = error;
+                                  });
+                                }
+                              },
+                        style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.accent,
+                            foregroundColor: AppColors.onAccent),
+                        child: Text(saving
+                            ? AppStrings.t('common.loading')
+                            : '${t('proj.inspectionSaveCount')} (${selected.length})'),
+                      ),
+                    ),
+                    Center(
+                        child: TextButton(
+                      onPressed:
+                          saving ? null : () => Navigator.pop(ctx, false),
                       child: Text(t('proj.inspectionCancel')),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () async {
-                        final ok =
-                            await _saveInspectionRoster(selected.toList());
-                        if (ok && ctx.mounted) Navigator.pop(ctx, true);
-                      },
-                      style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.accent,
-                          foregroundColor: AppColors.onAccent),
-                      child: Text(t('proj.inspectionSave')),
-                    ),
-                  ),
-                ]),
-              ]),
+                    )),
+                  ]),
             ),
           );
         });
       },
     );
-    if (saved == true) {
-      toast(AppStrings.t('proj.inspectionSaved'));
+    if (saved == true && mounted) {
+      final active = _activeRoster();
+      final message = active.isEmpty
+          ? AppSettings.t('The inspection assignment has been cleared.',
+              '检验工头分配已清除。', 'Tugasan pemeriksaan telah dikosongkan.')
+          : AppSettings.t(
+              '${_inspectionWorkerName(active.first)} has been assigned as the inspection foreman.',
+              '已指派 ${_inspectionWorkerName(active.first)} 为检验工头。',
+              '${_inspectionWorkerName(active.first)} telah ditugaskan sebagai mandor pemeriksaan.');
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: Icon(Icons.check_circle_rounded,
+              color: AppColors.green, size: 40),
+          title: Text(t('proj.inspectionSuccessTitle')),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(AppSettings.t('OK', '确定', 'OK')),
+            )
+          ],
+        ),
+      );
     }
   }
 
-  Future<bool> _saveInspectionRoster(List<int> workerIds) async {
+  Future<String?> _saveInspectionRoster(List<int> workerIds) async {
     try {
-      _inspectionRoster =
+      final result =
           await ApiService().setInspectionRoster(widget.projectId, workerIds);
+      final confirmed = result
+          .whereType<Map>()
+          .where((row) => row['is_active'] != false)
+          .toList();
+      final confirmedIds = confirmed
+          .map((row) {
+            final value = row['worker_id'];
+            return value is num ? value.toInt() : int.tryParse('$value');
+          })
+          .whereType<int>()
+          .toSet();
+      final expectedIds = workerIds.toSet();
+      if (confirmedIds.length != expectedIds.length ||
+          !confirmedIds.containsAll(expectedIds)) {
+        return AppStrings.t('proj.inspectionSaveError');
+      }
+      _inspectionRoster = result;
       if (mounted) setState(() {});
-      return true;
-    } on DioException catch (e) {
-      toast(e.message ?? 'Failed to save the inspection roster');
-      return false;
+      return null;
+    } on DioException catch (error) {
+      return _inspectionSaveFailure(error);
+    } catch (_) {
+      return AppStrings.t('proj.inspectionSaveError');
     }
+  }
+
+  String _inspectionSaveFailure(DioException error) {
+    final status = error.response?.statusCode;
+    final body = error.response?.data;
+    final detail = body is Map ? '${body['detail'] ?? ''}'.toLowerCase() : '';
+    if (status == 401) {
+      return AppSettings.t('Your session expired. Sign in and try again.',
+          '登录已过期，请重新登录后重试。', 'Sesi tamat. Log masuk dan cuba lagi.');
+    }
+    if (status == 403) {
+      return AppSettings.t('You do not have permission to assign this foreman.',
+          '你没有权限指派这位工头。', 'Anda tiada kebenaran menugaskan mandor ini.');
+    }
+    if (status == 422 && detail.contains('not in this project')) {
+      return AppSettings.t(
+        'This foreman belongs to another project. The server needs to be updated before they can be assigned here.',
+        '这位工头属于其他项目，服务器需要更新后才能指派到这里。',
+        'Mandor ini berada di projek lain. Pelayan perlu dikemas kini sebelum boleh ditugaskan di sini.',
+      );
+    }
+    if (status == 422 && detail.contains('not managed')) {
+      return AppSettings.t('This worker is not managed by your account.',
+          '这位工人不属于你的管理范围。', 'Pekerja ini bukan di bawah pengurusan anda.');
+    }
+    if (status == 422 && detail.contains('only foreman')) {
+      return AppSettings.t(
+          'Only workers with Foreman skill can be assigned.',
+          '只能指派技能等级为 Foreman 的工人。',
+          'Hanya pekerja berkemahiran Mandor boleh ditugaskan.');
+    }
+    if (status == 422 && detail.contains('only one')) {
+      return AppSettings.t('Choose only one foreman.', '只能选择一位工头。',
+          'Pilih seorang mandor sahaja.');
+    }
+    if (status != null && status >= 500) {
+      return AppSettings.t(
+          'The server could not save the assignment. Please try again.',
+          '服务器无法保存分配，请重试。',
+          'Pelayan tidak dapat menyimpan tugasan. Sila cuba lagi.');
+    }
+    if (error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return AppSettings.t(
+        'Connection interrupted. Reopen the roster to check whether the assignment was saved.',
+        '连接中断，请重新打开名单检查分配是否已保存。',
+        'Sambungan terputus. Buka semula senarai untuk menyemak sama ada tugasan disimpan.',
+      );
+    }
+    return AppStrings.t('proj.inspectionSaveError');
   }
 
   /// Deactivate a single foreman through DELETE /inspections/roster/{id}.
@@ -2407,10 +2365,12 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   }
 
   List<Map> _commonTemplates() {
-    final live = _common.whereType<Map>().toList();
+    final live = _common
+        .whereType<Map>()
+        .where((task) => task['task_kind'] != 'briefing')
+        .toList();
     if (live.isNotEmpty) return live;
     return const [
-      {'task_kind': 'briefing', 'status': 'pending'},
       {'task_kind': 'toolbox', 'status': 'pending'},
       {'task_kind': 'housekeeping', 'status': 'pending'},
     ];
@@ -2461,6 +2421,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     final grouped = <String, List<Map>>{};
     for (final r in _history) {
       final row = (r as Map);
+      if (row['task_kind'] == 'briefing' && !_isDone(row['status'])) continue;
       final key = (row['work_date'] ?? '').toString();
       grouped.putIfAbsent(key, () => <Map>[]).add(row);
     }
@@ -2550,11 +2511,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   }
 
   // ── Shared empty states ──
-  Widget _detailEmpty(IconData icon, String title, String desc) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [_emptyCard(title, desc, icon: icon)],
-      );
-
   Widget _emptyCard(String title, String desc, {IconData? icon}) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
         decoration: BoxDecoration(

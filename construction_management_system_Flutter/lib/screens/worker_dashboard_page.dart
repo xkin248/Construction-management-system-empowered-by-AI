@@ -69,7 +69,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   bool _checkInError =
       false; // true when last check-in was rejected (outside fence)
 
-  /// The three daily jobs (briefing / toolbox / housekeeping) for today.
+  /// Today's daily jobs and any assigned inspection.
   List<Map<String, dynamic>> _commonTasks = [];
   bool _loadingCommonTasks = true;
   Object? _commonTasksError;
@@ -140,7 +140,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     ]);
   }
 
-  /// Today's three jobs. Opening this endpoint is also what creates the rows on
+  /// Today's jobs. Opening this endpoint is also what creates the rows on
   /// the server, so the checklist exists even on a fresh install.
   Future<void> _loadCommonTasks() async {
     if (mounted) setState(() => _loadingCommonTasks = true);
@@ -151,7 +151,9 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
       final list = <Map<String, dynamic>>[];
       if (raw is List) {
         for (final e in raw) {
-          if (e is Map) list.add(Map<String, dynamic>.from(e));
+          if (e is Map && e['task_kind'] != 'briefing') {
+            list.add(Map<String, dynamic>.from(e));
+          }
         }
       }
       if (!mounted) return;
@@ -666,7 +668,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         child: _quickTile(
           icon: Icons.health_and_safety_rounded,
           label: wT(en: 'DAILY SAFETY', ms: 'KESELAMATAN', zh: '每日安全'),
-          sub: wT(en: 'Briefing', ms: 'Taklimat', zh: '安全简报'),
+          sub: wT(en: 'Toolbox', ms: 'Kotak alat', zh: '工具箱'),
           tint: AppColors.green,
           onTap: _openDailySafety,
         ),
@@ -735,7 +737,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
 
   Future<void> _openDailySafety() async {
     final match = _commonTasks
-        .where((t) => (t['task_kind'] ?? '').toString() == 'briefing')
+        .where((t) => (t['task_kind'] ?? '').toString() == 'toolbox')
         .toList();
     if (match.isEmpty) {
       toast(wT(
@@ -755,7 +757,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
         children: [
           // Spec A3 order: greeting -> current site & status -> big
-          // CLOCK IN / CLOCK OUT -> "N Tasks Today" -> the three common tasks
+          // CLOCK IN / CLOCK OUT -> "N Tasks Today" -> the common tasks
           // -> ordinary task list.
           _greeting(),
           // Spec A3 §2: the current site comes before the clock button, so a
@@ -811,7 +813,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     );
   }
 
-  // ──────────────── 0. today's three jobs (big icon cards) ────────────────
+  // ──────────────── 0. today's jobs (big icon cards) ────────────────
   Widget _commonTasksSection() {
     final doneCount = _commonTasks.where(_isCommonDone).length;
 

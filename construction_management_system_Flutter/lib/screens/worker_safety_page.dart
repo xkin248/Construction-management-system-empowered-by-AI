@@ -14,8 +14,8 @@ import 'worker_toolbox_take_page.dart';
 /// Safety tab (reference sheet: bottom bar item 4).
 ///
 /// Three blocks in the order a worker needs them on site:
-///  1. today's safety state — how many of the three daily safety jobs are done,
-///  2. the jobs themselves (briefing / toolbox / housekeeping) plus the tool
+///  1. today's safety state — how many daily safety jobs are done,
+///  2. the jobs themselves (toolbox / housekeeping) plus the tool
 ///     register (take out, bring back, what is still out).
 ///
 /// Every button that talks to the backend has a loading state and reports
@@ -68,12 +68,14 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
       try {
         final me = await ApiService().me();
         final wid = me['worker_id'];
-        _workerId = wid is num ? wid.toInt() : (me['id'] is num ? (me['id'] as num).toInt() : null);
+        _workerId = wid is num
+            ? wid.toInt()
+            : (me['id'] is num ? (me['id'] as num).toInt() : null);
         if (_workerId != null) {
           final w = await ApiService().getWorker(_workerId!);
           final p = w['project'];
           if (p is Map) {
-                    _projectName = (p['project_name'] ?? '').toString();
+            _projectName = (p['project_name'] ?? '').toString();
           }
         }
       } catch (_) {
@@ -85,7 +87,9 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
       final list = <Map<String, dynamic>>[];
       if (raw is List) {
         for (final e in raw) {
-          if (e is Map) list.add(Map<String, dynamic>.from(e));
+          if (e is Map && e['task_kind'] != 'briefing') {
+            list.add(Map<String, dynamic>.from(e));
+          }
         }
       }
 
@@ -160,7 +164,7 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
             worker: true,
           ),
           const SizedBox(height: 14),
-                    _statusCard(),
+          _statusCard(),
           const SizedBox(height: 12),
           _dailyBlock(),
           const SizedBox(height: 12),
@@ -182,7 +186,9 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
         title: Text(
           wT(en: 'SAFETY', ms: 'KESELAMATAN', zh: '安全'),
           style: GoogleFonts.inter(
-              fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary),
         ),
       ),
       body: body,
@@ -239,22 +245,36 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
               borderRadius: AppRadius.rMd,
             ),
             child: Icon(
-              _error != null ? Icons.gpp_bad_rounded : Icons.health_and_safety_rounded,
+              _error != null
+                  ? Icons.gpp_bad_rounded
+                  : Icons.health_and_safety_rounded,
               size: 23,
               color: tint,
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 _error != null
-                    ? wT(en: 'Safety data unavailable', ms: 'Data keselamatan tiada', zh: '安全数据不可用')
+                    ? wT(
+                        en: 'Safety data unavailable',
+                        ms: 'Data keselamatan tiada',
+                        zh: '安全数据不可用')
                     : complete
-                        ? wT(en: "Today's safety is done", ms: 'Keselamatan hari ini selesai', zh: '今日安全项已完成')
-                        : wT(en: "Today's safety tasks", ms: 'Tugasan keselamatan hari ini', zh: '今日安全任务'),
+                        ? wT(
+                            en: "Today's safety is done",
+                            ms: 'Keselamatan hari ini selesai',
+                            zh: '今日安全项已完成')
+                        : wT(
+                            en: "Today's safety tasks",
+                            ms: 'Tugasan keselamatan hari ini',
+                            zh: '今日安全任务'),
                 style: GoogleFonts.inter(
-                    fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.textPrimary),
               ),
               const SizedBox(height: 2),
               Text(
@@ -263,7 +283,8 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
                     : _projectName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+                style:
+                    GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
               ),
             ]),
           ),
@@ -308,7 +329,9 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
       case 'housekeeping':
         return wT(en: 'Housekeeping', ms: 'Kebersihan tapak', zh: '场地清理');
       default:
-        return kind.isEmpty ? wT(en: 'Safety task', ms: 'Tugasan', zh: '安全任务') : kind;
+        return kind.isEmpty
+            ? wT(en: 'Safety task', ms: 'Tugasan', zh: '安全任务')
+            : kind;
     }
   }
 
@@ -319,7 +342,9 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
           padding: const EdgeInsets.symmetric(vertical: 22),
           child: Center(
             child: SizedBox(
-                width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5)),
           ),
         ),
       );
@@ -338,7 +363,8 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: _label(wT(en: 'Daily safety jobs', ms: 'Tugasan harian', zh: '每日安全事项')),
+        child: _label(
+            wT(en: 'Daily safety jobs', ms: 'Tugasan harian', zh: '每日安全事项')),
       ),
       for (final t in _tasks) ...[
         _taskRow(t),
@@ -382,11 +408,14 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
           ),
           const SizedBox(width: 11),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 _kindLabel(kind),
                 style: GoogleFonts.inter(
-                    fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary),
               ),
               const SizedBox(height: 3),
               Row(children: [
@@ -403,7 +432,8 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
               ]),
             ]),
           ),
-          Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textMuted),
+          Icon(Icons.chevron_right_rounded,
+              size: 20, color: AppColors.textMuted),
         ]),
       ),
     );
@@ -418,7 +448,9 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: (_outstandingTools > 0 ? AppColors.warning : AppColors.success)
+              color: (_outstandingTools > 0
+                      ? AppColors.warning
+                      : AppColors.success)
                   .withValues(alpha: 0.12),
               borderRadius: AppRadius.rPill,
             ),
@@ -430,7 +462,9 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
               style: GoogleFonts.inter(
                 fontSize: 11,
                 fontWeight: FontWeight.w900,
-                color: _outstandingTools > 0 ? AppColors.warning : AppColors.success,
+                color: _outstandingTools > 0
+                    ? AppColors.warning
+                    : AppColors.success,
               ),
             ),
           ),
@@ -470,5 +504,4 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
       ]),
     );
   }
-
 }

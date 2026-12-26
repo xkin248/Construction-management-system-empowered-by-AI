@@ -606,11 +606,6 @@ class AppStrings {
       'Charts, project trend and upcoming deadlines',
       'Carta, trend projek dan tarikh akhir'
     ],
-    'dash.aiPredictionTitle': ['AI progress prediction', 'Ramalan kemajuan AI'],
-    'dash.aiPredictionSub': [
-      'Optional — runs only when you tap Update',
-      'Pilihan — berjalan hanya bila anda tekan Kemas kini'
-    ],
     'dash.tapToExpand': ['Tap to expand', 'Tekan untuk buka'],
     'dash.tasksTitle': ['Active tasks', 'Tugasan aktif'],
     'dash.productivityTitle': [
@@ -724,8 +719,8 @@ class AppStrings {
     'proj.tabFiles': ['Files', 'Fail'],
     'proj.commonTemplates': ['Daily templates', 'Templat harian'],
     'proj.commonTemplatesSub': [
-      'The three jobs every site repeats daily',
-      'Tiga tugasan harian di tapak'
+      'Daily jobs completed by workers',
+      'Tugasan harian yang diselesaikan oleh pekerja'
     ],
     'proj.commonHistory': ['Daily completion log', 'Log penyiapan harian'],
     'proj.commonTaskFallback': ['Common task', 'Tugasan biasa'],
@@ -735,8 +730,27 @@ class AppStrings {
     ],
     'proj.inspectionRoster': ['Inspection foremen', 'Pengurus pemeriksaan'],
     'proj.inspectionRosterSub': [
-      'Ticked foremen get a Request for Inspection task every day',
-      'Pengurus bertanda menerima tugas Permohonan Pemeriksaan setiap hari'
+      'The selected foreman gets a Request for Inspection task every day',
+      'Mandor yang dipilih menerima tugas pemeriksaan setiap hari'
+    ],
+    'proj.inspectionSelectHelp': [
+      'Choose one foreman. They will join this project and keep their existing projects and tasks.',
+      'Pilih seorang mandor. Mereka akan menyertai projek ini dan mengekalkan projek serta tugas sedia ada.'
+    ],
+    'proj.inspectionOneOnly': [
+      'Only one foreman can be assigned. Choose one to replace the existing roster.',
+      'Hanya seorang mandor boleh ditugaskan. Pilih seorang untuk menggantikan senarai sedia ada.'
+    ],
+    'proj.inspectionForemenList': ['Available foremen', 'Mandor tersedia'],
+    'proj.inspectionLegacyNotice': [
+      'Previously assigned workers with another skill level remain assigned. Remove them from the roster if needed.',
+      'Pekerja terdahulu dengan tahap lain kekal ditugaskan. Keluarkan mereka dari senarai jika perlu.'
+    ],
+    'proj.inspectionSaveCount': ['Save Assignment', 'Simpan tugasan'],
+    'proj.inspectionSuccessTitle': ['Success!', 'Berjaya!'],
+    'proj.inspectionSaveError': [
+      'Could not confirm the assignment. Please try again.',
+      'Tidak dapat mengesahkan tugasan. Sila cuba lagi.'
     ],
     'proj.inspectionManage': ['Assign foremen', 'Tugaskan pengurus'],
     'proj.inspectionLoadFailed': [
@@ -749,8 +763,8 @@ class AppStrings {
     ],
     'proj.inspectionSheetTitle': ['Inspection foremen', 'Pengurus pemeriksaan'],
     'proj.inspectionNoForemen': [
-      'This project has no foreman yet',
-      'Projek ini belum ada pengurus'
+      'No foremen available. Add or update a worker with Foreman skill first.',
+      'Tiada mandor tersedia. Tambah atau kemas kini pekerja dengan kemahiran Mandor.'
     ],
     'proj.inspectionSave': ['Save', 'Simpan'],
     'proj.inspectionCancel': ['Cancel', 'Batal'],
@@ -771,8 +785,8 @@ class AppStrings {
       'Tiada rekod tugasan biasa'
     ],
     'proj.emptyCommonDesc': [
-      'The three daily jobs and their completion log will appear here.',
-      'Tiga tugasan harian dan log penyiapan akan dipaparkan di sini.'
+      'Daily jobs and their completion log will appear here.',
+      'Tugasan harian dan log penyiapan akan dipaparkan di sini.'
     ],
     'proj.emptyFilesTitle': ['No files uploaded', 'Tiada fail dimuat naik'],
     'proj.emptyFilesDesc': [
@@ -856,8 +870,6 @@ class AppStrings {
     'dash.actionFiles': '文件',
     'dash.insightsTitle': '更多洞察',
     'dash.insightsSub': '图表、项目趋势与即将到期',
-    'dash.aiPredictionTitle': 'AI 进度预测',
-    'dash.aiPredictionSub': '可选功能 —— 只有点击「更新」才会调用',
     'dash.tapToExpand': '点击展开',
     'dash.tasksTitle': '进行中任务',
     'dash.productivityTitle': '整体生产率',
@@ -962,24 +974,31 @@ class AppStrings {
     'proj.tabCommonTasks': '固定任务',
     'proj.tabFiles': '文件',
     'proj.commonTemplates': '每日固定模板',
-    'proj.commonTemplatesSub': '每个工地每天重复的三项工作',
+    'proj.commonTemplatesSub': '工人每天完成的工作',
     'proj.commonHistory': '每日完成记录',
     'proj.commonTaskFallback': '日常任务',
     'proj.commonInspection': '检验申请',
     'proj.inspectionRoster': '检验工头名单',
-    'proj.inspectionRosterSub': '已勾选的工头每天会收到一条“检验申请”任务',
+    'proj.inspectionRosterSub': '已选择的工头每天会收到一条“检验申请”任务',
+    'proj.inspectionSelectHelp': '请选择一位工头。所选工头会加入此项目，并保留原有项目和任务。',
+    'proj.inspectionOneOnly': '只能指派一位工头，请选择一位以替换现有名单。',
+    'proj.inspectionForemenList': '可选工头',
+    'proj.inspectionLegacyNotice': '之前已指派的其他技能等级工人仍保留在名单中；如有需要，请从名单移除。',
+    'proj.inspectionSaveCount': '保存分配',
+    'proj.inspectionSuccessTitle': '成功！',
+    'proj.inspectionSaveError': '无法确认分配是否保存，请重试。',
     'proj.inspectionManage': '指派工头',
     'proj.inspectionLoadFailed': '无法加载检验工头',
     'proj.inspectionRosterEmpty': '尚未指定工头',
     'proj.inspectionSheetTitle': '检验工头名单',
-    'proj.inspectionNoForemen': '本项目暂无工头',
+    'proj.inspectionNoForemen': '暂无可选工头，请先添加工人或将其技能等级设为工头。',
     'proj.inspectionSave': '保存',
     'proj.inspectionCancel': '取消',
     'proj.inspectionSaved': '检验名单已保存',
     'proj.emptyAttendanceTitle': '今天还没有考勤记录',
     'proj.emptyAttendanceDesc': '工人到岗打卡后，记录会显示在这里。',
     'proj.emptyCommonTitle': '还没有固定任务记录',
-    'proj.emptyCommonDesc': '三项每日固定工作与完成记录会显示在这里。',
+    'proj.emptyCommonDesc': '每日工作与完成记录会显示在这里。',
     'proj.emptyFilesTitle': '还没有上传文件',
     'proj.emptyFilesDesc': '本项目上传的照片与文档会显示在这里。',
     // Anti-fraud gates mirrored from the backend (mock GPS / ±50 m radius).

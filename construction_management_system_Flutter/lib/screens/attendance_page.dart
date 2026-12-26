@@ -8,7 +8,6 @@ import '../services/project_cache.dart';
 import '../services/project_scope.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
-import '../widgets/app_button.dart';
 import '../widgets/app_scrollbar.dart';
 import '../widgets/charts.dart';
 import '../widgets/failure_state.dart';
@@ -56,8 +55,7 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
   ///
   /// `/attendance/today` returns one row per worker (times, project, GPS
   /// evidence, selfie); `/attendance/weekly-stats` returns Mon-Sun daily
-  /// counts; no endpoint aggregates a whole month yet, so "This Month" states
-  /// that gap instead of inventing a total.
+  /// counts; the month view offers the available seven-day window.
   String _period = 'today'; // today | week | month
   List<Map> _weekDays = [];
   bool _weekLoading = false;
@@ -392,7 +390,7 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
       window = AppSettings.t(
           'This week (Mon-Sun)', '本周（周一至周日）', 'Minggu ini (Isnin-Ahad)');
     } else {
-      window = AppSettings.t('This month', '本月', 'Bulan ini');
+      window = AppSettings.t('7-day view', '7 天视图', 'Paparan 7 hari');
     }
     final selectedProjectId = ProjectScope.activeProjectId.value;
     final allProjects = AppSettings.t('All projects', '全部项目', 'Semua projek');
@@ -946,10 +944,9 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
   // ------------------------------- Month view -------------------------------
   /// No monthly aggregation endpoint exists (`/attendance/today` is a single
   /// day, `/attendance/weekly-stats` is Mon-Sun). Instead of inventing a month
-  /// total this view explains the gap and offers the real 7-day window.
+  /// total this view offers the real 7-day window.
   List<Widget> _monthSections() {
     final now = DateTime.now();
-    final monthLabel = '${_monthNames[now.month - 1]} ${now.year}';
     final checkIns =
         _weekDays.fold<int>(0, (a, d) => a + _asInt(d['check_in_count']));
     final presentSum =
@@ -958,70 +955,6 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
     final last = first.add(const Duration(days: 6));
 
     return [
-      sectionCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.accentLight,
-                    borderRadius: AppRadius.rSm,
-                  ),
-                  child: Icon(Icons.info_outline_rounded,
-                      size: 18, color: AppColors.accentText),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    AppSettings.t('Month totals are not available yet',
-                        '月度汇总暂不可用', 'Jumlah bulanan belum tersedia'),
-                    style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              AppSettings.t(
-                '$monthLabel cannot be aggregated: the backend only exposes a single-day summary (/attendance/today) and a Mon–Sun window (/attendance/weekly-stats). Showing a month figure here would mean fabricating data, so this tab reports the verified 7-day window instead.',
-                '$monthLabel 暂无月度汇总：后端只提供单日汇总（/attendance/today）与周一至周日窗口（/attendance/weekly-stats）。此处若给出月度数字即为伪造，因此改为展示已核实的 7 天窗口数据。',
-                '$monthLabel tidak dapat diagregat: backend hanya menyediakan ringkasan sehari (/attendance/today) dan tetingkap Isnin–Ahad (/attendance/weekly-stats).',
-              ),
-              style: GoogleFonts.inter(
-                  fontSize: 12.5, height: 1.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            AppButton(
-              label: _weekDays.isEmpty
-                  ? AppSettings.t('Load this week', '加载本周数据', 'Muat minggu ini')
-                  : AppSettings.t('Open this week', '查看本周', 'Buka minggu ini'),
-              icon: _weekDays.isEmpty
-                  ? Icons.download_rounded
-                  : Icons.arrow_forward_rounded,
-              tone: AppButtonTone.secondary,
-              height: 46,
-              loading: _weekLoading,
-              loadingLabel: AppSettings.t('Loading…', '加载中…', 'Memuatkan…'),
-              onPressed: _weekLoading
-                  ? null
-                  : () async {
-                      if (_weekDays.isEmpty) {
-                        await _loadWeek();
-                      }
-                      if (mounted && _weekDays.isNotEmpty) _setPeriod('week');
-                    },
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
       _sectionHeader(
         AppSettings.t(
             'Verified 7-day window', '已核实的 7 天窗口', 'Tetingkap 7 hari disahkan'),
@@ -1036,9 +969,9 @@ class _TeamAttendanceTabState extends State<_TeamAttendanceTab> {
             title: AppSettings.t('No 7-day data loaded', '尚未加载 7 天数据',
                 'Data 7 hari belum dimuatkan'),
             description: AppSettings.t(
-              'Tap the button above to load the current Mon–Sun attendance counts.',
-              '点击上方按钮加载本周周一至周日的考勤统计。',
-              'Tekan butang di atas untuk memuatkan kiraan Isnin–Ahad.',
+              'Load the current Mon–Sun attendance counts.',
+              '加载本周周一至周日的考勤统计。',
+              'Muatkan kiraan kehadiran Isnin–Ahad.',
             ),
             primaryLabel: AppSettings.t('Load now', '立即加载', 'Muat sekarang'),
             primaryIcon: Icons.refresh_rounded,

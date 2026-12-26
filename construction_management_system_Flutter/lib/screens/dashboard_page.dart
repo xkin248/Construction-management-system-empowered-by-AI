@@ -1,30 +1,21 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:dio/dio.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/project_cache.dart';
-import '../services/photo_capture.dart';
 import '../l10n/app_strings.dart';
-import '../utils/date_helper.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/failure_state.dart';
 import '../widgets/add_worker_sheet.dart';
 import '../widgets/task_form.dart';
-import 'attendance_geo_helper.dart';
 import 'notifications_page.dart';
 import '../widgets/dashboard/dashboard_chart_cards.dart';
-import '../widgets/dashboard/dashboard_checkin_card.dart';
 import '../widgets/dashboard/dashboard_kpi_cards.dart';
 import '../widgets/dashboard/dashboard_live_cards.dart';
-import '../widgets/manager/attendance_photo_viewer.dart';
-import 'attendance_page.dart';
 import 'projects_page.dart';
-import 'tasks_page.dart';
 import '../widgets/dashboard/dashboard_project_cards.dart';
 import '../widgets/dashboard/dashboard_quick_actions.dart';
 import '../widgets/dashboard/dashboard_section_parts.dart';
@@ -45,40 +36,12 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map> _weeklyAtt = [];
   Timer? _autoRefreshTimer;
 
-  // Manager quick check-in from the dashboard.
-  bool _isManager = false;
-  bool _supLoading = false;
-  bool _supCheckedIn = false;
-  String _supMsg = AppStrings.t('dash.checkinHint');
-
-  /// Worst GPS accuracy the backend accepts (`ATTENDANCE_MAX_GPS_ACCURACY_M`).
-  static const double _maxAccuracyM = 50;
-
-  /// Shutter moment of the manager check-in selfie, in UTC: the backend
-  /// rejects a capture older than 10 minutes (or one dated in the future).
-  DateTime? _supPhotoTakenAtUtc;
-
   // Signed-in user profile (only used for the personalised welcome line).
   Map _me = {};
 
   // ── Live blocks (spec PART B3) ───────────────────────────────────────────
-  /// Today's three daily jobs (briefing / toolbox / housekeeping).
-  List<Map> _commonTasks = [];
-  bool _commonLoading = false;
-  Object? _commonError;
-
   /// Project scope of the live blocks; null = every project.
   int? _dashPid;
-
-  /// Worker whose check-in selfie is being fetched (button spinner state).
-  int? _photoWorkerId;
-
-  // AI Progress Prediction — manual trigger only (never on refresh, to save tokens).
-  int? _predProjectId;
-  bool _predLoading = false;
-  Map? _prediction;
-  int?
-      _predictionPid; // project id that _prediction belongs to (avoid stale display)
 
   // Keep the manager landing page focused on live operational numbers.
   // Deeper reporting remains available from its dedicated navigation pages.
@@ -93,7 +56,7 @@ class _DashboardPageState extends State<DashboardPage> {
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
     _load();
-    _loadManagerAttendance();
+    _loadProfile();
     _startAutoRefresh();
   }
 
@@ -101,232 +64,13 @@ class _DashboardPageState extends State<DashboardPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadManagerAttendance() async {
+  Future<void> _loadProfile() async {
     try {
       final me = await ApiService().me();
       if (mounted) setState(() => _me = me);
-      final t = (me['user_type'] ?? '').toString().toLowerCase();
-      final r = (me['role'] ?? '').toString().toLowerCase();
-      final isSup = t.contains('manager') || r.contains('manager');
-      if (!mounted || !isSup) return;
-      setState(() => _isManager = true);
-      final today = await ApiService().managerTodayAttendance();
-      final rec = today['attendance'];
-      if (rec is Map && rec['status'] != null) {
-        final status = rec['status'].toString();
-        if (status == 'checked_in') {
-          final ci = rec['check_in_time']?.toString() ?? '';
-          setState(() {
-            _supCheckedIn = true;
-            _supMsg = ci.length >= 16
-                ? 'Checked in at ${ci.substring(11, 16)}'
-                : AppStrings.t('dash.checkedInToday');
-          });
-        }
-      }
     } catch (_) {
-      // Role/status fetch failure is non-blocking — hide the quick check-in card.
-      if (mounted) setState(() => _isManager = false);
+      // The welcome card can still render without profile details.
     }
-  }
-
-  Future<void> _quickCheckIn() async {
-    if (kIsWeb) {
-      toast(
-          'GPS check-in is not supported in web browsers — use the mobile app.');
-      return;
-    }
-    setState(() {
-      _supLoading = true;
-      _supMsg = 'Getting your location...';
-    });
-    try {
-      final fix = await GeoHelper.getCurrentFix(context);
-      if (!mounted) return;
-      if (fix == null) {
-        setState(() {
-          _supMsg = 'Allow location and turn on GPS to check in.';
-          _supLoading = false;
-        });
-        return;
-      }
-      // Anti-fraud gate mirrored from the backend: never spend a selfie or a
-      // request on a fix the server is going to refuse with 400.
-      final blocked = _antiFraudFault(fix);
-      if (blocked != null) {
-        setState(() {
-          _supMsg = blocked;
-          _supLoading = false;
-        });
-        toast(blocked);
-        return;
-      }
-      int? pid;
-      if (projects.isNotEmpty) {
-        pid = projects.first['project_id'] as int;
-      }
-      if (!mounted) return;
-      if (projects.length > 1) {
-        pid = await showDialog<int>(
-          context: context,
-          builder: (ctx) => SimpleDialog(
-            title: Text(AppStrings.t('tasks.selectProject')),
-            children: projects.map<Widget>((p) {
-              final pj = p['project_id'] as int;
-              return SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, pj),
-                child: Text(p['project_name']?.toString() ?? 'Project $pj'),
-              );
-            }).toList(),
-          ),
-        );
-        if (pid == null) {
-          setState(() {
-            _supMsg = 'Check-in cancelled';
-            _supLoading = false;
-          });
-          return;
-        }
-      }
-      final photo = await _captureCheckInPhoto();
-      if (photo == null) {
-        setState(() {
-          _supLoading = false;
-        });
-        return;
-      }
-      await ApiService().managerCheckIn(
-        projectId: pid ?? 1,
-        lat: fix.lat,
-        lng: fix.lng,
-        photoBase64: photo.base64,
-        photoMimeType: photo.mimeType,
-        accuracyM: fix.accuracy,
-        isMockLocation: fix.isMocked,
-        photoTakenAt: _supPhotoTakenAtUtc?.toIso8601String(),
-      );
-      setState(() {
-        _supCheckedIn = true;
-        _supMsg = 'Checked in at ${_fmtHm()}';
-        _supLoading = false;
-      });
-      toast('Checked in successfully');
-    } on DioException catch (e) {
-      setState(() {
-        _supMsg = e.message ?? 'Check-in failed';
-        _supLoading = false;
-      });
-      toast(e.message ?? 'Check-in failed');
-    } catch (e) {
-      setState(() {
-        _supMsg = 'Error: $e';
-        _supLoading = false;
-      });
-    }
-  }
-
-  Future<void> _quickCheckOut() async {
-    if (kIsWeb) {
-      toast(
-          'GPS check-out is not supported in web browsers — use the mobile app.');
-      return;
-    }
-    setState(() {
-      _supLoading = true;
-      _supMsg = 'Getting your location...';
-    });
-    try {
-      final fix = await GeoHelper.getCurrentFix(context);
-      if (!mounted) return;
-      if (fix == null) {
-        setState(() {
-          _supMsg = 'Location permission denied';
-          _supLoading = false;
-        });
-        return;
-      }
-      final blocked = _antiFraudFault(fix);
-      if (blocked != null) {
-        setState(() {
-          _supMsg = blocked;
-          _supLoading = false;
-        });
-        toast(blocked);
-        return;
-      }
-      // No photo on the check-out path, so the report carries the moment the
-      // request was made as the evidence timestamp (UTC, as the API expects).
-      await ApiService().managerCheckOut(
-        lat: fix.lat,
-        lng: fix.lng,
-        accuracyM: fix.accuracy,
-        isMockLocation: fix.isMocked,
-        photoTakenAt: DateTime.now().toUtc().toIso8601String(),
-      );
-      setState(() {
-        _supCheckedIn = false;
-        _supMsg = 'Checked out at ${_fmtHm()}';
-        _supLoading = false;
-      });
-      toast('Checked out successfully');
-    } on DioException catch (e) {
-      setState(() {
-        _supMsg = e.message ?? 'Check-out failed';
-        _supLoading = false;
-      });
-      toast(e.message ?? 'Check-out failed');
-    } catch (e) {
-      setState(() {
-        _supMsg = 'Error: $e';
-        _supLoading = false;
-      });
-    }
-  }
-
-  /// Returns the localised reason why a fix must be refused, or `null` when the
-  /// fix is good enough for the backend's anti-fraud rules.
-  String? _antiFraudFault(GeoFix fix) {
-    if (fix.isMocked) return AppStrings.t('att.mockLocationBlocked');
-    final accuracy = fix.accuracy;
-    if (accuracy != null && accuracy > _maxAccuracyM) {
-      return AppStrings.t('att.gpsAccuracyBlocked');
-    }
-    return null;
-  }
-
-  /// Opens the camera for the mandatory manager check-in selfie.
-  ///
-  /// Returns null when the photo is cancelled or unavailable; the caller then
-  /// aborts the check-in instead of falling back to a photo-less request.
-  Future<CapturedPhoto?> _captureCheckInPhoto() async {
-    setState(() {
-      _supMsg = 'Opening camera — take a photo of yourself on site...';
-    });
-    try {
-      final photo = await PhotoCapture.takeSelfie(context);
-      if (!mounted) return null;
-      // Stamp the shutter moment right away: it is what the backend compares
-      // against `now` to prove the selfie is fresh.
-      _supPhotoTakenAtUtc = DateTime.now().toUtc();
-      setState(() {
-        _supMsg = 'Photo captured, submitting check-in...';
-      });
-      return photo;
-    } on PhotoCaptureException catch (e) {
-      if (!mounted) return null;
-      if (!e.cancelled) toast(e.message);
-      setState(() {
-        _supMsg = e.cancelled
-            ? 'A photo of yourself is required to check in.'
-            : e.message;
-      });
-      return null;
-    }
-  }
-
-  String _fmtHm() {
-    final now = DateTime.now();
-    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
 
   void _startAutoRefresh() {
@@ -368,7 +112,6 @@ class _DashboardPageState extends State<DashboardPage> {
         final weekly = v as Map;
         _weeklyAtt = List<Map>.from(weekly['days'] ?? []);
       }),
-      safe('common', _loadCommonTasks(), (_) {}),
     ]);
 
     if (mounted) {
@@ -413,7 +156,6 @@ class _DashboardPageState extends State<DashboardPage> {
         : projects.length;
     final present = (attSummary['present'] ?? 0) as int;
     final late = (attSummary['late'] ?? 0) as int;
-    final absent = (attSummary['absent'] ?? 0) as int;
     final totalAtt = (attSummary['total'] ?? totalWorkers) as int;
     final todayRate =
         totalAtt > 0 ? ((present + late) / totalAtt * 100).round() : 0;
@@ -495,13 +237,9 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               const SizedBox(height: 16),
 
-              // ── 3b. Live blocks (spec PART B3): project status / attendance /
-              //        daily jobs / alerts. Two columns from 900px up. ──
+              // ── 3b. Project status ──
               RepaintBoundary(
-                child: _liveBlocks(
-                  isPhone: constraints.maxWidth < 900,
-                  absent: absent,
-                ),
+                child: _projectStatusCard(),
               ),
               const SizedBox(height: 20),
 
@@ -511,18 +249,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   onAddWorker: _quickAddWorker,
                   onNotifications: _quickNotifications),
               const SizedBox(height: 20),
-
-              // ── Manager quick check-in (a one-tap action, stays on top) ──
-              if (_isManager) ...[
-                RepaintBoundary(
-                    child: ManagerCheckInCard(
-                        checkedIn: _supCheckedIn,
-                        loading: _supLoading,
-                        message: _supMsg,
-                        onCheckIn: _quickCheckIn,
-                        onCheckOut: _quickCheckOut)),
-                const SizedBox(height: 16),
-              ],
 
               // ── 4. Charts / trends — collapsed, opened on demand ──
               CollapsibleSection(
@@ -566,17 +292,6 @@ class _DashboardPageState extends State<DashboardPage> {
                     ]);
                   }),
                   const SizedBox(height: 20),
-                  SectionHeader('Productivity Trend by Project',
-                      sub: 'Weekly task completion rate (%)'),
-                  const SizedBox(height: 12),
-                  if (projects.isEmpty)
-                    DashboardEmptyBox(AppStrings.t('proj.noProjects'),
-                        icon: Icons.folder_open_outlined)
-                  else
-                    ...projects
-                        .take(4)
-                        .map((p) => ProjectProductivityRow(project: p)),
-                  const SizedBox(height: 20),
                   SectionHeader('Upcoming Due Projects',
                       sub: 'Projects due within 30 days or overdue'),
                   const SizedBox(height: 12),
@@ -586,14 +301,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   else
                     ...upcoming.map((p) => UpcomingProjectCard(project: p)),
                 ],
-              ),
-
-              // ── 5. AI prediction — collapsed by default, manual trigger ──
-              CollapsibleSection(
-                icon: Icons.auto_awesome_rounded,
-                title: AppStrings.t('dash.aiPredictionTitle'),
-                subtitle: AppStrings.t('dash.aiPredictionSub'),
-                children: [RepaintBoundary(child: _predictionBody())],
               ),
             ],
           ),
@@ -719,7 +426,6 @@ class _DashboardPageState extends State<DashboardPage> {
       tooltip: _t('Filter by project', '按项目筛选', 'Tapis ikut projek'),
       onSelected: (v) {
         setState(() => _dashPid = v);
-        _loadCommonTasks();
       },
       itemBuilder: (_) => [
         PopupMenuItem<int?>(
@@ -758,96 +464,6 @@ class _DashboardPageState extends State<DashboardPage> {
         ]),
       ),
     );
-  }
-
-  /// Loads today's three daily jobs for the selected project scope.
-  Future<void> _loadCommonTasks() async {
-    if (mounted) setState(() => _commonLoading = true);
-    try {
-      final res = await ApiService().commonTasksToday(projectId: _dashPid);
-      final list = List<Map>.from((res['tasks'] as List?) ?? const []);
-      if (!mounted) return;
-      setState(() {
-        _commonTasks = list;
-        _commonError = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _commonTasks = const [];
-        _commonError = e;
-      });
-    } finally {
-      if (mounted) setState(() => _commonLoading = false);
-    }
-  }
-
-  /// The daily summary row carries no photo path, so the selfie URL is fetched
-  /// from the per-worker detail endpoint and then opened full-screen (spec B8).
-  Future<void> _openAttendancePhoto(Map row) async {
-    final wid = (row['worker_id'] ?? row['id']) as num?;
-    if (wid == null) return;
-    final id = wid.toInt();
-    setState(() => _photoWorkerId = id);
-    try {
-      final Map d = (await ApiService().attendanceWorkerToday(id)) ?? const {};
-      final url = (d['in_photo_url'] ?? d['out_photo_url'])?.toString();
-      if (!mounted) return;
-      if (url == null || url.isEmpty) {
-        toast(_t('No selfie on file for this check-in', '该打卡没有自拍记录',
-            'Tiada swafoto'));
-        return;
-      }
-      await showAttendancePhoto(context, url,
-          title: (row['name'] ?? '').toString());
-    } catch (e) {
-      if (mounted) {
-        toast(_t('Could not load the photo, please retry', '照片加载失败，请重试',
-            'Gagal memuatkan foto'));
-      }
-    } finally {
-      if (mounted) setState(() => _photoWorkerId = null);
-    }
-  }
-
-  /// Dashboard alert list: overdue projects and today's absences.
-  List<DashboardAlert> _alerts(int absent) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final overdue = projects.where((p) {
-      final status = (p['status'] as String? ?? '').toLowerCase();
-      if (status == 'completed' || status == 'done') return false;
-      final end = DateTime.tryParse((p['end_date'] as String?) ?? '');
-      if (end == null) return false;
-      return DateTime(end.year, end.month, end.day).isBefore(today);
-    }).toList();
-
-    return [
-      if (overdue.isNotEmpty)
-        DashboardAlert(
-          icon: Icons.schedule_rounded,
-          color: AppColors.red,
-          title: _t('${overdue.length} overdue projects',
-              '${overdue.length} 个项目已逾期', '${overdue.length} projek lewat'),
-          detail: overdue
-              .take(2)
-              .map((p) => (p['project_name'] ?? '-').toString())
-              .join(', '),
-          onTap: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => const ProjectsPage())),
-        ),
-      if (absent > 0)
-        DashboardAlert(
-          icon: Icons.person_off_rounded,
-          color: AppColors.accentSolid,
-          title: _t('$absent absent today', '今日 $absent 人缺勤',
-              '$absent tidak hadir hari ini'),
-          detail: _t('Check the attendance exceptions', '查看考勤异常记录',
-              'Semak rekod kehadiran'),
-          onTap: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => const AttendancePage())),
-        ),
-    ];
   }
 
   /// KPI grid: four headline numbers (total projects / active tasks /
@@ -951,16 +567,6 @@ class _DashboardPageState extends State<DashboardPage> {
                 const SizedBox(width: 12),
                 Expanded(child: cards[3]),
               ]),
-            if (_isManager) ...[
-              const SizedBox(height: 16),
-              ManagerCheckInCard(
-                checkedIn: _supCheckedIn,
-                loading: _supLoading,
-                message: _supMsg,
-                onCheckIn: _quickCheckIn,
-                onCheckOut: _quickCheckOut,
-              ),
-            ],
           ],
         ),
       );
@@ -1058,19 +664,11 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  /// Two columns on desktop, one column on phone (spec PART C).
-  Widget _liveBlocks({
-    required bool isPhone,
-    required int absent,
-  }) {
+  Widget _projectStatusCard() {
     final scopedProjects = _dashPid == null
         ? projects
         : projects.where((p) => '${p['project_id']}' == '$_dashPid').toList();
-    final attRows = List<Map>.from((attSummary['workers'] as List?) ?? const [])
-        .whereType<Map>()
-        .toList();
-
-    final projectCard = LiveProjectStatusCard(
+    return LiveProjectStatusCard(
       projects: scopedProjects,
       onOpen: (project) {
         final id = (project['project_id'] as num?)?.toInt();
@@ -1083,54 +681,6 @@ class _DashboardPageState extends State<DashboardPage> {
       onViewAll: () => Navigator.push(
           context, MaterialPageRoute(builder: (_) => const ProjectsPage())),
     );
-    final attendanceCard = LiveAttendancePanel(
-      rows: attRows,
-      loadingWorkerId: _photoWorkerId,
-      onOpenPhoto: _openAttendancePhoto,
-      onViewAll: () => Navigator.push(
-          context, MaterialPageRoute(builder: (_) => const AttendancePage())),
-    );
-    final commonCard = CommonTasksTodayCard(
-      tasks: _commonTasks,
-      loading: _commonLoading,
-      error: _commonError,
-      onViewAll: () => Navigator.push(
-          context, MaterialPageRoute(builder: (_) => const TasksPage())),
-    );
-    final alertsCard = DashboardAlertsPanel(
-      alerts: _alerts(absent),
-      onViewAll: () => Navigator.push(context,
-          MaterialPageRoute(builder: (_) => const NotificationsPage())),
-    );
-
-    if (isPhone) {
-      return Column(children: [
-        attendanceCard,
-        const SizedBox(height: 12),
-        projectCard,
-        const SizedBox(height: 12),
-        commonCard,
-        const SizedBox(height: 12),
-        alertsCard,
-      ]);
-    }
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(
-        child: Column(children: [
-          projectCard,
-          const SizedBox(height: 12),
-          commonCard,
-        ]),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Column(children: [
-          attendanceCard,
-          const SizedBox(height: 12),
-          alertsCard,
-        ]),
-      ),
-    ]);
   }
 
   /// Collapsible card: keeps secondary content one tap away instead of
@@ -1159,454 +709,4 @@ class _DashboardPageState extends State<DashboardPage> {
     });
     return due;
   }
-
-  String _fmtDate(String iso) {
-    final dt = DateTime.tryParse(iso);
-    return dt == null ? iso : DateHelper.formatShort(dt);
-  }
-
-  // ── AI Progress Prediction (manual trigger only — never auto-refreshed) ──
-  Future<void> _runPrediction() async {
-    final pid = _predProjectId;
-    if (pid == null) {
-      toast('Select a project first');
-      return;
-    }
-    if (_predLoading) return;
-    setState(() => _predLoading = true);
-    try {
-      final res = await ApiService().progressPrediction(pid);
-      if (!mounted) return;
-      setState(() {
-        _prediction = res;
-        _predictionPid = pid;
-      });
-    } on DioException catch (e) {
-      toast('Prediction failed: ${e.message ?? e}');
-    } catch (e) {
-      toast('Prediction failed: $e');
-    } finally {
-      if (mounted) setState(() => _predLoading = false);
-    }
-  }
-
-  double? _predNum(Map m, String key) {
-    final v = m[key];
-    if (v == null) return null;
-    if (v is num) return v.toDouble();
-    return double.tryParse(v.toString());
-  }
-
-  Color _trendColor(String trend) {
-    switch (trend.toLowerCase()) {
-      case 'ahead':
-        return AppColors.green;
-      case 'on_track':
-        return AppColors.blue;
-      case 'behind':
-        return AppColors.yellow;
-      case 'critical':
-        return AppColors.red;
-      default:
-        return AppColors.blue;
-    }
-  }
-
-  IconData _trendIcon(String trend) {
-    switch (trend.toLowerCase()) {
-      case 'ahead':
-        return Icons.trending_up_rounded;
-      case 'on_track':
-        return Icons.trending_flat_rounded;
-      case 'behind':
-        return Icons.trending_down_rounded;
-      case 'critical':
-        return Icons.warning_amber_rounded;
-      default:
-        return Icons.trending_flat_rounded;
-    }
-  }
-
-  /// Body of the AI prediction card. The card chrome / title lives in the
-  /// collapsible section so the dashboard first screen stays short.
-  Widget _predictionBody() {
-    final showResult = !_predLoading &&
-        _predProjectId != null &&
-        _prediction != null &&
-        _predictionPid == _predProjectId;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // ── Project picker + Update button (single-col on <480px) ──
-      LayoutBuilder(builder: (ctx, cs) {
-        final wide = cs.maxWidth >= 480;
-        final picker = DropdownButtonFormField<int?>(
-          initialValue: _predProjectId,
-          isExpanded: true,
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: 'Select project',
-            hintStyle:
-                GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted),
-            filled: true,
-            fillColor: AppColors.bgMain,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            border: OutlineInputBorder(
-                borderRadius: AppRadius.rSm,
-                borderSide: BorderSide(color: AppColors.border)),
-            enabledBorder: OutlineInputBorder(
-                borderRadius: AppRadius.rSm,
-                borderSide: BorderSide(color: AppColors.border)),
-            focusedBorder: OutlineInputBorder(
-                borderRadius: AppRadius.rSm,
-                borderSide: BorderSide(color: AppColors.accent)),
-          ),
-          items: [
-            for (final p in projects)
-              if (p['project_id'] != null)
-                DropdownMenuItem<int?>(
-                  value: (p['project_id'] as num).toInt(),
-                  child: Text(
-                    p['project_name']?.toString() ?? 'Project',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(fontSize: 13),
-                  ),
-                ),
-          ],
-          onChanged:
-              _predLoading ? null : (v) => setState(() => _predProjectId = v),
-        );
-        // Button: spinner is INSIDE the icon slot; no separate loading block below
-        final updateBtn = SizedBox(
-          width: wide ? null : double.infinity,
-          height: 46,
-          child: ElevatedButton.icon(
-            onPressed: _predLoading ? null : _runPrediction,
-            icon: _predLoading
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.accentInk))
-                : const Icon(Icons.auto_awesome_rounded, size: 18),
-            label: Text(
-              _predLoading ? 'Predicting…' : 'Update',
-              style:
-                  GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _predLoading
-                  ? AppColors.accent.withValues(alpha: 0.6)
-                  : AppColors.accent,
-              foregroundColor: AppColors.accentInk,
-              shape: RoundedRectangleBorder(borderRadius: AppRadius.rSm),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-            ),
-          ),
-        );
-        if (wide) {
-          return Row(children: [
-            Expanded(child: picker),
-            const SizedBox(width: 12),
-            updateBtn,
-          ]);
-        }
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              picker,
-              const SizedBox(height: 12),
-              updateBtn,
-            ]);
-      }),
-      const SizedBox(height: 16),
-      if (showResult)
-        _predictionResultBlock(_prediction!)
-      else
-        Text(
-          'Select a project and tap Update to see AI completion estimates.',
-          style: GoogleFonts.inter(fontSize: 11.5, color: AppColors.textMuted),
-        ),
-    ]);
-  }
-
-  Widget _predictionResultBlock(Map pred) {
-    final current = _predNum(pred, 'current_progress') ?? 0;
-    final scheduled = _predNum(pred, 'scheduled_progress');
-    final gap = _predNum(pred, 'progress_gap');
-    final trend = (pred['trend'] as String? ?? 'on_track').toLowerCase();
-    final tc = _trendColor(trend);
-    final confRaw = pred['confidence'] ?? pred['ai_confidence'];
-    final confidence = confRaw is num
-        ? confRaw.toDouble()
-        : double.tryParse(confRaw?.toString() ?? '');
-    final aiUsed = pred['ai_used'] == true;
-    final daysLeft = (pred['estimated_days_remaining'] as num?)?.toInt();
-    final velocity = pred['velocity'];
-    final weeksLeft = velocity is Map
-        ? _predNum(velocity, 'estimated_weeks_remaining')
-        : null;
-    final risk = pred['risk_factors'] is List
-        ? (pred['risk_factors'] as List).take(3).toList()
-        : <dynamic>[];
-    final recs = pred['recommendations'] is List
-        ? (pred['recommendations'] as List).take(3).toList()
-        : <dynamic>[];
-    final milestones = pred['milestones'] is List
-        ? (pred['milestones'] as List).take(3).toList()
-        : <dynamic>[];
-    final insights = pred['ai_insights']?.toString();
-    final completionDate = pred['predicted_completion_date']?.toString();
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // ── AI narrative insight ──
-      if (insights != null && insights.trim().isNotEmpty) ...[
-        Text(insights.trim(),
-            style: GoogleFonts.inter(
-                fontSize: 12.5, color: AppColors.textSecondary)),
-        const SizedBox(height: 12),
-      ],
-
-      // ── Current vs Scheduled progress bars ──
-      _predBarRow('Current Progress', current, AppColors.accent),
-      if (scheduled != null) ...[
-        const SizedBox(height: 8),
-        _predBarRow('Scheduled Progress', scheduled.clamp(0, 100).toDouble(),
-            AppColors.blue.withValues(alpha: 0.6)),
-      ],
-
-      // ── Gap indicator ──
-      if (gap != null) ...[
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: (gap >= 0 ? AppColors.green : AppColors.yellow)
-                .withValues(alpha: 0.10),
-            borderRadius: AppRadius.rSm,
-            border: Border.all(
-              color: (gap >= 0 ? AppColors.green : AppColors.yellow)
-                  .withValues(alpha: 0.30),
-            ),
-          ),
-          child: Row(children: [
-            Icon(
-              gap >= 0
-                  ? Icons.trending_up_rounded
-                  : Icons.trending_down_rounded,
-              size: 16,
-              color: gap >= 0 ? AppColors.green : AppColors.yellow,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                gap >= 0
-                    ? '+${gap.toStringAsFixed(1)}% ahead of schedule'
-                    : '${gap.toStringAsFixed(1)}% behind schedule',
-                style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: gap >= 0 ? AppColors.green : AppColors.yellow),
-              ),
-            ),
-          ]),
-        ),
-      ],
-
-      const SizedBox(height: 12),
-
-      // ── Trend badge + predicted completion date ──
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        // Trend badge
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: tc.withValues(alpha: 0.12),
-            borderRadius: AppRadius.rLg,
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(_trendIcon(trend), size: 13, color: tc),
-            const SizedBox(width: 4),
-            Text(trend.replaceAll('_', ' ').toUpperCase(),
-                style: GoogleFonts.inter(
-                    fontSize: 11, fontWeight: FontWeight.w800, color: tc)),
-          ]),
-        ),
-        // Predicted completion date
-        if (completionDate != null)
-          _predChip(
-            '📅 Est. finish: ${_fmtDate(completionDate)}',
-            AppColors.accentLight,
-            AppColors.accentDark,
-          ),
-        // Days remaining
-        if (daysLeft != null)
-          _predChip(
-              '~$daysLeft day(s) left', AppColors.blueLight, AppColors.blue),
-        // Weeks estimate
-        if (weeksLeft != null && weeksLeft < 900)
-          _predChip('~${weeksLeft.toStringAsFixed(0)} wks est.',
-              AppColors.purpleLight, AppColors.purple),
-        // Confidence
-        if (confidence != null)
-          _predChip(
-            'Confidence ${confidence.toStringAsFixed(0)}%',
-            confidence >= 70 ? AppColors.greenLight : AppColors.yellowLight,
-            confidence >= 70 ? AppColors.green : AppColors.yellow,
-          ),
-      ]),
-
-      // ── Rule-based notice ──
-      if (!aiUsed) ...[
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: AppColors.yellowLight,
-            borderRadius: AppRadius.rXs,
-          ),
-          child: Row(children: [
-            Icon(Icons.info_outline_rounded, size: 14, color: AppColors.yellow),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Rule-based estimate — Gemini AI not enabled for this project.',
-                style:
-                    GoogleFonts.inter(fontSize: 11.5, color: AppColors.yellow),
-              ),
-            ),
-          ]),
-        ),
-      ],
-
-      // ── Milestones mini progress bars ──
-      if (milestones.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        Text('Milestones',
-            style: GoogleFonts.inter(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary)),
-        const SizedBox(height: 8),
-        for (final ms in milestones)
-          if (ms is Map)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _predBarRow(
-                ms['label']?.toString() ?? ms['name']?.toString() ?? '',
-                (_predNum(ms, 'predicted_progress') ??
-                        _predNum(ms, 'progress') ??
-                        0)
-                    .clamp(0, 100)
-                    .toDouble(),
-                AppColors.purple,
-                compact: true,
-              ),
-            ),
-      ],
-
-      // ── Risk factors (top 3) ──
-      if (risk.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        Row(children: [
-          Icon(Icons.warning_amber_rounded, size: 14, color: AppColors.red),
-          const SizedBox(width: 8),
-          Text('Risk Factors',
-              style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.red)),
-        ]),
-        const SizedBox(height: 4),
-        _predDotList(risk, AppColors.red),
-      ],
-
-      // ── Recommendations (top 3) ──
-      if (recs.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Row(children: [
-          Icon(Icons.lightbulb_outline_rounded,
-              size: 14, color: AppColors.green),
-          const SizedBox(width: 8),
-          Text('Recommendations',
-              style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.green)),
-        ]),
-        const SizedBox(height: 4),
-        _predDotList(recs, AppColors.green),
-      ],
-    ]);
-  }
-
-  Widget _predChip(String text, Color bg, Color fg) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(color: bg, borderRadius: AppRadius.rMd),
-        child: Text(text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
-                fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
-      );
-
-  Widget _predBarRow(String label, double v, Color color,
-      {bool compact = false}) {
-    final value = v.clamp(0, 100).toDouble();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Expanded(
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                    fontSize: compact ? 11.5 : 12.5,
-                    color: AppColors.textSecondary))),
-        const SizedBox(width: 8),
-        Text('${value.toStringAsFixed(0)}%',
-            style: GoogleFonts.inter(
-                fontSize: compact ? 11.5 : 12.5,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary)),
-      ]),
-      const SizedBox(height: 4),
-      ClipRRect(
-        borderRadius: AppRadius.rXs,
-        child: LinearProgressIndicator(
-          value: value / 100,
-          minHeight: compact ? 4 : 7,
-          backgroundColor: AppColors.border,
-          valueColor: AlwaysStoppedAnimation(color),
-        ),
-      ),
-    ]);
-  }
-
-  Widget _predDotList(List items, Color color) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final item in items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child:
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration:
-                        BoxDecoration(color: color, shape: BoxShape.circle),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(item?.toString() ?? '',
-                      style: GoogleFonts.inter(
-                          fontSize: 12, color: AppColors.textSecondary)),
-                ),
-              ]),
-            ),
-        ],
-      );
 }

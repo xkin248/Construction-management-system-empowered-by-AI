@@ -30,32 +30,40 @@ class CollapsibleSection extends StatelessWidget {
         boxShadow: AppShadows.sm,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Theme(
-        // Hide the default ExpansionTile divider lines.
-        data: Theme.of(context).copyWith(dividerColor: AppColors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          iconColor: AppColors.accent,
-          collapsedIconColor: AppColors.textMuted,
-          leading: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: AppColors.accentLight, borderRadius: AppRadius.rSm),
-            child: Icon(icon, size: 18, color: AppColors.accent),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Theme(
+          // Hide the default ExpansionTile divider lines.
+          data: Theme.of(context).copyWith(dividerColor: AppColors.transparent),
+          child: ExpansionTile(
+            tilePadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            iconColor: AppColors.accent,
+            collapsedIconColor: AppColors.textMuted,
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                  color: AppColors.accentLight, borderRadius: AppRadius.rSm),
+              child: Icon(icon, size: 18, color: AppColors.accent),
+            ),
+            title: Text(
+              title,
+              style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary),
+            ),
+            subtitle: Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  GoogleFonts.inter(fontSize: 11.5, color: AppColors.textMuted),
+            ),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
           ),
-          title: Text(
-            title,
-            style: GoogleFonts.inter(
-                fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-          ),
-          subtitle: Text(
-            subtitle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(fontSize: 11.5, color: AppColors.textMuted),
-          ),
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          children: children,
         ),
       ),
     );
@@ -72,22 +80,29 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      Container(width: 3.5, height: 16, decoration: BoxDecoration(
-        color: AppColors.accent,
-        borderRadius: AppRadius.rPill,
-      )),
+      Container(
+          width: 3.5,
+          height: 16,
+          decoration: BoxDecoration(
+            color: AppColors.accent,
+            borderRadius: AppRadius.rPill,
+          )),
       const SizedBox(width: 8),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+              style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary)),
           if (sub != null)
             Text(sub!,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted)),
+                style: GoogleFonts.inter(
+                    fontSize: 12, color: AppColors.textMuted)),
         ]),
       ),
     ]);
@@ -99,7 +114,8 @@ class DashboardEmptyBox extends StatelessWidget {
   final String message;
   final IconData icon;
 
-  const DashboardEmptyBox(this.message, {super.key, this.icon = Icons.inbox_outlined});
+  const DashboardEmptyBox(this.message,
+      {super.key, this.icon = Icons.inbox_outlined});
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +143,8 @@ class DashboardErrorBanner extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
 
-  const DashboardErrorBanner({super.key, required this.message, required this.onRetry});
+  const DashboardErrorBanner(
+      {super.key, required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {

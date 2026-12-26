@@ -1,5 +1,7 @@
 """Regression tests for project-scoped role authorization."""
 
+from datetime import date, timedelta
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -7,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.database import get_db
 from app.models import (
     AttendanceLog,
+    CommonTaskInstance,
     File,
     FileLink,
     Manager,
@@ -150,7 +153,7 @@ def test_worker_cannot_access_manager_management_endpoints(api, scoped):
     assert api.get("/api/settings", headers=scoped["worker"]).status_code == 403
 
 
-def test_manager_dashboard_gets_three_common_task_summaries(api, scoped):
+def test_manager_can_read_worker_common_task_summaries(api, scoped):
     """The default all-project dashboard scope must not fail validation."""
     response = api.get("/api/common-tasks/today", headers=scoped["alpha"])
 
@@ -158,7 +161,6 @@ def test_manager_dashboard_gets_three_common_task_summaries(api, scoped):
     body = response.json()
     assert body["project_id"] is None
     assert [item["task_kind"] for item in body["tasks"]] == [
-        "briefing",
         "toolbox",
         "housekeeping",
     ]
@@ -175,7 +177,7 @@ def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkey
     monkeypatch.setattr(
         common_task_module,
         "save_common_task_photo",
-        lambda *_args, **_kwargs: "common_task/1/briefing/w1/done_1.jpg",
+        lambda *_args, **_kwargs: "common_task/1/housekeeping/w1/done_1.jpg",
     )
 
     today = api.get(
@@ -183,13 +185,13 @@ def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkey
         headers=scoped["worker"],
     )
     assert today.status_code == 200, today.text
-    briefing_id = next(
+    task_id = next(
         row["instance_id"] for row in today.json()["tasks"]
-        if row["task_kind"] == "briefing"
+        if row["task_kind"] == "housekeeping"
     )
 
     completed = api.post(
-        f"/api/common-tasks/{briefing_id}/complete",
+        f"/api/common-tasks/{task_id}/complete",
         headers=scoped["worker"],
         json={"photo_base64": "/9j/"},
     )
@@ -203,14 +205,14 @@ def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkey
     evidence = files.json()[0]
     assert evidence["file_category"] == "daily_site_photo"
     assert evidence["mime_type"] == "image/jpeg"
-    assert evidence["file_path"] == "common_task/1/briefing/w1/done_1.jpg"
+    assert evidence["file_path"] == "common_task/1/housekeeping/w1/done_1.jpg"
 
     db_file = db.get(File, evidence["file_id"])
     assert db_file is not None
     assert db.query(FileLink).filter_by(
         file_id=db_file.file_id,
         entity_type="common_task_instance",
-        entity_id=briefing_id,
+        entity_id=task_id,
     ).count() == 1
     assert api.put(
         f"/api/files/{db_file.file_id}",
@@ -224,10 +226,10 @@ def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkey
     monkeypatch.setattr(
         common_task_module,
         "save_common_task_photo",
-        lambda *_args, **_kwargs: "common_task/1/briefing/w1/done_2.jpg",
+        lambda *_args, **_kwargs: "common_task/1/housekeeping/w1/done_2.jpg",
     )
     retaken = api.post(
-        f"/api/common-tasks/{briefing_id}/complete",
+        f"/api/common-tasks/{task_id}/complete",
         headers=scoped["worker"],
         json={"photo_base64": "/9j/"},
     )
@@ -235,6 +237,57 @@ def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkey
     db.expire_all()
     assert db.query(File).filter_by(project_id=scoped["project_a"]).count() == 1
     assert db.get(File, db_file.file_id).file_path.endswith("done_2.jpg")
+
+
+def test_retired_briefing_is_not_generated_or_completed_but_evidence_remains(api, scoped, db):
+    pending = CommonTaskInstance(
+        project_id=scoped['project_a'], task_kind='briefing',
+        work_date=date.today(), status='pending',
+    )
+    completed = CommonTaskInstance(
+        project_id=scoped['project_a'], task_kind='briefing',
+        work_date=date.today() - timedelta(days=1), status='done',
+        photo_path='common_task/old/photo.jpg', completed_by=scoped['worker_id'],
+    )
+    db.add_all([pending, completed])
+    db.commit()
+    today = api.get(
+        f"/api/common-tasks/today?project_id={scoped['project_a']}",
+        headers=scoped['worker'],
+    )
+    assert today.status_code == 200
+    assert [row['task_kind'] for row in today.json()['tasks']] == ['toolbox', 'housekeeping']
+    active_id = today.json()['tasks'][0]['instance_id']
+    assert api.post(
+        f'/api/common-tasks/{active_id}/complete',
+        headers=scoped['alpha'], json={'photo_base64': '/9j/'},
+    ).status_code == 403
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    future = api.get(
+        f"/api/common-tasks/today?project_id={scoped['project_a']}&work_date={tomorrow}",
+        headers=scoped['worker'],
+    )
+    assert future.status_code == 200
+    assert [row['task_kind'] for row in future.json()['tasks']] == ['toolbox', 'housekeeping']
+    assert api.post(
+        f'/api/common-tasks/{pending.instance_id}/complete',
+        headers=scoped['worker'], json={'photo_base64': '/9j/'},
+    ).status_code == 410
+    assert api.post(
+        f'/api/common-tasks/{pending.instance_id}/complete',
+        headers=scoped['alpha'], json={'photo_base64': '/9j/'},
+    ).status_code == 403
+    history = api.get(
+        f"/api/common-tasks?project_id={scoped['project_a']}",
+        headers=scoped['alpha'],
+    )
+    assert history.status_code == 200
+    ids = {row['instance_id'] for row in history.json()}
+    assert completed.instance_id in ids
+    assert pending.instance_id not in ids
+    db.expire_all()
+    assert db.get(CommonTaskInstance, completed.instance_id).photo_path == 'common_task/old/photo.jpg'
+    assert db.get(CommonTaskInstance, pending.instance_id).status == 'pending'
 
 
 def test_manager_can_assign_only_own_project_foremen_to_inspections(api, scoped, db):
@@ -276,44 +329,8 @@ def test_manager_can_assign_only_own_project_foremen_to_inspections(api, scoped,
     ).status_code == 403
 
 
-def test_ai_endpoints_are_limited_to_the_managers_projects(api, scoped):
-    """AI suggestions and history are project data, not a global manager tool."""
-    foreign = scoped["project_b"]
-
-    assert api.post(
-        "/api/ai/tasks/analyze",
-        json={"project_id": foreign, "task_name": "Install wiring"},
-        headers=scoped["alpha"],
-    ).status_code == 403
-    assert api.post(
-        "/api/ai/tasks/auto-assign",
-        json={"project_id": foreign, "dry_run": True},
-        headers=scoped["alpha"],
-    ).status_code == 403
-    assert api.get(
-        f"/api/ai/projects/{foreign}/progress-prediction",
-        headers=scoped["alpha"],
-    ).status_code == 403
-    assert api.get(
-        f"/api/ai/projects/{foreign}/prediction-history",
-        headers=scoped["alpha"],
-    ).status_code == 403
-    assert api.get(
-        "/api/ai/decision-log/stats",
-        params={"project_id": foreign},
-        headers=scoped["alpha"],
-    ).status_code == 403
-
-    # Workers cannot use manager-only analysis even for their own project.
-    assert api.post(
-        "/api/ai/tasks/analyze",
-        json={"project_id": scoped["project_a"], "task_name": "Install wiring"},
-        headers=scoped["worker"],
-    ).status_code == 403
-
-
 def test_inspection_roster_selects_managed_workers_and_adds_project_membership(api, scoped, db):
-    from app.models import CommonTaskInstance, ProjectWorker
+    from app.models import ProjectWorker
 
     alpha = db.query(Manager).filter_by(email='alpha@example.com').one()
     beta = db.query(Manager).filter_by(email='beta@example.com').one()
@@ -483,3 +500,39 @@ def test_existing_multiple_inspection_assignees_are_kept_until_manager_selects_o
     assert {row['worker_id']: row['is_active'] for row in history} == {
         first.worker_id: False, second.worker_id: True,
     }
+
+
+def test_ai_endpoints_are_limited_to_the_managers_projects(api, scoped):
+    """AI suggestions and history are project data, not a global manager tool."""
+    foreign = scoped["project_b"]
+
+    assert api.post(
+        "/api/ai/tasks/analyze",
+        json={"project_id": foreign, "task_name": "Install wiring"},
+        headers=scoped["alpha"],
+    ).status_code == 403
+    assert api.post(
+        "/api/ai/tasks/auto-assign",
+        json={"project_id": foreign, "dry_run": True},
+        headers=scoped["alpha"],
+    ).status_code == 403
+    assert api.get(
+        f"/api/ai/projects/{foreign}/progress-prediction",
+        headers=scoped["alpha"],
+    ).status_code == 403
+    assert api.get(
+        f"/api/ai/projects/{foreign}/prediction-history",
+        headers=scoped["alpha"],
+    ).status_code == 403
+    assert api.get(
+        "/api/ai/decision-log/stats",
+        params={"project_id": foreign},
+        headers=scoped["alpha"],
+    ).status_code == 403
+
+    # Workers cannot use manager-only analysis even for their own project.
+    assert api.post(
+        "/api/ai/tasks/analyze",
+        json={"project_id": scoped["project_a"], "task_name": "Install wiring"},
+        headers=scoped["worker"],
+    ).status_code == 403

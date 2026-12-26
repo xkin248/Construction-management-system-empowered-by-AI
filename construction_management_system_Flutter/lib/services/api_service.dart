@@ -405,10 +405,7 @@ class ApiService {
 
   // ───────── Request for Inspection roster (manager) ─────────
 
-  /// Foremen of a project that may be put on the inspection roster.
-  ///
-  /// The backend only returns workers whose `trade_level` is `foreman`, so the
-  /// picker can be filled straight from this list.
+  /// Foremen managed by the project manager who can join the inspection roster.
   Future<List> inspectionForemen(int projectId) async =>
       (await dio.get('/inspections/foremen',
               queryParameters: {'project_id': projectId}))
@@ -663,9 +660,6 @@ class ApiService {
       'progress': progress,
     });
   }
-
-  Future<Map> progressPrediction(int projectId) async => Map.from(
-      (await dio.get('/ai/projects/$projectId/progress-prediction')).data);
 
   /// Which engine the AI layer is actually running on (model id, circuit
   /// state, last error). Surfaced on the dashboard so a degraded rule-only run
