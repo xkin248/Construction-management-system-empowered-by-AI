@@ -25,7 +25,7 @@ from app.inspection_service import (
     set_roster,
     worker_skill_level,
 )
-from app.worker_pool import get_manager_workers
+from app.models import Worker
 from app.routers.auth import project_for_user, require_any_authorized
 from app.schemas import InspectionRosterRow, InspectionRosterSetIn
 from app.trade_levels import FOREMAN
@@ -43,8 +43,8 @@ def _project_id_param(project_id: Optional[int]) -> int:
 
 
 def _foreman_rows(db: Session, manager_id: int) -> List[Dict[str, object]]:
-    """Managed foremen who can be selected for inspection."""
-    workers = sorted(get_manager_workers(db, manager_id), key=lambda w: w.name or "")
+    """Foremen who can be selected for inspection."""
+    workers = sorted(db.query(Worker).all(), key=lambda w: w.name or "")
     rows: List[Dict[str, object]] = []
     for worker in workers:
         level = worker_skill_level(worker)
@@ -68,7 +68,7 @@ def list_foremen(
     user=Depends(require_any_authorized),
     db: Session = Depends(get_db),
 ):
-    """Managed foremen available for the project's inspection checklist."""
+    """Foremen available for the project's inspection checklist."""
     pid = _project_id_param(project_id)
     project_for_user(db, user, pid, manager_only=True)
     return _foreman_rows(db, user.manager_id)
@@ -100,7 +100,7 @@ def replace_roster(
     """Full replacement of the roster (the UI is a checklist, not a diff).
 
     Unticked foremen are deactivated rather than deleted so yesterday's completed
-    inspections stay readable. At most one managed foreman can be selected.
+    inspections stay readable. At most one foreman can be selected.
     Existing entries can be retained even after a skill-level change. Selected
     workers are added to this project if necessary.
     """

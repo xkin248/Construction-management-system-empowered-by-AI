@@ -338,7 +338,7 @@ def test_inspection_roster_selects_managed_workers_and_adds_project_membership(a
     assert candidates.status_code == 200
     candidate_ids = {row['worker_id'] for row in candidates.json()}
     assert owned.worker_id in candidate_ids
-    assert foreign.worker_id not in candidate_ids
+    assert foreign.worker_id in candidate_ids
     assert scoped['worker_id'] not in candidate_ids
     attendance = api.get('/api/attendance/today', headers=scoped['alpha'])
     assert attendance.status_code == 200
@@ -347,10 +347,10 @@ def test_inspection_roster_selects_managed_workers_and_adds_project_membership(a
         if row['trade'] == 'foreman'
     }
     assert owned.worker_id in attendance_foremen
-    assert foreign.worker_id not in attendance_foremen
+    assert foreign.worker_id in attendance_foremen
     assert api.get(f'/api/inspections/foremen?project_id={pid}', headers=scoped['worker']).status_code == 403
 
-    rejected = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [foreign.worker_id]})
+    rejected = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [999999]})
     assert rejected.status_code == 422
     db.expire_all()
     assert db.get(ProjectWorker, (pid, owned.worker_id)) is None
@@ -397,6 +397,48 @@ def test_inspection_roster_selects_managed_workers_and_adds_project_membership(a
     assert db.get(CommonTaskInstance, inspection[0]['instance_id']) is not None
     after_removal = api.get(f'/api/common-tasks/today?project_id={pid}', headers=worker_headers)
     assert all(item['task_kind'] != 'inspection' for item in after_removal.json()['tasks'])
+
+
+def test_all_managers_see_and_assign_registered_foremen(api, scoped, db):
+    from app.models import ProjectWorker
+
+    beta = db.query(Manager).filter_by(email='beta@example.com').one()
+    unassigned = Worker(name='Registered Foreman', email='registered@example.com',
+                        password_hash='x', role='worker', trade='foreman')
+    foreign = Worker(name='Other Foreman', email='other-foreman@example.com',
+                     password_hash='x', role='worker', trade='foreman',
+                     project_id=scoped['project_b'], owner_manager_id=beta.manager_id)
+    ordinary = Worker(name='Registered Worker', email='registered-worker@example.com',
+                      password_hash='x', role='worker', trade='skilled worker')
+    db.add_all([unassigned, foreign, ordinary])
+    db.commit()
+    endpoint = f"/api/inspections/roster?project_id={scoped['project_a']}"
+    for actor, project in [('alpha', scoped['project_a']), ('beta', scoped['project_b'])]:
+        workers = api.get('/api/workers', headers=scoped[actor])
+        assert workers.status_code == 200
+        assert {unassigned.worker_id, foreign.worker_id, ordinary.worker_id} <= {w['worker_id'] for w in workers.json()}
+        assert api.get(f'/api/workers/{unassigned.worker_id}', headers=scoped[actor]).status_code == 200
+        attendance = api.get('/api/attendance/today', headers=scoped[actor])
+        assert attendance.status_code == 200
+        assert {unassigned.worker_id, foreign.worker_id, ordinary.worker_id} <= {w['worker_id'] for w in attendance.json()['rows']}
+        candidates = api.get(f'/api/inspections/foremen?project_id={project}', headers=scoped[actor])
+        assert candidates.status_code == 200
+        ids = {w['worker_id'] for w in candidates.json()}
+        assert {unassigned.worker_id, foreign.worker_id} <= ids
+        assert ordinary.worker_id not in ids
+
+    for worker in (unassigned, foreign):
+        response = api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [worker.worker_id]})
+        assert response.status_code == 200, response.text
+        assert response.json()[0]['worker_id'] == worker.worker_id
+        db.expire_all()
+        assert db.get(ProjectWorker, (scoped['project_a'], worker.worker_id)) is not None
+    assert db.get(Worker, unassigned.worker_id).project_id == scoped['project_a']
+    assert db.get(Worker, foreign.worker_id).project_id == scoped['project_b']
+    assert db.get(Worker, foreign.worker_id).owner_manager_id == beta.manager_id
+    assert api.get(f"/api/inspections/foremen?project_id={scoped['project_b']}", headers=scoped['alpha']).status_code == 403
+    assert api.put(endpoint, headers=scoped['worker'], json={'worker_ids': [foreign.worker_id]}).status_code == 403
+    assert api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [ordinary.worker_id]}).status_code == 422
 
 
 def test_inspection_roster_preserves_existing_non_foreman_until_explicitly_removed(api, scoped, db):

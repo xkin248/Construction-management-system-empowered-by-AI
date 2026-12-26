@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from app.database import get_db
 from app.models import Worker, AttendanceLog, Project, ProjectWorker
-from app.worker_pool import get_project_workers, manager_worker_filter, manager_owns_worker
+from app.worker_pool import get_project_workers, manager_owns_worker
 from app.schemas import WorkerCreate, WorkerOut, WorkerWithStatus
 from app.schemas import CurrentUser, SkillLevelChangeIn, SkillLevelChangeOut
 from app.routers.auth import project_for_user, require_any_authorized, require_site_manager
@@ -56,7 +56,7 @@ def list_workers(
         project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
     else:
-        workers = db.query(Worker).filter(manager_worker_filter(user.id)).order_by(Worker.worker_id.desc()).all()
+        workers = db.query(Worker).order_by(Worker.worker_id.desc()).all()
     return [_with_status(w, db, project_id) for w in workers]
 
 
@@ -97,8 +97,6 @@ def get_worker(
     if user.user_type == "worker":
         if user.id != w.worker_id:
             raise HTTPException(403, "You may only view your own worker profile")
-    elif not manager_owns_worker(db, user.id, wid):
-        raise HTTPException(403, "This worker is not managed by you")
     return _with_status(w, db)
 
 

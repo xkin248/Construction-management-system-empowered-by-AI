@@ -2,7 +2,7 @@
 
 Product rules (2026-12):
 
-* A manager may select managed workers whose skill level is foreman.
+* A manager may select workers whose skill level is foreman.
   Existing roster entries are kept until explicitly removed, even if their
   skill level has since changed.
 * At most one foreman can be saved per project. Existing multi-person rosters
@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import InspectionWorker, Project, Worker
-from app.worker_pool import join_project, manager_worker_filter
+from app.worker_pool import join_project
 from app.trade_levels import FOREMAN, trade_level
 
 INSPECTION_KIND = "inspection"
@@ -75,7 +75,7 @@ def set_roster(
 ) -> List[InspectionWorker]:
     """Replace the roster with exactly *worker_ids*.
 
-    Validation is all-or-nothing: unknown, unmanaged or newly selected
+    Validation is all-or-nothing: unknown or newly selected
     non-foreman workers are rejected.
     Previously active workers missing from the new list are deactivated, not
     deleted. Selected workers join the project in the same transaction.
@@ -108,11 +108,6 @@ def set_roster(
             )
         if assigned_by is None:
             raise ValueError("manager identity is required")
-        managed_ids = {row[0] for row in db.query(Worker.worker_id).filter(
-            Worker.worker_id.in_(wanted), manager_worker_filter(assigned_by)
-        ).all()}
-        if any(wid not in managed_ids for wid in wanted):
-            raise ValueError("one or more workers are not managed by you")
         if any(
             worker_skill_level(found[wid]) != FOREMAN
             and not (wid in existing and existing[wid].is_active)
@@ -121,6 +116,8 @@ def set_roster(
             raise ValueError("only foreman workers can be newly assigned to inspection")
         for wid in wanted:
             join_project(db, found[wid], project_id)
+            if found[wid].project_id is None:
+                found[wid].project_id = project_id
     wanted_set = set(wanted)
 
     for wid, row in existing.items():

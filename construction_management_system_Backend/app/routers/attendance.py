@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 from app.database import get_db, settings
 from app.models import AttendanceLog, Worker, Project, Settings
-from app.worker_pool import get_project_workers, worker_in_project, manager_owns_worker, manager_worker_filter
+from app.worker_pool import get_project_workers, worker_in_project, manager_owns_worker
 from app.schemas import (
     CheckInReq, CheckOutReq, HeartbeatReq, AttendanceOut,
     WorkerWithStatus, AttendanceSummary,
@@ -389,12 +389,12 @@ def today_summary(
     user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Manager-only attendance summary, always restricted to owned sites."""
+    """Manager attendance summary; an unfiltered view lists all workers."""
     if project_id:
         project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
     else:
-        workers = db.query(Worker).filter(manager_worker_filter(user.id)).all()
+        workers = db.query(Worker).all()
 
     rows: list[WorkerWithStatus] = []
     present = late = absent = 0
