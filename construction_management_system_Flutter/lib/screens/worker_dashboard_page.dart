@@ -45,14 +45,8 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   bool _checkedOut = false;
   int? _attendanceId;
   double _hoursToday = 0;
-  String _checkInWindow = '08:00 - 10:30';
-  String _checkOutWindow = '15:00 - 17:00';
-  String _breakWindow = '12:00 - 13:00';
-  String _workHours = '08:00 - 17:00';
-  bool _windowEnforced = false;
+  DateTime? _checkInTime;
   String _statusMsg = 'Tap the button below to check in with GPS geofencing';
-  String? _inAt;
-  String? _outAt;
   String _deviceType = 'web';
   String _deviceInfo = 'BuildSmart Web Client';
   String _deviceId = 'web-client';
@@ -241,17 +235,9 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           _checkedIn = r['checked_in'] ?? false;
           _checkedOut = r['checked_out'] ?? false;
           _hoursToday = (r['hours_today'] as num?)?.toDouble() ?? 0;
-          _checkInWindow = r['check_in_window']?.toString() ?? _checkInWindow;
-          _checkOutWindow =
-              r['check_out_window']?.toString() ?? _checkOutWindow;
-          _breakWindow = r['break_window']?.toString() ?? _breakWindow;
-          _windowEnforced = r['window_enforced'] == true;
-          final inWin = _checkInWindow.split(' - ');
-          final outWin = _checkOutWindow.split(' - ');
-          if (inWin.isNotEmpty && outWin.length > 1) {
-            _workHours = '${inWin.first} - ${outWin.last}';
-          }
           final att = r['attendance'] as Map?;
+          _checkInTime =
+              DateTime.tryParse((att?['check_in_time'] ?? '').toString());
           final rawStatus =
               (r['status'] ?? att?['status'] ?? '').toString().toLowerCase();
           if (rawStatus == 'rejected') {
@@ -271,8 +257,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
             _attendanceId = att['attendance_id'] as int?;
             final ci = att['check_in_time'];
             final co = att['check_out_time'] ?? att['checked_out_time'];
-            _inAt = ci == null ? null : _fmtTime(ci);
-            _outAt = co == null ? null : _fmtTime(co);
             final t = _checkedOut ? (co ?? ci) : ci;
             if (t != null) {
               final tt = _fmtTime(t);
@@ -347,7 +331,10 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   }
 
   void _startAutoSync() {
-    _syncTimer = Timer.periodic(const Duration(seconds: 30), (_) => _runSync());
+    _syncTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _checkedIn && !_checkedOut) setState(() {});
+      _runSync();
+    });
   }
 
   Future<void> _runSync() async {
@@ -501,7 +488,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         _checkedIn = true;
         _checkInError = false;
         _attendanceId = r['attendance_id'] as int?;
-        _inAt = _fmtTime(r['check_in_time']);
+        _checkInTime = DateTime.tryParse((r['check_in_time'] ?? '').toString());
         _statusMsg =
             'Checked in successfully at ${_fmtTime(r['check_in_time'])}';
         _checkInLoading = false;
@@ -647,7 +634,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         _checkedOut = true;
         _checkInError = false;
         _attendanceId = null;
-        _outAt = _fmtTime(r['check_out_time']);
         _statusMsg =
             '👋 Checked out at ${_fmtTime(r['check_out_time'])}. Thank you for today!';
         _checkInLoading = false;
@@ -679,9 +665,15 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
     }
   }
 
-  String _fmtNow() {
-    final now = DateTime.now();
-    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  String get _displayHours {
+    if (_loadingAtt || _attendanceLoadError) return '--';
+    if (_checkedIn && !_checkedOut) {
+      final start = _checkInTime;
+      if (start == null) return '--';
+      final minutes = DateTime.now().difference(start).inMinutes;
+      return '${(minutes.clamp(0, 1000000) / 60).toStringAsFixed(1)}h';
+    }
+    return '${_hoursToday.toStringAsFixed(1)}h';
   }
 
   /// Extract HH:mm from backend time strings without crashing on short /
@@ -1096,39 +1088,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           busy: _checkInLoading || _loadingAtt || waitingForProject,
           onTap: onTap,
         ),
-        const SizedBox(height: 12),
-        Tooltip(
-          message: _statusMsg,
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              WChip(
-                icon: Icons.schedule_rounded,
-                label: (_outAt ?? _inAt ?? _fmtNow()),
-                color: AppColors.blue,
-              ),
-              WChip(
-                icon: Icons.timelapse_rounded,
-                label: '${_hoursToday.toStringAsFixed(1)}h',
-                color: AppColors.accent,
-              ),
-              if (working)
-                WChip(
-                  icon: Icons.gps_fixed_rounded,
-                  label: 'GPS',
-                  color: AppColors.green,
-                ),
-              if (_windowEnforced && _workHours.isNotEmpty)
-                WChip(
-                  icon: Icons.access_time_rounded,
-                  label: _workHours,
-                  color: AppColors.textSecondary,
-                ),
-            ],
-          ),
-        ),
         if (_checkInLoading) ...[
           const SizedBox(height: 12),
           Text(_statusMsg, textAlign: TextAlign.center),
@@ -1331,7 +1290,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           Expanded(
             child: WNumberTile(
               icon: Icons.schedule_rounded,
-              value: '${_hoursToday.toStringAsFixed(1)}h',
+              value: _displayHours,
               label: wT(en: 'HOURS', ms: 'JAM', zh: '工时'),
               color: AppColors.blue,
             ),

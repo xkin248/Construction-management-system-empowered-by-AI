@@ -16,7 +16,8 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
-  InterceptorsWrapper mockApi(List<RequestOptions> requests) =>
+  InterceptorsWrapper mockApi(List<RequestOptions> requests,
+          {Map<String, dynamic>? attendance}) =>
       InterceptorsWrapper(onRequest: (options, handler) {
         requests.add(options);
         dynamic data = <String, dynamic>{};
@@ -41,6 +42,9 @@ void main() {
               }
             ]
           };
+        } else if (options.path == '/attendance/worker/today' &&
+            attendance != null) {
+          data = attendance;
         } else if (options.path == '/auth/me') {
           data = {'worker_id': 1, 'name': 'Worker'};
         } else if (options.path.contains('outstanding')) {
@@ -98,5 +102,63 @@ void main() {
             .lastWhere((r) => r.path == '/common-tasks/today')
             .queryParameters['project_id'],
         42);
+  });
+  testWidgets('shows live elapsed hours without attendance chips',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = ApiService()..init();
+    final started = DateTime.now().toUtc().subtract(const Duration(hours: 2));
+    final interceptor = mockApi([], attendance: {
+      'checked_in': true,
+      'checked_out': false,
+      'hours_today': 0,
+      'attendance': {
+        'attendance_id': 3,
+        'status': 'checked_in',
+        'check_in_time': started.toIso8601String()
+      },
+    });
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: WorkerDashboardPage())));
+    await tester.pumpAndSettle();
+    expect(find.text('2.0h'), findsOneWidget);
+    expect(find.text('GPS'), findsNothing);
+    expect(find.text('CHECK OUT'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('2.0h'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('shows recorded hours after checkout', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = ApiService()..init();
+    final interceptor = mockApi([], attendance: {
+      'checked_in': false,
+      'checked_out': true,
+      'hours_today': 3.5,
+      'attendance': {
+        'attendance_id': 3,
+        'status': 'checked_out',
+        'check_in_time': '2026-12-27T08:00:00+08:00',
+        'check_out_time': '2026-12-27T11:30:00+08:00'
+      },
+    });
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: WorkerDashboardPage())));
+    await tester.pumpAndSettle();
+    expect(find.text('3.5h'), findsOneWidget);
+    expect(find.text('GPS'), findsNothing);
+    expect(find.text('DONE'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 }
