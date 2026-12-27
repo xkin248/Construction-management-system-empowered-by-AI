@@ -103,8 +103,7 @@ void main() {
             .queryParameters['project_id'],
         42);
   });
-  testWidgets('shows live elapsed hours without attendance chips',
-      (tester) async {
+  testWidgets('hides hours while checked in', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -126,15 +125,17 @@ void main() {
     await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: WorkerDashboardPage())));
     await tester.pumpAndSettle();
-    expect(find.text('2.0h'), findsOneWidget);
+    expect(find.text('2.0h'), findsNothing);
+    expect(find.text('HOURS'), findsNothing);
     expect(find.text('GPS'), findsNothing);
     expect(find.text('CHECK OUT'), findsOneWidget);
     await tester.pump(const Duration(seconds: 30));
-    expect(find.text('2.0h'), findsOneWidget);
+    expect(find.text('2.0h'), findsNothing);
+    expect(find.text('HOURS'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('shows recorded hours after checkout', (tester) async {
+  testWidgets('hides recorded hours after checkout', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -156,7 +157,8 @@ void main() {
     await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: WorkerDashboardPage())));
     await tester.pumpAndSettle();
-    expect(find.text('3.5h'), findsOneWidget);
+    expect(find.text('3.5h'), findsNothing);
+    expect(find.text('HOURS'), findsNothing);
     expect(find.text('GPS'), findsNothing);
     expect(find.text('DONE'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

@@ -44,8 +44,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
   bool _checkedIn = false;
   bool _checkedOut = false;
   int? _attendanceId;
-  double _hoursToday = 0;
-  DateTime? _checkInTime;
   String _statusMsg = 'Tap the button below to check in with GPS geofencing';
   String _deviceType = 'web';
   String _deviceInfo = 'BuildSmart Web Client';
@@ -234,10 +232,7 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
           _attendanceLoadError = false;
           _checkedIn = r['checked_in'] ?? false;
           _checkedOut = r['checked_out'] ?? false;
-          _hoursToday = (r['hours_today'] as num?)?.toDouble() ?? 0;
           final att = r['attendance'] as Map?;
-          _checkInTime =
-              DateTime.tryParse((att?['check_in_time'] ?? '').toString());
           final rawStatus =
               (r['status'] ?? att?['status'] ?? '').toString().toLowerCase();
           if (rawStatus == 'rejected') {
@@ -488,7 +483,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         _checkedIn = true;
         _checkInError = false;
         _attendanceId = r['attendance_id'] as int?;
-        _checkInTime = DateTime.tryParse((r['check_in_time'] ?? '').toString());
         _statusMsg =
             'Checked in successfully at ${_fmtTime(r['check_in_time'])}';
         _checkInLoading = false;
@@ -663,17 +657,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
         _checkInLoading = false;
       });
     }
-  }
-
-  String get _displayHours {
-    if (_loadingAtt || _attendanceLoadError) return '--';
-    if (_checkedIn && !_checkedOut) {
-      final start = _checkInTime;
-      if (start == null) return '--';
-      final minutes = DateTime.now().difference(start).inMinutes;
-      return '${(minutes.clamp(0, 1000000) / 60).toStringAsFixed(1)}h';
-    }
-    return '${_hoursToday.toStringAsFixed(1)}h';
   }
 
   /// Extract HH:mm from backend time strings without crashing on short /
@@ -1284,15 +1267,6 @@ class _WorkerDashboardPageState extends State<WorkerDashboardPage> {
               value: '$left',
               label: wT(en: 'LEFT', ms: 'BAKI', zh: '剩余'),
               color: AppColors.accent,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: WNumberTile(
-              icon: Icons.schedule_rounded,
-              value: _displayHours,
-              label: wT(en: 'HOURS', ms: 'JAM', zh: '工时'),
-              color: AppColors.blue,
             ),
           ),
         ]),
