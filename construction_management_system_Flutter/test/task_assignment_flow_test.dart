@@ -70,7 +70,8 @@ void main() {
     expect(requests, isNot(contains('/attendance/today')));
   });
 
-  testWidgets('task details manually assigns project workers', (tester) async {
+  testWidgets('manual assignment lists and saves workers from all projects',
+      (tester) async {
     tester.view.physicalSize = const Size(900, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -90,7 +91,9 @@ void main() {
       if (options.path == '/workers') {
         workerQueries.add(Map.from(options.queryParameters));
         data = [
-          {'worker_id': 3, 'name': 'Henry', 'trade': 'skilled worker'}
+          {'worker_id': 3, 'name': 'Henry', 'trade': 'skilled worker'},
+          if (!options.queryParameters.containsKey('project_id'))
+            {'worker_id': 4, 'name': 'Ali', 'trade': 'foreman'},
         ];
       } else if (options.path == '/tasks/9/logs') {
         data = [];
@@ -116,18 +119,20 @@ void main() {
     await tester.tap(assign);
     await tester.pumpAndSettle();
     expect(find.text('Henry'), findsOneWidget);
-    await tester.tap(find.text('Add'));
+    expect(find.text('Ali'), findsOneWidget);
+    await tester.tap(find.text('Add').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save Assignment (1)'));
     await tester.pumpAndSettle();
-    expect(submitted?['worker_ids'], [3]);
+    expect(submitted?['worker_ids'], [4]);
     expect(submitted?['status'], 'in_progress');
     expect(submitted?['progress'], 0);
     expect(find.text('IN PROGRESS'), findsOneWidget);
     expect(find.text('PENDING'), findsNothing);
     expect(workerQueries, isNotEmpty);
-    expect(workerQueries.every((query) => query['project_id'] == 7), isTrue);
-    expect(find.text('Henry'), findsOneWidget);
+    expect(workerQueries.every((query) => !query.containsKey('project_id')),
+        isTrue);
+    expect(find.text('Ali'), findsOneWidget);
   });
   testWidgets('closing assignment sheet during save keeps task page open',
       (tester) async {

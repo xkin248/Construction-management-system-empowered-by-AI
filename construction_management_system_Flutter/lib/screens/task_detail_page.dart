@@ -25,7 +25,7 @@ class TaskDetailPage extends StatefulWidget {
 
 class _TaskDetailPageState extends State<TaskDetailPage> {
   List _assignedWorkers = []; // currently-assigned workers (mutable)
-  List _projectWorkers = []; // all workers in the project
+  List _availableWorkers = []; // shared worker roster for manual assignment
   late Map _task;
   bool _autoAssigning = false; // auto-assign request in flight
   bool _editing = false;
@@ -102,9 +102,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
   Future<bool> _loadWorkers() async {
     try {
-      final projectId = _task['project_id'];
-      if (projectId is! int) return false;
-      _projectWorkers = await ApiService().getWorkers(pid: projectId);
+      _availableWorkers = await ApiService().getWorkers();
       return true;
     } catch (_) {
       return false;
@@ -180,7 +178,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     if (!mounted) return true;
     final selected = <Map>[];
     final seen = <int>{};
-    for (final w in _projectWorkers) {
+    for (final w in _availableWorkers) {
       final id = w['worker_id'] as int?;
       if (id != null && workerIds.contains(id) && seen.add(id)) {
         selected.add(w);
@@ -783,7 +781,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textSecondary)),
                       ),
-                      ..._projectWorkers.map((w) => WorkerTile(
+                      ..._availableWorkers.map((w) => WorkerTile(
                             worker: w,
                             selected: selectedIds.contains(w['worker_id']),
                             onToggle: () {
