@@ -187,8 +187,8 @@ def project_for_user(db: Session, user: CurrentUser, project_id: int, *, manager
     """Return a project only when it is in the caller's permitted scope.
 
     Project ids are sequential and therefore must never be treated as an
-    authorization boundary.  Managers are limited to projects they own;
-    workers can only access their assigned project.  Callers that perform a
+    authorization boundary. Managers share projects; workers can only access
+    their assigned project. Callers that perform a
     management action pass ``manager_only=True``.
     """
     project = db.get(Project, project_id)
@@ -196,8 +196,6 @@ def project_for_user(db: Session, user: CurrentUser, project_id: int, *, manager
         raise HTTPException(404, "Project does not exist")
 
     if user.user_type == "manager":
-        if project.manager_id != user.id:
-            raise HTTPException(403, "You do not have access to this project")
         return project
 
     if manager_only:

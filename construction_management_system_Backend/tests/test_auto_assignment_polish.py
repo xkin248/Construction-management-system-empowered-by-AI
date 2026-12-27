@@ -42,12 +42,14 @@ def test_roster_ranking_counts_other_project_work_without_double_counting(api, s
     body = response.json()
     assert body['specialty_source'] == 'selected'
     rows = body['workers']
-    assert [r['worker_id'] for r in rows] == [light.worker_id, busy.worker_id]
-    assert rows[0]['active_task_count'] == 0
-    assert rows[1]['active_task_count'] == rows[1]['other_project_task_count'] == 1
-    assert foreign.worker_id not in [r['worker_id'] for r in rows]
-    assert rows[0]['matched_specialty'] == 'plumbing'
-    assert _preview(api, scoped, scoped['project_b']).status_code == 403
+    by_worker = {r['worker_id']: r for r in rows}
+    assert set(by_worker) == {light.worker_id, busy.worker_id, foreign.worker_id}
+    assert rows[0]['worker_id'] == foreign.worker_id
+    assert by_worker[foreign.worker_id]['active_task_count'] == 0
+    assert by_worker[light.worker_id]['active_task_count'] == 1
+    assert by_worker[busy.worker_id]['active_task_count'] == by_worker[busy.worker_id]['other_project_task_count'] == 1
+    assert all(row['matched_specialty'] == 'plumbing' for row in rows)
+    assert _preview(api, scoped, scoped['project_b']).status_code == 200
     assert _preview(api, scoped, scoped['project_a'], task_id=foreign_task.task_id).status_code == 404
 
 
@@ -101,11 +103,10 @@ def _auto_assigned(api, scoped, db, status='pending', progress=None):
 
 def test_undo_checks_permissions_and_preserves_worker_and_membership(api, scoped, db):
     tid, wid, receipt = _auto_assigned(api, scoped, db)
-    assert api.post(f'/api/tasks/{tid}/auto-assignment/undo', json=receipt, headers=scoped['beta']).status_code == 403
     assert api.post(f'/api/tasks/{tid}/auto-assignment/undo', json=receipt, headers=scoped['worker']).status_code == 403
     wrong = {**receipt, 'assignment_links': [999999]}
     assert api.post(f'/api/tasks/{tid}/auto-assignment/undo', json=wrong, headers=scoped['alpha']).status_code == 409
-    undone = api.post(f'/api/tasks/{tid}/auto-assignment/undo', json=receipt, headers=scoped['alpha'])
+    undone = api.post(f'/api/tasks/{tid}/auto-assignment/undo', json=receipt, headers=scoped['beta'])
     assert undone.status_code == 200, undone.text
     db.expire_all()
     assert db.get(Task, tid).worker_ids == []

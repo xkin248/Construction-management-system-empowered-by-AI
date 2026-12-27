@@ -67,7 +67,7 @@ def test_assignment_checks_scope_and_preserves_team(client, db):
     task, original, selected, outsider = setup_task(db)
     path = f'/api/tasks/{task.task_id}/completion-assignee'
     manager = headers('owner-photo@example.com', 'manager')
-    assert client.put(path, headers=headers('other-photo@example.com', 'manager'), json={'worker_id': selected.worker_id}).status_code == 403
+    assert client.put(path, headers=headers('other-photo@example.com', 'manager'), json={'worker_id': selected.worker_id}).status_code == 200
     assert client.put(path, headers=headers(original.email, 'worker'), json={'worker_id': selected.worker_id}).status_code == 403
     assert client.put(path, headers=manager, json={'worker_id': outsider.worker_id}).status_code == 403
     assert client.put(path, headers=manager, json={}).status_code == 422

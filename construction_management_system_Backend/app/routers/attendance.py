@@ -681,7 +681,6 @@ def weekly_attendance_stats(
     ).filter(
         AttendanceLog.check_in_time >= start,
         AttendanceLog.check_in_time < end,
-        Project.manager_id == user.id,
     )
     if project_id:
         project_for_user(db, user, project_id, manager_only=True)
@@ -744,9 +743,6 @@ def manager_self_check_in(
     p = db.query(Project).get(d.project_id)
     if not p:
         raise HTTPException(404, "Project does not exist")
-
-    if p.manager_id is not None and p.manager_id != user.id:
-        raise HTTPException(400, "You are not assigned to this project")
 
     existing = _manager_active_check_in(user.id, db)
     if existing:
@@ -914,17 +910,18 @@ def _may_view_attendance_photo(
     """Who is allowed to look at a stored evidence photo.
 
     * the owner always can (a worker sees their own pictures),
-    * a site manager sees pictures taken on the projects they run,
+    * a site manager sees attendance evidence from the shared projects,
     * nobody else, since these are personal images.
     """
     if user.user_type == "worker":
         return owner_type == "worker" and user.id == owner_id
     if owner_type == "manager":
-        return user.id == owner_id
+        return db.query(AttendanceLog).filter(
+            AttendanceLog.manager_id == owner_id,
+        ).first() is not None
     return db.query(AttendanceLog).join(
         Project, Project.project_id == AttendanceLog.project_id
     ).filter(
-        Project.manager_id == user.id,
         AttendanceLog.worker_id == owner_id,
     ).first() is not None
 

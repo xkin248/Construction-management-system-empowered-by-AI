@@ -166,20 +166,29 @@ def test_upload_rejects_conflicting_form_and_query_destinations(client, db):
     assert db.query(DBFile).count() == 0
 
 
-def test_multipart_upload_cannot_target_another_managers_project(client, db):
+def test_multipart_upload_can_target_shared_project(client, db, tmp_path, monkeypatch):
     owner = make_manager(db)
     outsider = make_manager(db, 'outsider@buildsmart.com', 'Outsider')
     project = Project(project_name='Private', location_address='A', manager_id=owner.manager_id)
     db.add(project)
     db.commit()
+    async def fake_save(upload):
+        content = await upload.read()
+        path = tmp_path / upload.filename
+        path.write_bytes(content)
+        return str(path), upload.filename, len(content), 'application/pdf'
+    monkeypatch.setattr(files_module, 'save_upload_file', fake_save)
+    monkeypatch.setattr(files_module, 'create_thumbnail', lambda *args: None)
+    monkeypatch.setattr(files_module.storage_service, 'save_object', lambda key, *args, **kwargs: key)
     response = client.post('/api/files/upload', headers=auth(outsider.email),
         data={'project_id': str(project.project_id), 'file_category': 'drawings'},
         files={'file': ('test.pdf', b'test', 'application/pdf')})
-    assert response.status_code == 403
-    assert db.query(DBFile).count() == 0
+    assert response.status_code == 200, response.text
+    assert response.json()['project_id'] == project.project_id
+    assert db.query(DBFile).count() == 1
 
 
-def test_foreign_manager_cannot_list_or_mutate_project_file(client, db, tmp_path):
+def test_managers_can_list_and_mutate_shared_project_file(client, db, tmp_path):
     owner = make_manager(db, "owner@buildsmart.com", "Owner")
     other = make_manager(db, "other@buildsmart.com", "Other")
     project = Project(
@@ -200,14 +209,14 @@ def test_foreign_manager_cannot_list_or_mutate_project_file(client, db, tmp_path
     foreign = auth(other.email)
     listed = client.get("/api/files", headers=foreign)
     assert listed.status_code == 200, listed.text
-    assert all(item["file_id"] != row.file_id for item in listed.json())
+    assert any(item["file_id"] == row.file_id for item in listed.json())
     assert client.get(
         f"/api/files/{row.file_id}/download-link", headers=foreign
-    ).status_code == 403
+    ).status_code == 200
     assert client.put(
         f"/api/files/{row.file_id}", json={"original_name": "stolen.pdf"}, headers=foreign
-    ).status_code == 403
-    assert client.delete(f"/api/files/{row.file_id}", headers=foreign).status_code == 403
+    ).status_code == 200
+    assert client.delete(f"/api/files/{row.file_id}", headers=foreign).status_code == 200
 
 
 # ── token primitives ────────────────────────────────────────────────────────

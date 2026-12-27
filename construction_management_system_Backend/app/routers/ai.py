@@ -23,11 +23,10 @@ router = APIRouter(tags=["🤖 AI Services"])
 
 
 def _owned_project_ids(db: Session, user: CurrentUser) -> List[int]:
-    """Return only projects the current manager may use as an AI pool."""
+    """Return projects available to all authenticated managers."""
     return [
         int(project_id)
         for (project_id,) in db.query(Project.project_id)
-        .filter(Project.manager_id == user.id)
         .all()
     ]
 

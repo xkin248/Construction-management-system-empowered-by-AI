@@ -25,7 +25,7 @@ def test_manual_assignment_starts_task_and_records_transition(api, scoped, db):
 def test_empty_invalid_or_unauthorized_assignment_does_not_start_task(api, scoped, db):
     tid = scoped['other_task']
     assert api.put(f'/api/tasks/{tid}', headers=scoped['alpha'], json={'worker_ids': []}).status_code == 200
-    assert api.put(f'/api/tasks/{tid}', headers=scoped['beta'], json={'worker_ids': [scoped['worker_id']]}).status_code == 403
+    assert api.put(f'/api/tasks/{tid}', headers=scoped['worker'], json={'worker_ids': [scoped['worker_id']]}).status_code == 403
     assert api.put(f'/api/tasks/{tid}', headers=scoped['alpha'], json={'worker_ids': [999999]}).status_code in (403, 404)
     db.expire_all()
     assert db.get(Task, tid).status == 'pending'

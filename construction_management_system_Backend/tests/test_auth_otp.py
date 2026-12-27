@@ -230,12 +230,14 @@ def test_only_site_manager_can_bypass_public_registration_otp(otp_api, db):
     )
     assert allowed.status_code == 200, allowed.text
 
-    forbidden = otp_api.post(
+    shared = otp_api.post(
         "/api/auth/register/worker",
-        json=registration_payload("cross-project@example.com", project_id=other_project.project_id),
+        json={**registration_payload("cross-project@example.com", project_id=other_project.project_id),
+              "ic_number": "900101010002"},
         headers=headers,
     )
-    assert forbidden.status_code == 403
+    assert shared.status_code == 200, shared.text
+    assert shared.json()['project_id'] == other_project.project_id
 
 
 def test_public_registration_cannot_choose_a_project(otp_api, supabase_otp, db):

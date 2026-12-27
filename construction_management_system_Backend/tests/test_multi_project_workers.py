@@ -85,7 +85,7 @@ def test_four_attendance_plumbers_are_assigned_without_prejoining_project(api, s
     assert all(db.get(ProjectWorker, (pid, wid)) is not None for wid in chosen)
 
 
-def test_form_auto_assign_joins_selected_roster_worker_but_not_foreign_worker(api, scoped, db):
+def test_form_auto_assign_can_join_workers_from_either_manager(api, scoped, db):
     pid = _second_site(db, scoped)
     worker = db.get(Worker, scoped['worker_id'])
     worker.trade = 'skilled worker'
@@ -102,10 +102,10 @@ def test_form_auto_assign_joins_selected_roster_worker_but_not_foreign_worker(ap
     }, json={'task_name': 'Install plumbing'}, headers=scoped['alpha'])
     assert match.status_code == 200
     assert worker.worker_id in [row['worker_id'] for row in match.json()]
-    assert foreign.worker_id not in [row['worker_id'] for row in match.json()]
-    denied = api.post('/api/tasks', json={**payload, 'worker_ids': [foreign.worker_id]}, headers=scoped['alpha'])
-    assert denied.status_code == 409
-    assert db.get(ProjectWorker, (pid, foreign.worker_id)) is None
+    assert foreign.worker_id in [row['worker_id'] for row in match.json()]
+    shared = api.post('/api/tasks', json={**payload, 'worker_ids': [foreign.worker_id]}, headers=scoped['alpha'])
+    assert shared.status_code == 200
+    assert db.get(ProjectWorker, (pid, foreign.worker_id)) is not None
     created = api.post('/api/tasks', json={**payload, 'worker_ids': [worker.worker_id]}, headers=scoped['alpha'])
     assert created.status_code == 200, created.text
     db.expire_all()
@@ -139,13 +139,13 @@ def test_task_cannot_move_with_nonmember_crew(api, scoped, db):
     assert move.status_code == 200, move.text
 
 
-def test_cannot_add_other_managers_workers_or_access_other_project(api, scoped, db):
+def test_managers_can_share_workers_and_projects_but_workers_cannot_manage(api, scoped, db):
     pid = _second_site(db, scoped)
     foreign = Worker(name='Other worker', email='other@example.test', trade='skilled worker', project_id=scoped['project_b'])
     db.add(foreign)
     db.commit()
-    assert api.post(f'/api/projects/{pid}/workers/{foreign.worker_id}', headers=scoped['alpha']).status_code == 403
-    assert api.post(f"/api/projects/{scoped['project_b']}/workers/{scoped['worker_id']}", headers=scoped['alpha']).status_code == 403
+    assert api.post(f'/api/projects/{pid}/workers/{foreign.worker_id}', headers=scoped['alpha']).status_code == 200
+    assert api.post(f"/api/projects/{scoped['project_b']}/workers/{scoped['worker_id']}", headers=scoped['alpha']).status_code == 200
     assert api.post(f'/api/projects/{pid}/workers/{scoped["worker_id"]}', headers=scoped['worker']).status_code == 403
 
 

@@ -601,12 +601,11 @@ def list_manager_tasks(
     user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Return one manager-scoped task board without one request per project."""
+    """Return the shared manager task board without one request per project."""
     query = (
         db.query(Task)
         .options(*_task_load_options())
         .join(Project, Task.project_id == Project.project_id)
-        .filter(Project.manager_id == user.id)
     )
     if project_id is not None:
         project_for_user(db, user, project_id, manager_only=True)
@@ -842,10 +841,9 @@ def get_task_completion_photo(
         if not assigned:
             raise HTTPException(403, "This task is not assigned to you")
     elif getattr(user, "user_type", None) == "manager":
-        # A manager may review evidence only for tasks of the projects they
-        # own; otherwise every manager account could open every site photo.
+        # Managers share project evidence; workers remain assignment-scoped.
         project = task.project or db.query(Project).get(task.project_id)
-        if project is None or project.manager_id != user.id:
+        if project is None:
             raise HTTPException(
                 403, "This task does not belong to one of your projects"
             )

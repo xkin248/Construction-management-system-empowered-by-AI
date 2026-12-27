@@ -84,7 +84,7 @@ def _resolve_project(db: Session, user, project_id: Optional[int]) -> int:
     """Which project the caller is acting on, after checking they may.
 
     A worker is pinned to their own project (passing another one is refused
-    rather than silently ignored). A manager must name a project they own.
+    rather than silently ignored). A manager must name an existing project.
     """
     if user.user_type == "worker":
         if project_id:
@@ -101,13 +101,11 @@ def _resolve_project(db: Session, user, project_id: Optional[int]) -> int:
     )
     if not project:
         raise HTTPException(404, "Project not found")
-    if project.manager_id != user.manager_id:
-        raise HTTPException(403, "This project is not assigned to you")
     return int(project.project_id)
 
 
 def _manager_daily_summary(db: Session, manager_id: int, day: date) -> List[Dict[str, object]]:
-    """Summarise daily jobs across a manager's projects.
+    """Summarise daily jobs across the shared project workspace.
 
     The dashboard's default scope is "All projects".  A daily job is still
     created and completed per project; this helper only supplies the compact
@@ -116,7 +114,6 @@ def _manager_daily_summary(db: Session, manager_id: int, day: date) -> List[Dict
     """
     projects = (
         db.query(Project)
-        .filter(Project.manager_id == manager_id)
         .order_by(Project.project_id)
         .all()
     )
@@ -157,7 +154,7 @@ def _may_view_project_photo(db: Session, user, project_id: Optional[int]) -> boo
     if not project_id:
         return False
     project = db.query(Project).filter(Project.project_id == int(project_id)).first()
-    return bool(project and project.manager_id == user.manager_id)
+    return bool(project and user.user_type == "manager")
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:

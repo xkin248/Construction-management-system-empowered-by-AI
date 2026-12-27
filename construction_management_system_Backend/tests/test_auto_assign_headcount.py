@@ -33,7 +33,7 @@ def test_match_uses_title_description_level_specialty_and_project(api, scoped, d
     }, json={'task_name': 'Install wiring', 'description': 'Electrical wiring'}, headers=scoped['alpha'])
     assert response.status_code == 200
     rows = response.json()
-    assert len(rows) == 2
+    assert len(rows) == 3
     assert all(r['trade'] == 'skilled worker' for r in rows)
 
 
@@ -265,14 +265,14 @@ def test_changed_worker_and_existing_crew_block_stale_auto_picks(api, scoped, db
     ids = [w.worker_id for w in db.query(Worker).filter(
         Worker.project_id == scoped['project_a'], Worker.trade == 'skilled worker').all()]
     task = _task(api, scoped, count=2)
-    db.get(Worker, ids[0]).project_id = scoped['project_b']
+    db.get(Worker, ids[0]).specialties = ['plumbing']
     db.commit()
     payload = {'worker_ids': ids, 'auto_assignment': True}
     response = api.put(f"/api/tasks/{task['task_id']}", json=payload, headers=scoped['alpha'])
     assert response.status_code == 409
     db.expire_all()
     assert db.get(Task, task['task_id']).worker_ids == []
-    db.get(Worker, ids[0]).project_id = scoped['project_a']
+    db.get(Worker, ids[0]).specialties = ['electrical']
     db.commit()
     manual = api.put(f"/api/tasks/{task['task_id']}",
                      json={'worker_ids': [ids[0]]}, headers=scoped['alpha'])

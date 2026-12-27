@@ -170,8 +170,7 @@ def change_worker_skill_level(
     w = db.query(Worker).get(worker_id)
     if not w:
         raise HTTPException(404, "Worker does not exist")
-    # Same project boundary as every other manager worker action: a worker
-    # that belongs to no project of this manager is not reachable at all.
+    # Managers share the worker roster, including unassigned workers.
     if not manager_owns_worker(db, user.id, worker_id):
         raise HTTPException(403, "This worker is not managed by you")
 

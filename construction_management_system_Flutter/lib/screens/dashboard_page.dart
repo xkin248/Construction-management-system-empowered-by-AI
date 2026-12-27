@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/app_settings.dart';
 import '../services/project_cache.dart';
+import '../services/project_scope.dart';
 import '../l10n/app_strings.dart';
 import '../widgets/loading_skeleton.dart';
 import '../widgets/failure_state.dart';
@@ -35,6 +36,7 @@ class _DashboardPageState extends State<DashboardPage> {
   List projects = [];
   List<Map> _weeklyAtt = [];
   Timer? _autoRefreshTimer;
+  int _loadVersion = 0;
 
   // Signed-in user profile (only used for the personalised welcome line).
   Map _me = {};
@@ -53,8 +55,10 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    _dashPid = ProjectScope.activeProjectId.value;
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
+    ProjectScope.activeProjectId.addListener(_onProjectScopeChanged);
     _load();
     _loadProfile();
     _startAutoRefresh();
@@ -62,6 +66,12 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _rebuild() {
     if (mounted) setState(() {});
+  }
+
+  void _onProjectScopeChanged() {
+    _dashPid = ProjectScope.activeProjectId.value;
+    attSummary = {};
+    _load();
   }
 
   Future<void> _loadProfile() async {
@@ -83,18 +93,22 @@ class _DashboardPageState extends State<DashboardPage> {
   void dispose() {
     AppColors.darkMode.removeListener(_rebuild);
     AppSettings.lang.removeListener(_rebuild);
+    ProjectScope.activeProjectId.removeListener(_onProjectScopeChanged);
     _autoRefreshTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _load({bool silent = false, bool forceRefresh = false}) async {
     if (!silent) setState(() => ld = true);
+    final version = ++_loadVersion;
+    final scope = ProjectScope.activeProjectId.value;
     final errs = <String>[];
 
     Future<void> safe(
         String tag, Future<dynamic> f, void Function(dynamic) assign) async {
       try {
-        assign(await f);
+        final value = await f;
+        if (mounted && version == _loadVersion) assign(value);
       } catch (e) {
         errs.add('$tag: $e');
       }
@@ -104,8 +118,9 @@ class _DashboardPageState extends State<DashboardPage> {
     // never blanks out the whole dashboard on mobile.
     await Future.wait([
       safe('kpi', ApiService().kpi(), (v) => kpi = v as Map),
-      safe('attendance', ApiService().attendanceToday(),
-          (v) => attSummary = v as Map),
+      safe('attendance', ApiService().attendanceToday(pid: scope), (v) {
+        if (scope == ProjectScope.activeProjectId.value) attSummary = v as Map;
+      }),
       safe('projects', ProjectCache.get(ApiService()),
           (v) => projects = v as List),
       safe('weekly', ApiService().getWeeklyAttendanceStats(), (v) {
@@ -114,7 +129,7 @@ class _DashboardPageState extends State<DashboardPage> {
       }),
     ]);
 
-    if (mounted) {
+    if (mounted && version == _loadVersion) {
       setState(() {
         ld = false;
         _loadError = errs.isEmpty ? null : errs.join('\n');
@@ -147,8 +162,8 @@ class _DashboardPageState extends State<DashboardPage> {
       );
     }
 
-    final onSite = kpi['today_attendance'] ?? 0;
-    final totalWorkers = kpi['total_workers'] ?? 0;
+    final totalWorkers =
+        attSummary['total'] ?? (_dashPid == null ? kpi['total_workers'] : null);
     // Total projects for the KPI grid: backend value when present, otherwise the
     // locally loaded project list (never null, so the card cannot crash).
     final int totalProjects = (kpi['total_projects'] is num)
@@ -156,7 +171,11 @@ class _DashboardPageState extends State<DashboardPage> {
         : projects.length;
     final present = (attSummary['present'] ?? 0) as int;
     final late = (attSummary['late'] ?? 0) as int;
-    final totalAtt = (attSummary['total'] ?? totalWorkers) as int;
+    final onSite =
+        attSummary.isNotEmpty ? present + late : (kpi['today_attendance'] ?? 0);
+    final totalAtt = (attSummary['total'] as num?)?.toInt() ??
+        (totalWorkers as num?)?.toInt() ??
+        0;
     final todayRate =
         totalAtt > 0 ? ((present + late) / totalAtt * 100).round() : 0;
 
@@ -228,7 +247,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   totalProjects: totalProjects,
                   inProgress: inProgress,
                   pending: pending,
-                  totalWorkers: totalWorkers is int ? totalWorkers : 0,
+                  totalWorkers: (totalWorkers as num?)?.toInt(),
                   onSite: onSite is int ? onSite : 0,
                   todayRate: todayRate,
                   present: present,
@@ -422,19 +441,19 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _projectScopeSelector(bool isPhone) {
-    return PopupMenuButton<int?>(
+    return PopupMenuButton<int>(
       tooltip: _t('Filter by project', '按项目筛选', 'Tapis ikut projek'),
       onSelected: (v) {
-        setState(() => _dashPid = v);
+        ProjectScope.select(v == -1 ? null : v);
       },
       itemBuilder: (_) => [
-        PopupMenuItem<int?>(
-          value: null,
+        PopupMenuItem<int>(
+          value: -1,
           child: Text(_t('All projects', '全部项目', 'Semua projek')),
         ),
         for (final p in projects)
-          PopupMenuItem<int?>(
-            value: (p['project_id'] as num?)?.toInt(),
+          PopupMenuItem<int>(
+            value: (p['project_id'] as num?)?.toInt() ?? -1,
             child: Text((p['project_name'] ?? '-').toString(),
                 overflow: TextOverflow.ellipsis),
           ),
@@ -578,7 +597,7 @@ class _DashboardPageState extends State<DashboardPage> {
     required int totalProjects,
     required int inProgress,
     required int pending,
-    required int totalWorkers,
+    required int? totalWorkers,
     required int onSite,
     required int todayRate,
     required int present,
@@ -606,7 +625,7 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
       KpiCard(
         label: _t('Total Workers', '工人总数', 'Jumlah Pekerja'),
-        value: '$totalWorkers',
+        value: totalWorkers?.toString() ?? '—',
         sub: _t('$onSite on site today', '今日在岗 $onSite 人',
             '$onSite di tapak hari ini'),
         icon: Icons.groups_rounded,

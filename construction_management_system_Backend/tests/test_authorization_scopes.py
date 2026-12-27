@@ -89,11 +89,45 @@ def test_management_endpoints_require_login(api):
     assert api.get("/api/settings").status_code == 401
 
 
-def test_manager_cannot_access_another_managers_project(api, scoped):
-    assert api.get(f"/api/projects/{scoped['project_b']}", headers=scoped["alpha"]).status_code == 403
-    assert api.get(f"/api/projects/{scoped['project_b']}/tasks", headers=scoped["alpha"]).status_code == 403
-    assert api.delete(f"/api/projects/{scoped['project_b']}", headers=scoped["alpha"]).status_code == 403
-    assert api.put(f"/api/tasks/{scoped['own_task']}", headers=scoped['beta'], json={'task_name': 'Unauthorized'}).status_code == 403
+def test_managers_share_projects_and_tasks(api, scoped):
+    assert api.get(f"/api/projects/{scoped['project_b']}", headers=scoped["alpha"]).status_code == 200
+    assert api.get(f"/api/projects/{scoped['project_b']}/tasks", headers=scoped["alpha"]).status_code == 200
+    assert api.put(f"/api/tasks/{scoped['own_task']}", headers=scoped['beta'], json={'task_name': 'Shared'}).status_code == 200
+    assert api.delete(f"/api/projects/{scoped['project_b']}", headers=scoped["alpha"]).status_code == 200
+
+
+def test_managers_share_roster_and_dashboard_matches_attendance(api, scoped, db):
+    beta = db.query(Manager).filter_by(email='beta@example.com').one()
+    unassigned = Worker(name='Unassigned', email='unassigned-shared@example.com',
+                        password_hash='x', role='worker', owner_manager_id=beta.manager_id)
+    db.add(unassigned)
+    db.add(AttendanceLog(worker_id=scoped['worker_id'], project_id=scoped['project_a'],
+                         status='checked_in', check_in_time=datetime.utcnow()))
+    db.commit()
+
+    for manager in ('alpha', 'beta'):
+        headers = scoped[manager]
+        dashboard = api.get('/api/dashboard/kpi', headers=headers)
+        attendance = api.get('/api/attendance/today', headers=headers)
+        workers = api.get('/api/workers', headers=headers)
+        projects = api.get('/api/projects', headers=headers)
+        tasks = api.get('/api/tasks', headers=headers)
+        assert all(response.status_code == 200 for response in
+                   (dashboard, attendance, workers, projects, tasks))
+        assert dashboard.json()['total_workers'] == attendance.json()['total'] == len(workers.json()) == 2
+        assert any(row['worker_id'] == scoped['worker_id'] and row['today_status'] in ('present', 'late')
+                   for row in attendance.json()['rows'])
+        assert api.get(f"/api/attendance/worker/{scoped['worker_id']}/today", headers=headers).status_code == 200
+        assert {item['worker_id'] for item in workers.json()} == {
+            scoped['worker_id'], unassigned.worker_id,
+        }
+        assert {item['project_id'] for item in projects.json()} == {
+            scoped['project_a'], scoped['project_b'],
+        }
+        assert {item['task_id'] for item in tasks.json()} == {
+            scoped['own_task'], scoped['other_task'],
+        }
+    assert api.get('/api/dashboard/kpi', headers=scoped['worker']).status_code == 403
 
 
 def test_manager_can_delete_own_empty_project_but_worker_cannot(api, scoped, db):
@@ -165,7 +199,7 @@ def test_manager_can_read_worker_common_task_summaries(api, scoped):
         "toolbox_return",
         "housekeeping",
     ]
-    assert all(item["project_count"] == 1 for item in body["tasks"])
+    assert all(item["project_count"] == 2 for item in body["tasks"])
 
 
 def test_daily_job_completion_is_catalogued_in_project_files(api, scoped, monkeypatch, db):
@@ -293,7 +327,7 @@ def test_retired_briefing_is_not_generated_or_completed_but_evidence_remains(api
     assert db.get(CommonTaskInstance, pending.instance_id).status == 'pending'
 
 
-def test_manager_can_assign_only_own_project_foremen_to_inspections(api, scoped, db):
+def test_managers_can_share_project_foremen_for_inspections(api, scoped, db):
     worker = db.get(Worker, scoped["worker_id"])
     worker.trade = "foreman"
     db.commit()
@@ -329,7 +363,7 @@ def test_manager_can_assign_only_own_project_foremen_to_inspections(api, scoped,
     assert api.get(
         f"/api/inspections/foremen?project_id={scoped['project_a']}",
         headers=scoped["beta"],
-    ).status_code == 403
+    ).status_code == 200
 
 
 def test_inspection_roster_selects_managed_workers_and_adds_project_membership(api, scoped, db):
@@ -456,7 +490,7 @@ def test_all_managers_see_and_assign_registered_foremen(api, scoped, db):
     assert db.get(Worker, unassigned.worker_id).project_id == scoped['project_a']
     assert db.get(Worker, foreign.worker_id).project_id == scoped['project_b']
     assert db.get(Worker, foreign.worker_id).owner_manager_id == beta.manager_id
-    assert api.get(f"/api/inspections/foremen?project_id={scoped['project_b']}", headers=scoped['alpha']).status_code == 403
+    assert api.get(f"/api/inspections/foremen?project_id={scoped['project_b']}", headers=scoped['alpha']).status_code == 200
     assert api.put(endpoint, headers=scoped['worker'], json={'worker_ids': [foreign.worker_id]}).status_code == 403
     assert api.put(endpoint, headers=scoped['alpha'], json={'worker_ids': [ordinary.worker_id]}).status_code == 422
 
@@ -505,33 +539,33 @@ def test_existing_multiple_inspection_assignees_are_kept_until_manager_selects_o
     }
 
 
-def test_ai_endpoints_are_limited_to_the_managers_projects(api, scoped):
-    """AI suggestions and history are project data, not a global manager tool."""
+def test_ai_endpoints_are_shared_between_managers(api, scoped):
+    """All managers can use AI for the shared project pool."""
     foreign = scoped["project_b"]
 
     assert api.post(
         "/api/ai/tasks/analyze",
         json={"project_id": foreign, "task_name": "Install wiring"},
         headers=scoped["alpha"],
-    ).status_code == 403
+    ).status_code == 200
     assert api.post(
         "/api/ai/tasks/auto-assign",
         json={"project_id": foreign, "dry_run": True},
         headers=scoped["alpha"],
-    ).status_code == 403
+    ).status_code == 200
     assert api.get(
         f"/api/ai/projects/{foreign}/progress-prediction",
         headers=scoped["alpha"],
-    ).status_code == 403
+    ).status_code == 200
     assert api.get(
         f"/api/ai/projects/{foreign}/prediction-history",
         headers=scoped["alpha"],
-    ).status_code == 403
+    ).status_code == 200
     assert api.get(
         "/api/ai/decision-log/stats",
         params={"project_id": foreign},
         headers=scoped["alpha"],
-    ).status_code == 403
+    ).status_code == 200
 
     # Workers cannot use manager-only analysis even for their own project.
     assert api.post(

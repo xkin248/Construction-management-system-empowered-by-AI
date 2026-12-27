@@ -797,7 +797,7 @@ def assignment_worker_sort_key(worker, required_level, specialty, active_tasks=0
 
 
 def worker_active_workloads(db, workers, manager_id, project_id, exclude_task_id=None):
-    """Count distinct unfinished tasks visible to this manager, never attendance."""
+    """Count unfinished tasks across shared projects, never attendance."""
     ids = [worker.worker_id for worker in workers]
     result = {wid: {"active_task_count": 0, "other_project_task_count": 0} for wid in ids}
     if not ids or not manager_id:
@@ -805,8 +805,7 @@ def worker_active_workloads(db, workers, manager_id, project_id, exclude_task_id
     query = (db.query(Task.task_id, Task.project_id, Task.assigned_worker_id, TaskWorker.worker_id)
              .join(Project, Project.project_id == Task.project_id)
              .outerjoin(TaskWorker, TaskWorker.task_id == Task.task_id)
-             .filter(Project.manager_id == manager_id,
-                     or_(Task.assigned_worker_id.in_(ids), TaskWorker.worker_id.in_(ids)),
+             .filter(or_(Task.assigned_worker_id.in_(ids), TaskWorker.worker_id.in_(ids)),
                      or_(Task.status.is_(None), ~func.lower(func.trim(Task.status)).in_(TERMINAL_TASK_STATUSES))))
     if exclude_task_id is not None:
         query = query.filter(Task.task_id != exclude_task_id)

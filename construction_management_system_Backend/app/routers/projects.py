@@ -8,7 +8,7 @@ from datetime import date, datetime, time as dtime
 from app.database import get_db
 from app.project_deletion import delete_project_records
 from app.models import Project, Worker, Task, TaskWorker, AttendanceLog, InspectionWorker, ProjectWorker
-from app.worker_pool import manager_owns_worker, manager_worker_filter, worker_in_project
+from app.worker_pool import manager_owns_worker, worker_in_project
 from app.schemas import ProjectCreate, ProjectOut, DashboardKPI
 from app.schemas import CurrentUser
 from app.routers.auth import (
@@ -66,9 +66,7 @@ def _derived_project_progress(project) -> float:
 @router.get("/projects", response_model=List[ProjectOut])
 def lp(user: CurrentUser = Depends(require_any_authorized), db=Depends(get_db)):
     query = db.query(Project)
-    if user.user_type == "manager":
-        query = query.filter(Project.manager_id == user.id)
-    else:
+    if user.user_type != "manager":
         worker = db.get(Worker, user.id)
         if not worker:
             return []
@@ -199,14 +197,12 @@ def dp(
 @router.get("/dashboard/kpi", response_model=DashboardKPI)
 def kpi(user: CurrentUser = Depends(require_site_manager), db=Depends(get_db)):
     start = datetime.combine(date.today(), dtime.min)
-    project_ids = [pid for (pid,) in db.query(Project.project_id).filter(
-        Project.manager_id == user.id
-    ).all()]
+    project_ids = [pid for (pid,) in db.query(Project.project_id).all()]
     return DashboardKPI(
         total_projects=len(project_ids),
-        ongoing_projects=db.query(Project).filter(Project.manager_id == user.id, Project.status=="in_progress").count(),
-        completed_projects=db.query(Project).filter(Project.manager_id == user.id, Project.status=="completed").count(),
-        total_workers=db.query(Worker).filter(manager_worker_filter(user.id)).count(),
+        ongoing_projects=db.query(Project).filter(Project.status=="in_progress").count(),
+        completed_projects=db.query(Project).filter(Project.status=="completed").count(),
+        total_workers=db.query(Worker).count(),
         today_attendance=db.query(AttendanceLog).filter(AttendanceLog.project_id.in_(project_ids), AttendanceLog.check_in_time>=start).count(),
         pending_tasks=db.query(Task).filter(Task.project_id.in_(project_ids), Task.status.in_(["pending","in_progress"])).count(),
         completed_tasks=db.query(Task).filter(

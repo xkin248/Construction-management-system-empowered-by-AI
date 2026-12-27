@@ -131,10 +131,10 @@ def test_worker_cannot_read_another_workers_notifications(session_factory, seede
     assert response.status_code == 403, response.text
 
 
-def test_manager_only_reads_workers_in_own_project(session_factory, seeded):
+def test_manager_reads_workers_in_shared_projects(session_factory, seeded):
     client = _client(session_factory, _manager_user(seeded["sup_a"]))
     own_response = client.get(f"/api/notifications/worker/{seeded['worker_a']}")
     other_response = client.get(f"/api/notifications/worker/{seeded['worker_b']}")
 
     assert own_response.status_code == 200, own_response.text
-    assert other_response.status_code == 403, other_response.text
+    assert other_response.status_code == 200, other_response.text

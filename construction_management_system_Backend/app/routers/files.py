@@ -212,10 +212,8 @@ def list_files(
         project_for_user(db, current_user, project_id, manager_only=True)
         query = query.filter(DBFile.project_id == project_id)
     else:
-        query = query.outerjoin(Project).filter(or_(
-            Project.manager_id == current_user.id,
-            (DBFile.project_id.is_(None)) & (DBFile.uploaded_by == current_user.id),
-        ))
+        query = query.filter(or_(DBFile.project_id.is_not(None),
+                                 DBFile.uploaded_by == current_user.id))
     if file_category:
         try:
             wanted = normalise_category(file_category)

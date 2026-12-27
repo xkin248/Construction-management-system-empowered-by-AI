@@ -185,16 +185,17 @@ def test_unknown_worker_returns_404(api, scoped):
 
 # 5. Project scope and role -------------------------------------------------
 
-def test_other_managers_worker_returns_403(api, scoped, db):
+def test_manager_can_update_other_managers_worker(api, scoped, db):
     r = _patch(api, scoped["other"], "promote", scoped["alpha"])
-    assert r.status_code == 403, r.text
+    assert r.status_code == 200, r.text
     db.expire_all()
-    assert db.get(Worker, scoped["other"]).trade == "semi skilled worker"
+    assert db.get(Worker, scoped["other"]).trade == "skilled worker"
 
 
-def test_worker_without_project_returns_403(api, scoped):
+def test_manager_can_update_worker_without_project(api, scoped):
     r = _patch(api, scoped["unassigned"], "promote", scoped["alpha"])
-    assert r.status_code == 403, r.text
+    assert r.status_code == 200, r.text
+    assert r.json()['trade'] == 'foreman'
 
 
 def test_non_manager_role_returns_403(api, scoped, db):
