@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.models import CommonTaskInstance, Worker
 
 # Order is the order the worker sees them in during the morning.
-COMMON_TASK_KINDS = ("toolbox", "housekeeping")
+COMMON_TASK_KINDS = ("toolbox", "toolbox_return", "housekeeping")
 
 # Per-foreman to-do; shares the table but never the site-wide slot.
 INSPECTION_KIND = "inspection"

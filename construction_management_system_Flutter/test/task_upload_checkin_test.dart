@@ -127,8 +127,8 @@ void main() {
       home: WorkerToolboxTakePage(dailyInstanceId: 1, projectId: 42),
     ));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'Drill');
-    await tester.tap(find.text('PHOTO & TAKE'));
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('TAKE PHOTO'));
     await tester.pumpAndSettle();
     expect(find.text(taskCheckInRequired), findsOneWidget);
     expect(find.text('Open camera?'), findsNothing);

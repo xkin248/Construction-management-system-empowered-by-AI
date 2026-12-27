@@ -38,6 +38,8 @@ class WCommonTaskCard extends StatelessWidget {
         return Icons.groups_rounded;
       case 'toolbox':
         return Icons.handyman_rounded;
+      case 'toolbox_return':
+        return Icons.assignment_return_rounded;
       case 'housekeeping':
         return Icons.cleaning_services_rounded;
       case 'inspection':
@@ -128,6 +130,8 @@ IconData wCommonTaskIcon(String kind) {
       return Icons.groups_rounded;
     case 'toolbox':
       return Icons.handyman_rounded;
+    case 'toolbox_return':
+      return Icons.assignment_return_rounded;
     case 'housekeeping':
       return Icons.cleaning_services_rounded;
     case 'inspection':
@@ -142,7 +146,9 @@ String wCommonTaskTitle(String kind) {
     case 'briefing':
       return wT(en: 'BRIEFING', ms: 'BRIEFING', zh: '早会简报');
     case 'toolbox':
-      return wT(en: 'TOOLBOX', ms: 'TOOLBOX', zh: '工具领用');
+      return wT(en: 'TAKE TOOLBOX', ms: 'AMBIL KOTAK ALAT', zh: '领取工具箱');
+    case 'toolbox_return':
+      return wT(en: 'RETURN TOOLBOX', ms: 'PULANG KOTAK ALAT', zh: '归还工具箱');
     case 'housekeeping':
       return wT(en: 'CLEAN UP', ms: 'KEMAS', zh: '场地清理');
     case 'inspection':
@@ -157,7 +163,10 @@ String wCommonTaskHint(String kind) {
     case 'briefing':
       return wT(en: 'Safety talk', ms: 'Taklimat pagi', zh: '安全交底');
     case 'toolbox':
-      return wT(en: 'Take & return', ms: 'Ambil & pulang', zh: '领取与归还');
+      return wT(en: 'Photo when taking', ms: 'Foto semasa ambil', zh: '领取时拍照');
+    case 'toolbox_return':
+      return wT(
+          en: 'Photo when returning', ms: 'Foto semasa pulang', zh: '归还时拍照');
     case 'housekeeping':
       return wT(en: 'Clean the site', ms: 'Kemas tapak', zh: '清理现场');
     case 'inspection':

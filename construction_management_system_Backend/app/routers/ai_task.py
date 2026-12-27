@@ -705,12 +705,6 @@ def complete_task_with_photo(
         raise HTTPException(403, "This task is not assigned to you")
     if not worker_in_project(db, worker, task.project_id):
         raise HTTPException(403, "You are no longer a member of this project")
-    if task.completion_assignee_worker_id is not None:
-        if task.completion_assignee_worker_id != worker.worker_id:
-            raise HTTPException(403, "Another worker has been assigned to submit the completion photo")
-        if not str(payload.get("photo_base64") or "").strip():
-            raise HTTPException(400, "A new completion photo is required")
-
     require_task_check_in(db, worker.worker_id, task.project_id)
 
     old_status = (task.status or "pending").lower()
@@ -744,7 +738,6 @@ def complete_task_with_photo(
 
     task.completion_note = note
     task.status = "submitted"
-    task.progress = 100
     # completed_at keeps the FIRST completion moment (audit), while
     # completion_photo_at always tracks the latest evidence submission.
     task.completed_at = None
@@ -790,7 +783,7 @@ def review_submitted_task(
 
     old_status = task.status
     task.status = decision
-    task.progress = 100 if decision == "approved" else 99
+    task.progress = 100 if decision == "approved" else min(int(task.progress or 0), 99)
     task.completed_at = datetime.utcnow() if decision == "approved" else None
     db.add(TaskProgressLog(
         task_id=task.task_id,
@@ -885,7 +878,7 @@ def get_task(
     result = _serialize_task(task)
     result["can_submit_completion"] = (
         user.user_type == "worker"
-        and (task.completion_assignee_worker_id is None or task.completion_assignee_worker_id == user.id)
+        and (task.assigned_worker_id == user.id or any(link.worker_id == user.id for link in task.task_workers))
     )
     return result
 
@@ -1067,8 +1060,10 @@ def update_task(
                 raise HTTPException(400, "progress must be between 0 and 100")
 
         old_status = task.status or "pending"
-        new_status = _normalize_status(payload.get("status"), parsed_progress)
-        if new_status in {"submitted", "approved", "rejected"}:
+        reviewing_progress = (old_status == "submitted" and user.user_type != "worker"
+                              and "status" not in payload and parsed_progress is not None)
+        new_status = old_status if reviewing_progress else _normalize_status(payload.get("status"), parsed_progress)
+        if not reviewing_progress and new_status in {"submitted", "approved", "rejected"}:
             raise HTTPException(
                 400,
                 "Use the completion and review endpoints for submitted task decisions",
@@ -1118,7 +1113,7 @@ def update_task(
         # Leave a trace on any status or progress change (timeline entry).
         # from_status == to_status for pure progress updates; the note
         # explains what changed. Completion writes the mandatory note.
-        if status_changed or progress_changed or progress_photo:
+        if status_changed or progress_changed or progress_photo or (user.user_type != "worker" and str(payload.get("note") or "").strip()):
             log_note = (
                 completion_note
                 if new_status == "completed"
@@ -1131,6 +1126,8 @@ def update_task(
                 to_status=task.status or new_status,
                 note=log_note,
                 action="status" if status_changed else "progress",
+                changed_by_id=user.id,
+                changed_by_name=user.name,
             ))
 
         if status_changed or progress_changed:

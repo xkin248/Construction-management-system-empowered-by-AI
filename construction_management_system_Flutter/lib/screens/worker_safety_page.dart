@@ -8,7 +8,6 @@ import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
 import '../widgets/worker_ui.dart';
 import 'worker_common_task_page.dart';
-import 'worker_toolbox_page.dart';
 import 'worker_toolbox_return_page.dart';
 import 'worker_toolbox_take_page.dart';
 
@@ -137,25 +136,14 @@ class _WorkerSafetyPageState extends State<WorkerSafetyPage> {
     final id = (t['instance_id'] as num?)?.toInt();
     if (id == null) return;
     final kind = (t['task_kind'] ?? '').toString();
-    final done = _isDone(t);
-    if (kind == 'toolbox') {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => WorkerToolboxPage(
-          dailyInstanceId: id,
-          dailyDone: done,
-          projectId: (t['project_id'] as num?)?.toInt(),
-        ),
-      ));
-    } else {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => WorkerCommonTaskPage(
-          instanceId: id,
-          projectId: (t['project_id'] as num?)?.toInt(),
-          kind: kind,
-          initialStatus: (t['status'] ?? 'pending').toString(),
-        ),
-      ));
-    }
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => WorkerCommonTaskPage(
+        instanceId: id,
+        projectId: (t['project_id'] as num?)?.toInt(),
+        kind: kind,
+        initialStatus: (t['status'] ?? 'pending').toString(),
+      ),
+    ));
     if (!mounted) return;
     await _load();
   }

@@ -162,6 +162,7 @@ def test_manager_can_read_worker_common_task_summaries(api, scoped):
     assert body["project_id"] is None
     assert [item["task_kind"] for item in body["tasks"]] == [
         "toolbox",
+        "toolbox_return",
         "housekeeping",
     ]
     assert all(item["project_count"] == 1 for item in body["tasks"])
@@ -258,7 +259,7 @@ def test_retired_briefing_is_not_generated_or_completed_but_evidence_remains(api
         headers=scoped['worker'],
     )
     assert today.status_code == 200
-    assert [row['task_kind'] for row in today.json()['tasks']] == ['toolbox', 'housekeeping']
+    assert [row['task_kind'] for row in today.json()['tasks']] == ['toolbox', 'toolbox_return', 'housekeeping']
     active_id = today.json()['tasks'][0]['instance_id']
     assert api.post(
         f'/api/common-tasks/{active_id}/complete',
@@ -270,7 +271,7 @@ def test_retired_briefing_is_not_generated_or_completed_but_evidence_remains(api
         headers=scoped['worker'],
     )
     assert future.status_code == 200
-    assert [row['task_kind'] for row in future.json()['tasks']] == ['toolbox', 'housekeeping']
+    assert [row['task_kind'] for row in future.json()['tasks']] == ['toolbox', 'toolbox_return', 'housekeeping']
     assert api.post(
         f'/api/common-tasks/{pending.instance_id}/complete',
         headers=scoped['worker'], json={'photo_base64': '/9j/'},

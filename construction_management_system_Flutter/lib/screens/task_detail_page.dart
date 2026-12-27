@@ -29,7 +29,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   late Map _task;
   bool _autoAssigning = false; // auto-assign request in flight
   bool _editing = false;
-  bool _assigningPhoto = false;
   bool _reviewing = false;
   List _logs = []; // task timeline entries (newest first)
   bool _logsLoading = true; // timeline fetch in flight
@@ -61,25 +60,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     _loadLogs();
     // The list row this page is opened from may predate the worker's photo
     // submission, so pull the fresh row to show the latest evidence.
-    if (widget.openPhotoAssigneeOnLoad) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final refreshed = await _refreshTaskFromServer();
-        if (!mounted) return;
-        if (!refreshed) {
-          toast(AppSettings.t('Could not load task. Please try again.',
-              '无法加载任务，请重试。', 'Tidak dapat memuatkan tugas. Sila cuba lagi.'));
-          return;
-        }
-        final status = (_task['status'] ?? '').toString().toLowerCase();
-        if (status == 'pending' ||
-            status == 'in_progress' ||
-            status == 'rejected') {
-          await _assignCompletionPhoto();
-        }
-      });
-    } else {
-      _refreshTaskFromServer();
-    }
+    _refreshTaskFromServer();
   }
 
   /// Copy the completion-evidence fields out of a task payload.
@@ -148,9 +129,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   /// Push the draft progress (+optional note) to the backend and refresh.
-  Future<void> _saveProgress() async {
+  Future<bool> _saveProgress() async {
     final tid = _task['task_id'];
-    if (tid == null) return;
+    if (tid == null) return false;
     final p = _progressInput.round().clamp(0, 100);
     final note = _progressNoteCtrl.text.trim();
     try {
@@ -166,8 +147,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       TaskStatusNotifier.notify();
       await _refreshTaskFromServer();
       await _loadLogs();
+      return true;
     } catch (e) {
       toast(AppStrings.t('tasks.progressSaveFailed'));
+      return false;
     }
   }
 
@@ -267,72 +250,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
-  Future<void> _assignCompletionPhoto() async {
-    if (_assigningPhoto) return;
-    final taskId = _task['task_id'];
-    final projectId = _task['project_id'];
-    if (taskId is! int || projectId is! int) return;
-    setState(() => _assigningPhoto = true);
-    try {
-      final workers = await ApiService().getWorkers(pid: projectId);
-      if (!mounted) return;
-      final eligible = workers
-          .whereType<Map>()
-          .where((w) => w['project_id'] == projectId && w['worker_id'] is int)
-          .toList();
-      final selected = await showDialog<int>(
-        context: context,
-        builder: (dialogContext) => SimpleDialog(
-          title: Text(AppSettings.t('Who will take the completion photo?',
-              '谁负责拍摄完成照片？', 'Siapa akan mengambil foto penyiapan?')),
-          children: [
-            if (eligible.isEmpty)
-              Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(AppSettings.t('No workers in this project.',
-                      '该项目没有工人。', 'Tiada pekerja dalam projek ini.'))),
-            ...eligible.map((w) => SimpleDialogOption(
-                  onPressed: () =>
-                      Navigator.pop(dialogContext, w['worker_id'] as int),
-                  child: Text('${w['name'] ?? ''}'),
-                )),
-            if (_task['completion_assignee_worker_id'] != null)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(dialogContext, 0),
-                child: Text(AppSettings.t('Clear photo responsibility',
-                    '取消照片负责人', 'Kosongkan penanggungjawab foto')),
-              ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(AppSettings.t('Cancel', '取消', 'Batal')),
-            ),
-          ],
-        ),
-      );
-      if (selected == null || !mounted) return;
-      await ApiService()
-          .assignCompletionPhoto(taskId, selected == 0 ? null : selected);
-      TaskStatusNotifier.notify();
-      final refreshed = await _refreshTaskFromServer();
-      if (mounted)
-        toast(refreshed
-            ? AppSettings.t('Photo responsibility updated.', '照片负责人已更新。',
-                'Penanggungjawab foto dikemas kini.')
-            : AppSettings.t(
-                'Saved, but failed to refresh task details.',
-                '已保存，但无法刷新任务详情。',
-                'Disimpan, tetapi butiran tugas gagal dimuat semula.'));
-    } catch (_) {
-      if (mounted)
-        toast(AppSettings.t(
-            'Could not assign photo responsibility. Please try again.',
-            '无法指定照片负责人，请重试。',
-            'Tidak dapat menetapkan penanggungjawab foto. Sila cuba lagi.'));
-    } finally {
-      if (mounted) setState(() => _assigningPhoto = false);
-    }
-  }
-
   Future<void> _reviewCompletion(String decision) async {
     if (_reviewing) return;
     final taskId = _task['task_id'];
@@ -377,6 +294,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
     setState(() => _reviewing = true);
     try {
+      if (!await _saveProgress()) return;
       await ApiService().reviewTask(taskId, decision, reason: reason);
       TaskStatusNotifier.notify();
       final refreshed = await _refreshTaskFromServer();
@@ -911,45 +829,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         ],
         const SizedBox(height: 24),
 
-        if (status == 'pending' ||
-            status == 'in_progress' ||
-            status == 'rejected')
-          sectionCard(
-            margin: const EdgeInsets.only(bottom: 12),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                  AppSettings.t('Completion photo responsibility', '完成照片负责人',
-                      'Penanggungjawab foto penyiapan'),
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              Text(
-                  _assignedWorkers
-                          .whereType<Map>()
-                          .where((w) =>
-                              w['worker_id'] ==
-                              t['completion_assignee_worker_id'])
-                          .map((w) => '${w['name']}')
-                          .firstOrNull ??
-                      AppSettings.t('No worker designated', '尚未指定工人',
-                          'Belum ada pekerja dipilih'),
-                  style: GoogleFonts.inter(color: AppColors.textSecondary)),
-              const SizedBox(height: 8),
-              Text(
-                  AppSettings.t(
-                      'The selected worker will submit a photo for your review.',
-                      '所选工人会提交照片供你审核。',
-                      'Pekerja yang dipilih akan menghantar foto untuk semakan anda.'),
-                  style: GoogleFonts.inter(
-                      fontSize: 12, color: AppColors.textSecondary)),
-              TextButton.icon(
-                  onPressed: _assigningPhoto ? null : _assignCompletionPhoto,
-                  icon: const Icon(Icons.person_add_alt_1),
-                  label: Text(
-                      AppSettings.t('Choose worker', '选择工人', 'Pilih pekerja'))),
-            ]),
-          ),
-
         // Progress card
         sectionCard(
             margin: const EdgeInsets.only(bottom: 12),
@@ -1053,39 +932,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     ],
                   ])),
 
-        if (status == 'submitted')
-          sectionCard(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(AppSettings.t(
-                      'Review the worker’s completion photo before approving.',
-                      '请先查看工人提交的完成照片，再决定是否通过。',
-                      'Semak foto penyiapan pekerja sebelum meluluskan.')),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 8, children: [
-                    ElevatedButton.icon(
-                      onPressed: _reviewing
-                          ? null
-                          : () => _reviewCompletion('approved'),
-                      icon: const Icon(Icons.verified_rounded),
-                      label: Text(AppSettings.t('Approve', '通过', 'Luluskan')),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _reviewing
-                          ? null
-                          : () => _reviewCompletion('rejected'),
-                      icon: const Icon(Icons.assignment_late_rounded),
-                      label: Text(AppSettings.t(
-                          'Request rework', '要求返工', 'Minta kerja semula')),
-                    ),
-                  ]),
-                ],
-              )),
-
         // Progress update entry (only while the task is in progress)
-        if (status == 'in_progress')
+        if (status == 'in_progress' || status == 'submitted')
           sectionCard(
               margin: const EdgeInsets.only(bottom: 12),
               child: Column(
@@ -1138,6 +986,32 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                               style: GoogleFonts.inter(
                                   fontWeight: FontWeight.w700, fontSize: 13)),
                         )),
+                    if (status == 'submitted') ...[
+                      const SizedBox(height: 16),
+                      Text(AppSettings.t(
+                          'Review the worker’s completion photo before approving.',
+                          '请先查看工人提交的完成照片，再决定是否通过。',
+                          'Semak foto penyiapan pekerja sebelum meluluskan.')),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, children: [
+                        ElevatedButton.icon(
+                          onPressed: _reviewing
+                              ? null
+                              : () => _reviewCompletion('approved'),
+                          icon: const Icon(Icons.verified_rounded),
+                          label:
+                              Text(AppSettings.t('Approve', '通过', 'Luluskan')),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _reviewing
+                              ? null
+                              : () => _reviewCompletion('rejected'),
+                          icon: const Icon(Icons.assignment_late_rounded),
+                          label: Text(AppSettings.t(
+                              'Request rework', '要求返工', 'Minta kerja semula')),
+                        ),
+                      ]),
+                    ],
                   ])),
 
         // Timeline: automatic status/progress history

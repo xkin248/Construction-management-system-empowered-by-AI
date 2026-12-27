@@ -13,7 +13,6 @@ import '../widgets/worker_ui.dart';
 import '../widgets/worker_common_task_card.dart';
 import 'worker_task_detail_page.dart';
 import 'worker_common_task_page.dart';
-import 'worker_toolbox_page.dart';
 
 /// Assigned and daily tasks grouped by the worker's current action.
 class WorkerTasksPage extends StatefulWidget {
@@ -130,16 +129,11 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
     final projectId = (task['project_id'] as num?)?.toInt();
     final status = (task['status'] ?? 'pending').toString();
     await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => kind == 'toolbox'
-          ? WorkerToolboxPage(
-              dailyInstanceId: id,
-              dailyDone: _isCompleted(task),
-              projectId: projectId)
-          : WorkerCommonTaskPage(
-              instanceId: id,
-              projectId: projectId,
-              kind: kind,
-              initialStatus: status),
+      builder: (_) => WorkerCommonTaskPage(
+          instanceId: id,
+          projectId: projectId,
+          kind: kind,
+          initialStatus: status),
     ));
     if (mounted) await _load();
   }
@@ -258,6 +252,7 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
       child: Row(children: [
         for (var i = 0; i < labels.length; i++)
           Expanded(
+            flex: [11, 9, 14][i],
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => setState(() => _tab = i),
@@ -273,7 +268,7 @@ class _WorkerTasksPageState extends State<WorkerTasksPage> {
                   child: Text(
                     '${labels[i]}  ${_bucket(i).length + _dailyBucket(i).length}',
                     style: GoogleFonts.inter(
-                      fontSize: 13,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       color: _tab == i
                           ? AppColors.onAccent

@@ -14,7 +14,7 @@ void main() {
 
   testWidgets('groups daily and assigned work by completion and rework',
       (tester) async {
-    tester.view.physicalSize = const Size(450, 1000);
+    tester.view.physicalSize = const Size(360, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -84,7 +84,7 @@ void main() {
     expect(find.text('INCOMPLETE  4'), findsOneWidget);
     expect(find.text('COMPLETE  2'), findsOneWidget);
     expect(find.text('REQUEST REWORK  1'), findsOneWidget);
-    expect(find.text('TOOLBOX'), findsOneWidget);
+    expect(find.text('TAKE TOOLBOX'), findsOneWidget);
     expect(find.text('CLEAN UP'), findsOneWidget);
     expect(find.text('INSPECTION'), findsOneWidget);
     expect(find.text('Future work'), findsOneWidget);

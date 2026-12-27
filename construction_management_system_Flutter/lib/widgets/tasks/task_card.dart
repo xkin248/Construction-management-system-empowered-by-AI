@@ -581,8 +581,7 @@ class TaskCardState extends State<TaskCard> {
             const SizedBox(width: 8),
             _statusBtn(AppStrings.t('tasks.inProgress'), 'in_progress'),
             const SizedBox(width: 8),
-            _statusBtn(AppSettings.t('Assign photo', '指定拍照', 'Pilih foto'),
-                'completed'),
+            _statusBtn(AppSettings.t('Review', '审核', 'Semak'), 'completed'),
           ]),
       ]),
     );

@@ -1921,7 +1921,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   // ── Common tasks tab ──
   static const Map<String, String> _commonKindLabels = {
     'briefing': 'Daily briefing',
-    'toolbox': 'Toolbox meeting',
+    'toolbox': 'Take toolbox',
+    'toolbox_return': 'Return toolbox',
     'housekeeping': 'Housekeeping',
   };
 
@@ -2372,6 +2373,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     if (live.isNotEmpty) return live;
     return const [
       {'task_kind': 'toolbox', 'status': 'pending'},
+      {'task_kind': 'toolbox_return', 'status': 'pending'},
       {'task_kind': 'housekeeping', 'status': 'pending'},
     ];
   }

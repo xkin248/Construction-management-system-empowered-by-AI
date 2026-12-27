@@ -1,4 +1,4 @@
-﻿"""Worker task evidence requires an active check-in at the task project."""
+"""Worker task evidence requires an active check-in at the task project."""
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -105,3 +105,23 @@ def test_manager_updates_do_not_require_worker_checkin(client, task_context):
     ctx = task_context
     response = client.put(f"/api/tasks/{ctx['task']}", headers=ctx['manager'], json={'progress': 50})
     assert response.status_code == 200, response.text
+
+def test_take_and_return_are_independent_photo_tasks(client, db, task_context):
+    ctx = task_context
+    response = client.get('/api/common-tasks/today', headers=ctx['headers'], params={'project_id': ctx['project']})
+    assert response.status_code == 200, response.text
+    rows = {row['task_kind']: row for row in response.json()['tasks']}
+    take, returned = rows['toolbox'], rows['toolbox_return']
+    assert take['instance_id'] != returned['instance_id']
+    db.add(AttendanceLog(worker_id=ctx['worker'], project_id=ctx['project'], status='checked_in', check_in_time=datetime.utcnow()))
+    db.commit()
+    path = f"/api/common-tasks/{take['instance_id']}/complete"
+    assert client.post(path, headers=ctx['headers'], json={}).status_code == 422
+    assert client.post(path, headers=ctx['headers'], json={'photo_base64': '/9j/'}).status_code == 200
+    db.expire_all()
+    assert db.get(CommonTaskInstance, returned['instance_id']).status == 'pending'
+    assert client.post(f"/api/common-tasks/{returned['instance_id']}/complete", headers=ctx['headers'], json={'photo_base64': '/9j/'}).status_code == 200
+    db.expire_all()
+    assert db.get(CommonTaskInstance, take['instance_id']).status == 'done'
+    assert db.get(CommonTaskInstance, returned['instance_id']).status == 'done'
+    assert ctx['stored'] == ['common', 'common']

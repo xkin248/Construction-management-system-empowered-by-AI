@@ -63,9 +63,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
   bool get _isClosed =>
       _status == 'completed' || _status == 'approved' || _status == 'verified';
   bool get _isRejected => _status == 'rejected';
-  bool get _canSubmitCompletion =>
-      _task?['completion_assignee_worker_id'] == null ||
-      _task?['can_submit_completion'] == true;
 
   int get _progress {
     final raw = _task?['progress'];
@@ -140,116 +137,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
       return false;
     }
     return true;
-  }
-
-  Future<void> _uploadProgress() async {
-    if (!await _readyToUpload() || !mounted) return;
-    var value = _progress.clamp(0, 99);
-    CapturedPhoto? photoShot;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.rXl),
-          title: Text(
-            wT(en: 'PROGRESS PHOTO', ms: 'FOTO KEMAJUAN', zh: '进度照片'),
-            style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w800),
-          ),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('$value%',
-                style: GoogleFonts.inter(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navy)),
-            Slider(
-              value: value.toDouble(),
-              max: 99,
-              divisions: 99,
-              activeColor: AppColors.accentSolid,
-              label: '$value%',
-              onChanged: (v) => setLocal(() => value = v.round()),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Icon(
-                photoShot == null
-                    ? Icons.photo_camera_outlined
-                    : Icons.check_circle_rounded,
-                size: 20,
-                color:
-                    photoShot == null ? AppColors.textMuted : AppColors.success,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  photoShot == null
-                      ? wT(en: 'No photo yet', ms: 'Belum ada foto', zh: '尚未拍照')
-                      : wT(en: 'Photo captured', ms: 'Foto diambil', zh: '已拍照'),
-                  style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary),
-                ),
-              ),
-              TextButton(
-                onPressed: () async {
-                  try {
-                    final shot = await PhotoCapture.takeEvidencePhoto(ctx);
-                    if (!ctx.mounted) return;
-                    setLocal(() => photoShot = shot);
-                  } on PhotoCaptureException catch (e) {
-                    if (!e.cancelled) toast(e.message);
-                  } catch (e) {
-                    toast(taskUploadError(e));
-                  }
-                },
-                child: Text(wT(en: 'TAKE PHOTO', ms: 'AMBIL FOTO', zh: '拍照'),
-                    style: GoogleFonts.inter(
-                        fontSize: 15, fontWeight: FontWeight.w800)),
-              ),
-            ]),
-          ]),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(wT(en: 'CANCEL', ms: 'BATAL', zh: '取消'),
-                  style: GoogleFonts.inter(
-                      fontSize: 15, fontWeight: FontWeight.w700)),
-            ),
-            ElevatedButton(
-              onPressed:
-                  photoShot == null ? null : () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(110, 48),
-                backgroundColor: AppColors.accentSolid,
-                foregroundColor: AppColors.onAccent,
-                shape: RoundedRectangleBorder(borderRadius: AppRadius.rMd),
-              ),
-              child: Text(wT(en: 'SAVE', ms: 'SIMPAN', zh: '保存'),
-                  style: GoogleFonts.inter(
-                      fontSize: 15, fontWeight: FontWeight.w800)),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-
-    setState(() => _busy = true);
-    try {
-      await ApiService().updateTask(widget.taskId, {
-        'progress': value,
-        if (photoShot != null) 'progress_photo_base64': photoShot!.base64,
-      });
-      toast(wT(en: 'PROGRESS SAVED', ms: 'KEMAJUAN DISIMPAN', zh: '进度已保存'));
-      widget.onChanged?.call();
-      await _load();
-    } catch (e) {
-      toast(taskUploadError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   /// Camera first, preview second, submit last — a task can never close without
@@ -455,24 +342,6 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
         if (_isSubmittedState && !_isClosed) _reviewBanner(),
         if (_isClosed) _reviewBanner(isClosed: true),
         if (_isRejected) _reviewBanner(isRejected: true),
-        if (t['completion_assignee_worker_id'] != null &&
-            !_isClosed &&
-            !_isSubmittedState)
-          _card(
-            title: wT(en: 'Completion photo', ms: 'Foto penyiapan', zh: '完成照片'),
-            child: Text(_canSubmitCompletion
-                ? wT(
-                    en:
-                        'Your manager asked you to take and submit the completion photo.',
-                    ms:
-                        'Pengurus meminta anda mengambil dan menghantar foto penyiapan.',
-                    zh: '经理指定你拍摄并提交完成照片。')
-                : wT(
-                    en: 'Your manager assigned another worker to submit the completion photo.',
-                    ms: 'Pengurus telah memilih pekerja lain untuk menghantar foto penyiapan.',
-                    zh: '经理已指定其他工人提交完成照片。')),
-          ),
-
         _card(
           title: wT(en: 'Details', ms: 'Butiran', zh: '任务信息'),
           child: Column(children: [
@@ -826,17 +695,8 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
                 zh: '上传进度照片'),
             icon: Icons.add_a_photo_outlined,
             tone: AppButtonTone.secondary,
-            onPressed: _busy ? null : _uploadProgress,
+            onPressed: _busy ? null : _markCompleted,
             height: 50,
-          ),
-          const SizedBox(height: 10),
-          AppButton(
-            label: wT(en: 'Mark as Completed', ms: 'Tanda Selesai', zh: '标记完成'),
-            icon: Icons.check_circle_outline_rounded,
-            loading: _busy,
-            loadingLabel: wT(en: 'Submitting…', ms: 'Menghantar…', zh: '正在提交…'),
-            onPressed: _busy || !_canSubmitCompletion ? null : _markCompleted,
-            height: 52,
           ),
         ],
         if (canResubmit)
@@ -849,7 +709,7 @@ class _WorkerTaskDetailPageState extends State<WorkerTaskDetailPage> {
             loading: _busy,
             loadingLabel: wT(
                 en: 'Submitting...', ms: 'Menghantar...', zh: 'Submitting...'),
-            onPressed: _busy || !_canSubmitCompletion ? null : _markCompleted,
+            onPressed: _busy ? null : _markCompleted,
             height: 52,
           ),
         if (!canStart && !canAct && !canResubmit) ...[

@@ -7,8 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('task list completion button assigns a photo worker',
-      (tester) async {
+  testWidgets('task list review button opens task details', (tester) async {
     final api = ApiService()..init();
     final task = <String, dynamic>{
       'task_id': 12,
@@ -39,15 +38,14 @@ void main() {
     await tester
         .pumpWidget(MaterialApp(home: Scaffold(body: TaskCard(task: task))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Assign photo'));
+    await tester.tap(find.text('Review'));
     await tester.pumpAndSettle();
-    expect(find.text('Who will take the completion photo?'), findsOneWidget);
-    expect(find.text('No workers in this project.'), findsOneWidget);
+    expect(find.text('Completion photo responsibility'), findsNothing);
+    expect(find.text('Paint wall'), findsWidgets);
     expect(directStatusUpdates, 0);
   });
 
-  testWidgets(
-      'project checkmark opens worker selection without completing task',
+  testWidgets('project checkmark opens task details without completing task',
       (tester) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
@@ -71,7 +69,6 @@ void main() {
       'location_address': 'Test',
       'progress': 0,
     };
-    int? assigned;
     var directStatusUpdates = 0;
     final requests = <String>[];
     final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
@@ -89,8 +86,8 @@ void main() {
           data = task;
           break;
         case '/tasks/11/completion-assignee':
-          assigned = (options.data as Map)['worker_id'] as int?;
-          task['completion_assignee_worker_id'] = assigned;
+          task['completion_assignee_worker_id'] =
+              (options.data as Map)['worker_id'] as int?;
           task['assigned_workers'] = [
             {'worker_id': 5, 'name': 'Ali'}
           ];
@@ -137,10 +134,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Completion photo / review'));
     await tester.pumpAndSettle();
-    expect(find.text('Who will take the completion photo?'), findsOneWidget);
-    await tester.tap(find.text('Ali').last);
-    await tester.pumpAndSettle();
-    expect(assigned, 5);
+    expect(find.text('Completion photo responsibility'), findsNothing);
+    expect(find.text('Install wiring'), findsWidgets);
     expect(directStatusUpdates, 0);
     expect(task['status'], 'pending');
   });
