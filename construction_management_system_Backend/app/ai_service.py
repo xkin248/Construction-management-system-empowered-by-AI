@@ -37,6 +37,7 @@ from app.models import (
     PredictionHistory, AIDecisionLog,
 )
 from app.task_status import TERMINAL_TASK_STATUSES, is_terminal_task_status
+from app.task_assignment_status import start_assigned_pending_task
 from app.worker_pool import get_project_workers, worker_in_project, get_manager_workers, manager_owns_worker, join_project
 from app import trade_levels
 from app.trade_levels import (
@@ -1939,6 +1940,8 @@ def auto_assign_tasks(
     top_k: int = 3,
     same_project_only: bool = True,
     allowed_project_ids: Optional[List[int]] = None,
+    actor_id: Optional[int] = None,
+    actor_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run a batch auto-assignment with a bounded Gemini budget.
 
@@ -1959,6 +1962,7 @@ def auto_assign_tasks(
             top_k=top_k,
             same_project_only=same_project_only,
             allowed_project_ids=allowed_project_ids,
+            actor_id=actor_id, actor_name=actor_name,
         )
     finally:
         clear_llm_budget()
@@ -1972,6 +1976,8 @@ def _auto_assign_tasks_impl(
     top_k: int = 3,
     same_project_only: bool = True,
     allowed_project_ids: Optional[List[int]] = None,
+    actor_id: Optional[int] = None,
+    actor_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     q = db.query(Task)
     if project_id is not None:
@@ -2278,6 +2284,7 @@ def _auto_assign_tasks_impl(
             db.expire(t, ["task_workers"])
             t.task_workers = [TaskWorker(worker_id=wid) for wid in chosen_ids]
             t.assigned_worker_id = chosen_ids[0]
+            start_assigned_pending_task(db, t, chosen_ids, actor_id=actor_id, actor_name=actor_name)
             db.flush()
             if strict_crew and not (t.completion_assignee_worker_id is not None or
                                     t.completion_photo_path or t.completion_note):

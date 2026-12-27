@@ -13,12 +13,13 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final api = ApiService()..init();
     var assigned = false;
+    var started = false;
     Map? undoPayload;
     Map task() => {
           'task_id': 9,
           'project_id': 7,
           'task_name': 'Plumber',
-          'status': 'pending',
+          'status': started ? 'in_progress' : 'pending',
           'progress': 0,
           'required_workers': 1,
           'required_specialty': 'plumbing',
@@ -35,8 +36,21 @@ void main() {
           {'worker_id': 5, 'name': 'Ali', 'trade': 'skilled worker'}
         ];
       } else if (options.path == '/tasks/9/logs') {
-        data = [];
+        data = started
+            ? [
+                {
+                  'log_id': 1,
+                  'note': 'Task started after auto-assignment',
+                  'from_status': 'pending',
+                  'to_status': 'in_progress'
+                }
+              ]
+            : [];
       } else if (options.path == '/tasks/9') {
+        if (options.method == 'PUT') {
+          expect((options.data as Map)['status'], 'in_progress');
+          started = true;
+        }
         data = task();
       } else if (options.path == '/ai/tasks/auto-assign') {
         assigned = true;
@@ -93,8 +107,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(undoPayload?['assignment_links'], [44]);
     expect(undoPayload?['worker_ids'], [5]);
-    expect(undoPayload?['progress_log_id'], 0);
-    expect(undoPayload?['status'], 'pending');
+    expect(undoPayload?['progress_log_id'], 1);
+    expect(undoPayload?['status'], 'in_progress');
     expect(assigned, false);
   });
 

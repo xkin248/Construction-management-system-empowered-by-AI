@@ -96,6 +96,8 @@ void main() {
         data = [];
       } else if (options.path == '/tasks/9' && options.method == 'PUT') {
         submitted = Map.from(options.data as Map);
+        task['status'] = 'in_progress';
+        task['progress'] = 0;
         data = task;
       } else if (options.path == '/tasks/9') {
         data = task;
@@ -119,8 +121,132 @@ void main() {
     await tester.tap(find.text('Save Assignment (1)'));
     await tester.pumpAndSettle();
     expect(submitted?['worker_ids'], [3]);
+    expect(submitted?['status'], 'in_progress');
+    expect(submitted?['progress'], 0);
+    expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(find.text('PENDING'), findsNothing);
     expect(workerQueries, isNotEmpty);
     expect(workerQueries.every((query) => query['project_id'] == 7), isTrue);
     expect(find.text('Henry'), findsOneWidget);
+  });
+  testWidgets('closing assignment sheet during save keeps task page open',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = ApiService()..init();
+    final task = <String, dynamic>{
+      'task_id': 21,
+      'project_id': 7,
+      'task_name': 'Water',
+      'status': 'pending',
+      'assigned_workers': []
+    };
+    RequestInterceptorHandler? pending;
+    RequestOptions? pendingOptions;
+    var saves = 0;
+    final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+      if (options.path == '/tasks/21' && options.method == 'PUT') {
+        saves++;
+        pending = handler;
+        pendingOptions = options;
+        return;
+      }
+      final dynamic data = options.path == '/workers'
+          ? [
+              {'worker_id': 3, 'name': 'Henry', 'trade': 'skilled worker'}
+            ]
+          : options.path.endsWith('/logs')
+              ? <dynamic>[]
+              : task;
+      handler.resolve(
+          Response(requestOptions: options, statusCode: 200, data: data));
+    });
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester.pumpWidget(MaterialApp(home: TaskDetailPage(task: task)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Assign Worker'));
+    await tester.tap(find.text('Assign Worker'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Assignment (1)'));
+    await tester.pumpAndSettle();
+    expect(saves, 1);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.widgetWithText(ElevatedButton, 'Save Assignment (1)'))
+            .onPressed,
+        isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    pending!.resolve(Response(
+        requestOptions: pendingOptions!,
+        statusCode: 200,
+        data: {...task, 'status': 'in_progress', 'progress': 0}));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskDetailPage), findsOneWidget);
+    expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'assignment response after leaving page does not update disposed state',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = ApiService()..init();
+    final task = <String, dynamic>{
+      'task_id': 22,
+      'project_id': 7,
+      'task_name': 'Water',
+      'status': 'pending',
+      'assigned_workers': []
+    };
+    RequestInterceptorHandler? pending;
+    RequestOptions? pendingOptions;
+    final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+      if (options.path == '/tasks/22' && options.method == 'PUT') {
+        pending = handler;
+        pendingOptions = options;
+        return;
+      }
+      final dynamic data = options.path == '/workers'
+          ? [
+              {'worker_id': 3, 'name': 'Henry', 'trade': 'skilled worker'}
+            ]
+          : options.path.endsWith('/logs')
+              ? <dynamic>[]
+              : task;
+      handler.resolve(
+          Response(requestOptions: options, statusCode: 200, data: data));
+    });
+    api.dio.interceptors.insert(0, interceptor);
+    addTearDown(() => api.dio.interceptors.remove(interceptor));
+    await tester.pumpWidget(MaterialApp(home: TaskDetailPage(task: task)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Assign Worker'));
+    await tester.tap(find.text('Assign Worker'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Assignment (1)'));
+    await tester.pumpAndSettle();
+    expect(pending, isNotNull);
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Text('Other page'))));
+    await tester.pumpAndSettle();
+    pending!.resolve(Response(
+        requestOptions: pendingOptions!,
+        statusCode: 200,
+        data: {...task, 'status': 'in_progress', 'progress': 0}));
+    await tester.pumpAndSettle();
+    expect(find.text('Other page'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

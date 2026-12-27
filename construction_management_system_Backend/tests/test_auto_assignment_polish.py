@@ -86,6 +86,11 @@ def _auto_assigned(api, scoped, db, status='pending', progress=None):
     assert response.status_code == 200, response.text
     item = response.json()['assignments'][0]
     assert item['assigned_worker_ids'] == [worker.worker_id]
+    if status == 'pending':
+        db.expire_all()
+        assert db.get(Task, task.task_id).status == 'in_progress'
+        assert db.get(Task, task.task_id).progress == 0
+        assert db.query(TaskProgressLog).filter_by(task_id=task.task_id, from_status='pending', to_status='in_progress').count() == 1
     return task.task_id, worker.worker_id, {
         'assignment_links': item['undo_assignment_links'],
         'worker_ids': item['undo_worker_ids'],
@@ -180,6 +185,7 @@ def test_batch_preview_balances_same_level_without_writing_assignments(api, scop
     assert {item['assigned_worker_id'] for item in assignments} == {first.worker_id, second.worker_id}
     db.expire_all()
     assert all(db.get(Task, t.task_id).worker_ids == [] for t in tasks)
+    assert all(db.get(Task, t.task_id).status == 'pending' for t in tasks)
 
 
 def test_keywords_recognise_plumbing_synonyms_and_avoid_tape_false_positive():

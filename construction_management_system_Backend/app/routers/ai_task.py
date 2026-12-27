@@ -32,6 +32,7 @@ from app.task_photo import (
 )
 from app.storage_service import DEFAULT_SIGNED_URL_TTL
 from app.task_status import is_terminal_task_status
+from app.task_assignment_status import start_assigned_pending_task
 from app.trade_levels import (
     DEFAULT_LEVEL,
     TRADE_LEVEL_RANK,
@@ -664,7 +665,8 @@ def create_task(
     db.flush()
     if payload.get("auto_assignment") is True:
         _validate_auto_selection(db, task, worker_ids)
-    _set_task_workers(db, task, worker_ids)
+    assigned = _set_task_workers(db, task, worker_ids)
+    start_assigned_pending_task(db, task, assigned, actor_id=user.id, actor_name=user.name)
     if payload.get("auto_assignment") is True:
         _record_auto_selection(db, task)
     _recalc_project_progress(db, task.project_id)
@@ -924,6 +926,8 @@ def assign_completion_photo_worker(
                                   related_entity_type="task", related_entity_id=task.task_id))
         if worker.fcm_token:
             send_to_device(worker.fcm_token, title, content, {"type": "task_assigned", "task_id": str(task.task_id), "project_id": str(task.project_id)})
+    if worker is not None:
+        start_assigned_pending_task(db, task, [worker.worker_id], actor_id=user.id, actor_name=user.name)
     task.completion_assignee_worker_id = worker_id
     db.add(TaskProgressLog(
         task_id=task.task_id, from_status=task.status, to_status=task.status,
@@ -1167,6 +1171,7 @@ def update_task(
         if payload.get("auto_assignment") is True:
             _validate_auto_selection(db, task, worker_ids)
         assigned = _set_task_workers(db, task, worker_ids)
+        start_assigned_pending_task(db, task, assigned, actor_id=user.id, actor_name=user.name)
         if payload.get("auto_assignment") is True:
             _record_auto_selection(db, task)
         _notify_workers_assigned(db, task, assigned)
@@ -1175,6 +1180,7 @@ def update_task(
         worker = _validate_worker(db, task.project_id, worker_id)
         if worker:
             assigned = _set_task_workers(db, task, [worker.worker_id])
+            start_assigned_pending_task(db, task, assigned, actor_id=user.id, actor_name=user.name)
             _notify_workers_assigned(db, task, assigned)
         else:
             _set_task_workers(db, task, [])

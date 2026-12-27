@@ -9,7 +9,8 @@ class WeeklyAttendanceCard extends StatelessWidget {
   final List<double> data;
   final List<String> labels;
 
-  const WeeklyAttendanceCard({super.key, required this.data, required this.labels});
+  const WeeklyAttendanceCard(
+      {super.key, required this.data, required this.labels});
 
   @override
   Widget build(BuildContext context) {
@@ -24,22 +25,21 @@ class WeeklyAttendanceCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Flexible(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(AppStrings.t('dash.weeklyAttendance'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                  style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary)),
               Text(AppStrings.t('dash.allProjectsCombined'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted)),
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: AppColors.textMuted)),
             ]),
-          ),
-          TextButton(
-            onPressed: () {},
-            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
-            child: Text('${AppStrings.t('dash.viewAll')} →',
-                style: GoogleFonts.inter(fontSize: 13, color: AppColors.accent, fontWeight: FontWeight.w700)),
           ),
         ]),
         const SizedBox(height: 16),
@@ -65,7 +65,8 @@ class WeeklyAttendanceCard extends StatelessWidget {
               border: Border.all(color: AppColors.border),
             ),
             child: Text(AppStrings.t('dash.noAttendanceData'),
-                style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted)),
+                style: GoogleFonts.inter(
+                    fontSize: 13, color: AppColors.textMuted)),
           ),
       ]),
     );
@@ -92,7 +93,8 @@ class TaskDistributionCard extends StatelessWidget {
     final slices = hasTasks
         ? [
             DonutSlice(completedPct.toDouble(), AppColors.green, 'Completed'),
-            DonutSlice(inProgressPct.toDouble(), AppColors.accent, 'In Progress'),
+            DonutSlice(
+                inProgressPct.toDouble(), AppColors.accent, 'In Progress'),
             DonutSlice(pendingPct.toDouble(), AppColors.border, 'Pending'),
           ]
         : [DonutSlice(1, AppColors.border, 'Empty')];
@@ -106,7 +108,10 @@ class TaskDistributionCard extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(AppStrings.t('dash.taskDistribution'),
-            style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            style: GoogleFonts.inter(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary)),
         const SizedBox(height: 4),
         Text(AppStrings.t('dash.allActiveProjects'),
             style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted)),
@@ -127,7 +132,8 @@ class TaskDistributionCard extends StatelessWidget {
         ] else
           Center(
             child: Text(AppStrings.t('dash.noTaskData'),
-                style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted)),
+                style: GoogleFonts.inter(
+                    fontSize: 13, color: AppColors.textMuted)),
           ),
       ]),
     );
@@ -143,9 +149,19 @@ class _LegendRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(children: [
-        Container(width: 9, height: 9, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 8),
-        Expanded(child: Text(label, style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary))),
-        Text(pct, style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+        Expanded(
+            child: Text(label,
+                style: GoogleFonts.inter(
+                    fontSize: 13, color: AppColors.textSecondary))),
+        Text(pct,
+            style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary)),
       ]);
 }

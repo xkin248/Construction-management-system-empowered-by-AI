@@ -99,6 +99,7 @@ def ai_auto_assign_tasks(
         top_k=request.top_k,
         same_project_only=request.same_project_only,
         allowed_project_ids=_owned_project_ids(db, current_user),
+        actor_id=current_user.id, actor_name=current_user.name,
     )
 
 

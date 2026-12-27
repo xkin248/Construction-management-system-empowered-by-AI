@@ -154,29 +154,45 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
-  Future<void> _saveAssignments(Set<int> workerIds) async {
+  Future<bool> _saveAssignments(Set<int> workerIds) async {
+    late final Map updated;
     try {
-      await ApiService().updateTask(_task['task_id'], {
+      final taskId = _task['task_id'];
+      // Older servers do not start a task automatically on assignment. Read
+      // the latest state and send both changes together in one request.
+      final current = await ApiService().getTask(taskId);
+      final startOnAssignment = workerIds.isNotEmpty &&
+          (current['status'] ?? 'pending').toString().toLowerCase() ==
+              'pending';
+      updated = await ApiService().updateTask(taskId, {
         'worker_ids': workerIds.toList(),
+        if (startOnAssignment) 'status': 'in_progress',
+        if (startOnAssignment) 'progress': (current['progress'] as num?) ?? 0,
       });
-      // Restore selected objects using the full worker pool
-      final pool = _projectWorkers;
-      final selected = <Map>[];
-      final seen = <int>{};
-      for (final w in pool) {
-        final id = w['worker_id'] as int?;
-        if (id != null && workerIds.contains(id) && !seen.contains(id)) {
-          seen.add(id);
-          selected.add(w);
-        }
-      }
-      setState(() => _assignedWorkers = selected);
-      TaskStatusNotifier.notify();
-      toast('${selected.length} ${AppStrings.t('tasks.assignedCount')}');
-      if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      toast('${AppStrings.t('tasks.assignFailed')}: $e');
+      if (mounted) toast('${AppStrings.t('tasks.assignFailed')}: $e');
+      return false;
     }
+
+    // The save may finish after the sheet or page was dismissed. The server
+    // update still succeeded, so notify the lists even when this page is gone.
+    TaskStatusNotifier.notify();
+    if (!mounted) return true;
+    final selected = <Map>[];
+    final seen = <int>{};
+    for (final w in _projectWorkers) {
+      final id = w['worker_id'] as int?;
+      if (id != null && workerIds.contains(id) && seen.add(id)) {
+        selected.add(w);
+      }
+    }
+    setState(() {
+      _task = Map.from(updated);
+      _assignedWorkers = selected;
+    });
+    _loadLogs();
+    toast('${selected.length} ${AppStrings.t('tasks.assignedCount')}');
+    return true;
   }
 
   Future<void> _unassign() async {
@@ -411,9 +427,23 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         return;
       }
       final refreshed = await _refreshTaskFromServer();
+      var statusFailed = false;
+      if (refreshed &&
+          (_task['status'] ?? '').toString().toLowerCase() == 'pending') {
+        try {
+          await _startAutoAssignedTask(tid, item);
+        } catch (_) {
+          statusFailed = true;
+        }
+      }
       if (mounted) {
         TaskStatusNotifier.notify();
-        if (!refreshed) {
+        if (statusFailed) {
+          toast(AppSettings.t(
+              'Workers assigned, but task status could not be updated.',
+              '工人已分配，但任务状态未能更新。',
+              'Pekerja ditugaskan, tetapi status tugas gagal dikemas kini.'));
+        } else if (!refreshed) {
           toast(AppSettings.t('Assignment saved, but refresh failed.',
               '已分配，但刷新失败。', 'Tugasan disimpan, tetapi muat semula gagal.'));
         }
@@ -424,6 +454,44 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     } finally {
       if (mounted) setState(() => _autoAssigning = false);
     }
+  }
+
+  /// Older servers save the auto-assigned crew without starting the task.
+  /// Keep undo available only if the timeline proves no other change occurred.
+  Future<void> _startAutoAssignedTask(int taskId, Map? item) async {
+    const note = 'Task started after auto-assignment';
+    final previousLogId = item?['undo_progress_log_id'];
+    final updated = await ApiService().updateTask(taskId, {
+      'status': 'in_progress',
+      'progress': (_task['progress'] as num?) ?? 0,
+      'note': note,
+    });
+    if (mounted) setState(() => _task = Map.from(updated));
+    if (item == null) return;
+    var safeReceipt = false;
+    try {
+      final logs = await ApiService().getTaskLogs(taskId);
+      if (previousLogId is int) {
+        final newer = logs
+            .whereType<Map>()
+            .where((log) =>
+                log['log_id'] is int && (log['log_id'] as int) > previousLogId)
+            .toList();
+        if (newer.length == 1 &&
+            newer.single['note'] == note &&
+            newer.single['from_status'] == 'pending' &&
+            newer.single['to_status'] == 'in_progress' &&
+            updated['status'] == 'in_progress') {
+          item['undo_progress_log_id'] = newer.single['log_id'];
+          item['undo_status'] = 'in_progress';
+          item['undo_progress'] = updated['progress'];
+          safeReceipt = true;
+        }
+      }
+    } catch (_) {
+      // A missing timeline must not enable undo with a stale receipt.
+    }
+    if (!safeReceipt) item['undo_assignment_links'] = null;
   }
 
   Map? _assignmentFor(Map result, int taskId) {
@@ -647,6 +715,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         .whereType<int>()
         .toSet();
     final selectedIds = <int>{...currentIds};
+    var saving = false;
 
     showModalBottomSheet(
       context: context,
@@ -718,6 +787,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             worker: w,
                             selected: selectedIds.contains(w['worker_id']),
                             onToggle: () {
+                              if (saving) return;
                               setS(() {
                                 final id = w['worker_id'] as int?;
                                 if (id == null) return;
@@ -739,7 +809,21 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   child: SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: () => _saveAssignments(selectedIds),
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              setS(() => saving = true);
+                              final saved =
+                                  await _saveAssignments(Set.of(selectedIds));
+                              if (!ctx.mounted) return;
+                              if (saved) {
+                                if (ModalRoute.of(ctx)?.isCurrent == true) {
+                                  Navigator.of(ctx).pop(true);
+                                }
+                              } else {
+                                setS(() => saving = false);
+                              }
+                            },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.accent,
                         foregroundColor: AppColors.accentInk,
