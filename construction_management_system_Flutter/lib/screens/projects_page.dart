@@ -20,7 +20,6 @@ import '../widgets/app_scrollbar.dart';
 import '../widgets/project_card.dart';
 import '../widgets/project_delete_confirmation.dart';
 import '../widgets/project_files_folders.dart';
-import '../widgets/attendance_time_card.dart';
 import '../widgets/tasks/assign_worker_tile.dart';
 import '../constants/trade_levels.dart';
 import 'tasks_page.dart' show TaskDetailPage;
@@ -1062,18 +1061,12 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   bool _rosterLd = true;
   Object? _rosterError;
 
-  // Attendance time-window settings (same fields/logic as attendance_page)
-  bool _settingsLd = true;
-  Map _settings = {};
-  Object? _settingsError;
-
   @override
   void initState() {
     super.initState();
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
     _load();
-    _loadSettings();
     _loadInspection();
   }
 
@@ -1086,21 +1079,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     AppColors.darkMode.removeListener(_rebuild);
     AppSettings.lang.removeListener(_rebuild);
     super.dispose();
-  }
-
-  Future<void> _loadSettings() async {
-    if (mounted)
-      setState(() {
-        _settingsLd = true;
-        _settingsError = null;
-      });
-    try {
-      _settings = await ApiService().getSettings();
-    } catch (error) {
-      _settingsError = error;
-    } finally {
-      if (mounted) setState(() => _settingsLd = false);
-    }
   }
 
   /// Use the same all-project worker list shown on the Attendance page.
@@ -1128,15 +1106,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     } finally {
       if (mounted) setState(() => _rosterLd = false);
     }
-  }
-
-  Future<Map> _saveSettings(Map<String, String> values) async {
-    final updated =
-        await ApiService().updateSettings({..._settings, ...values});
-    _settings = updated;
-    toast(AppSettings.t(
-        'Attendance times saved', '考勤时间已保存', 'Masa kehadiran disimpan'));
-    return updated;
   }
 
   Future<void> _load() async {
@@ -1255,7 +1224,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             children: [
               _overviewTab(p, lat, lng, radius, completed),
               _tasksTab(),
-              _attendanceTab(),
               _commonTab(),
               _filesTab(),
             ],
@@ -1281,13 +1249,10 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             _tabChip(1, Icons.checklist_rounded, AppStrings.t('proj.tabTasks'),
                 tasks.length),
             const SizedBox(width: 8),
-            _tabChip(2, Icons.fingerprint_rounded,
-                AppStrings.t('proj.tabAttendance'), null),
-            const SizedBox(width: 8),
-            _tabChip(3, Icons.cleaning_services_rounded,
+            _tabChip(2, Icons.cleaning_services_rounded,
                 AppStrings.t('proj.tabCommonTasks'), _common.length),
             const SizedBox(width: 8),
-            _tabChip(4, Icons.folder_copy_outlined,
+            _tabChip(3, Icons.folder_copy_outlined,
                 AppStrings.t('proj.tabFiles'), _files.length),
           ]),
         ),
@@ -1482,7 +1447,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           value: '$present/${_workers.length}',
           detail: late > 0 ? '$late late today' : 'Today',
           color: AppColors.green,
-          onTap: () => setState(() => _tab = 2), // Attendance tab
+          onTap: null,
         );
         final work = _pulseMetric(
           icon: Icons.assignment_turned_in_rounded,
@@ -1566,7 +1531,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     required String value,
     required String detail,
     required Color color,
-    required VoidCallback onTap,
+    VoidCallback? onTap,
   }) =>
       InkWell(
         onTap: onTap,
@@ -1891,36 +1856,9 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           }),
       ]);
 
-  // ── Attendance tab ──
-  Widget _attendanceTab() => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_settingsLd)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-            )
-          else if (_settingsError != null)
-            sectionCard(
-              child: Column(children: [
-                Text(AppSettings.t('Could not load attendance times.',
-                    '无法加载考勤时间。', 'Tidak dapat memuatkan masa kehadiran.')),
-                TextButton(
-                  onPressed: _loadSettings,
-                  child: Text(AppSettings.t('Retry', '重试', 'Cuba lagi')),
-                ),
-              ]),
-            )
-          else
-            AttendanceTimeCard(settings: _settings, onSave: _saveSettings),
-        ],
-      );
-
   // ── Common tasks tab ──
   static const Map<String, String> _commonKindLabels = {
-    'briefing': 'Daily briefing',
+    'briefing': 'Retired briefing (history)',
     'toolbox': 'Take toolbox',
     'toolbox_return': 'Return toolbox',
     'housekeeping': 'Housekeeping',

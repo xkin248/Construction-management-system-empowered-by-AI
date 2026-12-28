@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from datetime import datetime, date, time, timezone, timedelta
+from datetime import datetime, date, timezone, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 import logging
@@ -9,7 +9,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from app.database import get_db, settings
-from app.models import AttendanceLog, Worker, Project, Settings
+from app.models import AttendanceLog, Worker, Project
 from app.worker_pool import get_project_workers, worker_in_project, manager_owns_worker
 from app.schemas import (
     CheckInReq, CheckOutReq, HeartbeatReq, AttendanceOut,
@@ -71,57 +71,6 @@ def _notify_manager_attendance_alert(
 # Timezone used for all worker-facing attendance output & window checks.
 # Storage stays UTC (datetime.utcnow()); output is converted to local time.
 KL_TZ = ZoneInfo("Asia/Kuala_Lumpur")  # UTC+8
-
-# Check-in time window defaults (hardcoded fallback when Settings row is missing/invalid)
-CHECK_IN_WINDOW_START = time(8, 0)    # 08:00 AM
-CHECK_IN_WINDOW_END = time(17, 0)     # 05:00 PM
-CHECK_OUT_WINDOW_START = time(8, 0)   # 08:00 AM
-CHECK_OUT_WINDOW_END = time(17, 0)    # 05:00 PM
-
-# Work hours: 08:00-17:00 with a lunch break 12:00-13:00
-BREAK_START = time(12, 0)             # 12:00 PM
-BREAK_END = time(13, 0)               # 01:00 PM
-
-def _parse_hhmm(value, fallback: time) -> time:
-    """Parse a 'HH:MM' string from Settings; fall back to default on any error."""
-    if not value:
-        return fallback
-    try:
-        parts = str(value).strip().split(":")
-        if len(parts) != 2:
-            return fallback
-        h = int(parts[0])
-        m = int(parts[1])
-        if not (0 <= h <= 23 and 0 <= m <= 59):
-            return fallback
-        return time(h, m)
-    except (ValueError, TypeError):
-        return fallback
-
-def _load_attendance_config(db: Session) -> dict:
-    """Read attendance time windows from the settings table (fallback to defaults).
-
-    Returns a dict with keys: check_in_start/end, check_out_start/end,
-    break_start/end as datetime.time objects.
-    """
-    s = db.query(Settings).get(1)
-    if s is None:
-        return {
-            "check_in_start": CHECK_IN_WINDOW_START,
-            "check_in_end": CHECK_IN_WINDOW_END,
-            "check_out_start": CHECK_OUT_WINDOW_START,
-            "check_out_end": CHECK_OUT_WINDOW_END,
-            "break_start": BREAK_START,
-            "break_end": BREAK_END,
-        }
-    return {
-        "check_in_start": _parse_hhmm(s.check_in_start, CHECK_IN_WINDOW_START),
-        "check_in_end": _parse_hhmm(s.check_in_end, CHECK_IN_WINDOW_END),
-        "check_out_start": _parse_hhmm(s.check_out_start, CHECK_OUT_WINDOW_START),
-        "check_out_end": _parse_hhmm(s.check_out_end, CHECK_OUT_WINDOW_END),
-        "break_start": _parse_hhmm(s.break_start, BREAK_START),
-        "break_end": _parse_hhmm(s.break_end, BREAK_END),
-    }
 
 def _today_start():
     """Start of today in Asia/Kuala_Lumpur, converted back to naive UTC for
@@ -261,13 +210,6 @@ def _rejection_reason(db: Session, a: AttendanceLog) -> Optional[str]:
         )
     return "Rejected: the check-in location is outside the project boundary."
 
-
-def _in_time_window(t: time, start: time, end: time) -> bool:
-    return start <= t <= end
-
-def _in_break(t: time, break_start: time, break_end: time) -> bool:
-    """Lunch break (e.g. 12:00-13:00) — attendance is not allowed during this period."""
-    return break_start <= t < break_end
 
 def _client_ip(request: Request) -> str:
     try:
@@ -430,7 +372,7 @@ def today_summary(
 
 
 # ──────────────────────────────────────────────────────────────────
-# NEW: Worker-authenticated endpoints (with device info, time windows)
+# Worker-authenticated attendance endpoints.
 # ──────────────────────────────────────────────────────────────────
 
 @router.post("/worker/check-in", response_model=AttendanceOut)
@@ -441,7 +383,7 @@ def worker_self_check_in(
     db: Session = Depends(get_db),
 ):
     """Worker self check-in — requires worker authentication.
-    Records device info, enforces check-in time window, validates
+    Records device info, validates
     the worker belongs to the project, and prevents duplicate check-ins."""
     worker = db.query(Worker).filter(Worker.worker_id == user.id).with_for_update().first()
     if not worker:
@@ -466,8 +408,6 @@ def worker_self_check_in(
             f"You have already checked in today at {_format_hhmm(_to_local(existing.check_in_time))}. "
             f"Duplicate check-in is not allowed.",
         )
-
-    # ── Time window & break checks removed: attendance allowed at any time ──
 
     # ── Anti-fraud input checks: mock GPS and replayed photo ──
     # Rejected before the photo is stored and before the row is written, so an
@@ -532,7 +472,7 @@ def worker_self_check_out(
     db: Session = Depends(get_db),
 ):
     """Worker self check-out — requires worker authentication.
-    Enforces check-out time window and validates active check-in."""
+    Validates the active check-in and records the checkout."""
     attendance = db.query(AttendanceLog).filter(
         AttendanceLog.worker_id == user.id,
         AttendanceLog.check_in_time >= _today_start(),
@@ -544,8 +484,6 @@ def worker_self_check_out(
     p = db.query(Project).get(attendance.project_id)
     if not p:
         raise HTTPException(404, "Project not found")
-
-    # ── Check-out time window & break checks removed: allowed at any time ──
 
     # Same anti-fraud input gate as the check-in path, and equally before any
     # mutation of the open record or any stored photo.
@@ -600,7 +538,6 @@ def worker_today_authenticated(
     db: Session = Depends(get_db),
 ):
     """Authenticated version — get today's attendance record for the current worker."""
-    cfg = _load_attendance_config(db)
     a = db.query(AttendanceLog).filter(
         AttendanceLog.worker_id == user.id,
         AttendanceLog.check_in_time >= _today_start(),
@@ -612,10 +549,6 @@ def worker_today_authenticated(
             "status": None,
             "rejection_reason": None,
             "attendance": None,
-            "window_enforced": False,
-            "check_in_window": f"{cfg['check_in_start'].strftime('%H:%M')} - {cfg['check_in_end'].strftime('%H:%M')}",
-            "check_out_window": f"{cfg['check_out_start'].strftime('%H:%M')} - {cfg['check_out_end'].strftime('%H:%M')}",
-            "break_window": f"{cfg['break_start'].strftime('%H:%M')} - {cfg['break_end'].strftime('%H:%M')}",
         }
     hours = 0.0
     if a.check_in_time and a.check_out_time:
@@ -626,11 +559,7 @@ def worker_today_authenticated(
         "status": a.status,
         "rejection_reason": _rejection_reason(db, a),
         "hours_today": hours,
-        "window_enforced": False,
         "attendance": _to_out(a),
-        "check_in_window": f"{cfg['check_in_start'].strftime('%H:%M')} - {cfg['check_in_end'].strftime('%H:%M')}",
-        "check_out_window": f"{cfg['check_out_start'].strftime('%H:%M')} - {cfg['check_out_end'].strftime('%H:%M')}",
-        "break_window": f"{cfg['break_start'].strftime('%H:%M')} - {cfg['break_end'].strftime('%H:%M')}",
     }
 
 
@@ -873,17 +802,10 @@ def manager_today_authenticated(
     user: CurrentUser = Depends(require_site_manager),
     db: Session = Depends(get_db),
 ):
-    """Authenticated manager today record + attendance windows."""
-    cfg = _load_attendance_config(db)
+    """Authenticated manager today record with the recorded attendance state."""
     a = _manager_active_check_in(user.id, db)
-    base = {
-        "window_enforced": False,
-        "check_in_window": f"{cfg['check_in_start'].strftime('%H:%M')} - {cfg['check_in_end'].strftime('%H:%M')}",
-        "check_out_window": f"{cfg['check_out_start'].strftime('%H:%M')} - {cfg['check_out_end'].strftime('%H:%M')}",
-        "break_window": f"{cfg['break_start'].strftime('%H:%M')} - {cfg['break_end'].strftime('%H:%M')}",
-    }
     if not a:
-        return {"checked_in": False, "attendance": None, **base}
+        return {"checked_in": False, "attendance": None}
     hours = 0.0
     if a.check_in_time and a.check_out_time:
         hours = round((a.check_out_time - a.check_in_time).total_seconds() / 3600, 1)
@@ -893,7 +815,6 @@ def manager_today_authenticated(
         "status": a.status,
         "hours_today": hours,
         "attendance": _to_out(a),
-        **base,
     }
 
 

@@ -7,6 +7,7 @@ BuildSmart is a construction site management system with a **FastAPI backend** a
 **Attendance**
 - GPS geofenced check-in and check-out per project
 - Mandatory live selfie at check-in
+- Optional check-out photo; both events retain their actual recorded timestamps and location verdicts
 - Anti-fraud checks: mock-location flag, photo taken too long ago, photo timestamp in the future
 - Heartbeat location reports; check-in is cancelled after repeated time outside the fence
 - Manager alert when a worker tries to check in outside the fence
@@ -15,12 +16,14 @@ BuildSmart is a construction site management system with a **FastAPI backend** a
 - Projects with a map location and fence radius
 - Tasks with progress logs, completion evidence photos, manager review and reopen history
 - Task states `approved` and `completed` are both treated as finished
+- Actual project progress is derived from task records and the periodically refreshed management dashboard
+- Managers manually assign eligible workers from the managed roster; workers may be General Worker, Semi Skilled Worker, Skilled Worker, or Foreman
 - Worker invitation codes to join a project
 - Safe project deletion that also removes stored files
 
 **Inspection and daily work**
 - Request for Inspection with a foreman roster
-- Daily common tasks and toolbox take / return
+- Daily common tasks: Take Toolbox, Return Toolbox, and Housekeeping, each with separate evidence
 
 **Files**
 - Four folders: Daily Site Photo, Drawings, Delivery Order, Request for Inspection
@@ -33,8 +36,13 @@ BuildSmart is a construction site management system with a **FastAPI backend** a
 
 **AI**
 - Trade matching from task text (keyword rules, a scikit-learn model and Google Gemini)
-- Auto-assign workers to tasks and undo an assignment
+- AI Auto-Assign Worker, with manager review, modification, and undo of assignments
 - Decision log and accuracy statistics
+
+**Retired features**
+- AI Progress Prediction is not an active product feature; progress is monitored from actual task records.
+- Attendance Time Settings are not exposed or enforced.
+- Morning Briefing is not generated or actionable; completed legacy evidence remains read-only where available.
 
 **Accounts and security**
 - Email OTP verification through Supabase Auth (registration and password reset)
@@ -157,7 +165,7 @@ Set these in `construction_management_system_Backend/.env`. Never commit this fi
 
 | Role | Can do |
 |---|---|
-| `site_manager` | Create projects, manage workers and tasks, review evidence, inspections, files, AI tools, attendance, settings |
+| `site_manager` | Create projects, manage workers and tasks, review evidence, inspections, files, AI Auto-Assign, attendance, and notifications |
 | `worker` | Check in and out, view assigned tasks, submit evidence, use toolbox and safety pages |
 
 ## Testing

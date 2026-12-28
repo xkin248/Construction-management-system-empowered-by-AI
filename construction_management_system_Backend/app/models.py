@@ -181,15 +181,8 @@ class Settings(Base):
     notif_budget = Column(Boolean, nullable=False, server_default="1")
     notif_daily_summary = Column(Boolean, nullable=False, server_default="0")
     notif_weekly_report = Column(Boolean, nullable=False, server_default="0")
-    # Attendance time windows (24h "HH:MM") — consumed by attendance.py & worker dashboard.
     # Kept as plain strings for easy editing; attendance.py falls back to hardcoded defaults
     # when the value is missing/invalid.
-    check_in_start = Column(String(20), nullable=False, server_default="08:00")
-    check_in_end = Column(String(20), nullable=False, server_default="17:00")
-    check_out_start = Column(String(20), nullable=False, server_default="08:00")
-    check_out_end = Column(String(20), nullable=False, server_default="17:00")
-    break_start = Column(String(20), nullable=False, server_default="12:00")
-    break_end = Column(String(20), nullable=False, server_default="13:00")
 
 
 class File(Base):
@@ -332,10 +325,10 @@ class TaskProgressLog(Base):
 
 
 class PredictionHistory(Base):
-    """Snapshot of one AI progress prediction, kept for accuracy comparison.
+    """Historical records from the retired AI Progress Prediction feature.
 
-    Every successful call to ``predict_site_progress`` inserts one row so the
-    dashboard can show "predicted vs actual" progress over recent weeks.
+    The table is retained for database compatibility; the active application
+    neither creates nor exposes new prediction records.
     """
     __tablename__ = "prediction_history"
     prediction_id = Column(Integer, primary_key=True, index=True, autoincrement=True)

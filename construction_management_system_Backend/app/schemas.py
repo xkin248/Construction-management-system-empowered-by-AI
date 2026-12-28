@@ -339,13 +339,6 @@ class SettingsBase(BaseModel):
     notif_budget: bool = True
     notif_daily_summary: bool = False
     notif_weekly_report: bool = False
-    # Attendance time windows (24h "HH:MM") — editable from Settings > Attendance
-    check_in_start: str = "08:00"
-    check_in_end: str = "17:00"
-    check_out_start: str = "08:00"
-    check_out_end: str = "17:00"
-    break_start: str = "12:00"
-    break_end: str = "13:00"
 class SettingsUpdate(SettingsBase): pass
 class SettingsOut(SettingsBase):
     id: int
@@ -520,49 +513,8 @@ class UnreadCountResponse(BaseModel):
 
 
 # ──────────────────────────────────────────────────────────────
-#  16. AI Site Progress Prediction
 # ──────────────────────────────────────────────────────────────
-class ProgressMilestone(BaseModel):
-    label: str
-    predicted_progress: float
-
-class VelocityInfo(BaseModel):
-    weekly_tasks_completed: float
-    remaining_tasks: int
-    estimated_weeks_remaining: float
-
-class AttendanceTrendInfo(BaseModel):
-    avg_daily_7d: float
-    avg_daily_14d: float
-    avg_daily_30d: float
-    declining: bool
-    total_workers: int
-
-class SiteProgressPrediction(BaseModel):
-    project_id: int
-    project_name: str
-    generated_at: str
-    current_progress: float
-    scheduled_progress: Optional[float] = None
-    progress_gap: Optional[float] = None
-    estimated_days_remaining: int = 0
-    planned_start_date: Optional[str] = None
-    planned_end_date: Optional[str] = None
-    predicted_completion_date: str
-    trend: str  # ahead / on_track / behind / critical
-    confidence: float
-    ai_insights: str
-    ai_used: bool
-    velocity: VelocityInfo
-    attendance_trend: AttendanceTrendInfo
-    risk_factors: List[str] = []
-    recommendations: List[str] = []
-    milestones: List[ProgressMilestone] = []
-
-
-
 # ══════════════════════════════════════════════════════════════════════════
-# Common daily tasks (briefing / toolbox talk / housekeeping) + toolbox issues
 # ══════════════════════════════════════════════════════════════════════════
 class CommonTaskOut(BaseModel):
     """One day's common task for one project (read model).

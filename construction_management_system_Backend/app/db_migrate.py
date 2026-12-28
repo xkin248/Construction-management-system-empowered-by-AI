@@ -12,14 +12,7 @@ from sqlalchemy import inspect, text
 from app import models  # noqa: F401  (registers every table on Base.metadata)
 
 # New columns added to the settings table over time: {column: server_default}
-_SETTINGS_ADDITIONS = {
-    "check_in_start": "08:00",
-    "check_in_end": "17:00",
-    "check_out_start": "08:00",
-    "check_out_end": "17:00",
-    "break_start": "12:00",
-    "break_end": "13:00",
-}
+_SETTINGS_ADDITIONS = {}
 
 # Work-hour corrections applied to existing settings rows on startup.
 # Old defaults were 08:00-10:30 / 15:00-17:00; work hours are now 08:00-17:00
@@ -27,8 +20,6 @@ _SETTINGS_ADDITIONS = {
 _SETTINGS_CORRECTIONS = {
     "work_start": ("07:00 AM", "08:00 AM"),
     "late_threshold": ("07:30 AM", "08:30 AM"),
-    "check_in_end": ("10:30", "17:00"),
-    "check_out_start": ("15:00", "08:00"),
 }
 
 # FCM push tokens added to existing user tables over time:
@@ -66,10 +57,11 @@ _POSTGRES_TASK_TIMESTAMP_DDL = {
 
 
 def ensure_settings_columns(engine) -> list:
-    """Add missing attendance-window columns to the settings table.
+    """Keep the startup hook non-destructive after retiring time settings.
 
     Works on any SQLAlchemy engine; only touches the ``settings`` table and
-    only adds columns that do not exist yet. Returns the list of added columns.
+    Historical columns are deliberately left untouched and no new attendance
+    configuration columns are created. Returns the list of added columns.
     """
     added = []
     inspector = inspect(engine)

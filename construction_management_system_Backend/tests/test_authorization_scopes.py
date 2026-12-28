@@ -13,6 +13,7 @@ from app.models import (
     File,
     FileLink,
     Manager,
+    PredictionHistory,
     Project,
     ProjectDeletionObject,
     Task,
@@ -539,8 +540,8 @@ def test_existing_multiple_inspection_assignees_are_kept_until_manager_selects_o
     }
 
 
-def test_ai_endpoints_are_shared_between_managers(api, scoped):
-    """All managers can use AI for the shared project pool."""
+def test_active_ai_endpoints_are_shared_between_managers(api, scoped):
+    """All managers can use active AI allocation tools for the shared project pool."""
     foreign = scoped["project_b"]
 
     assert api.post(
@@ -556,11 +557,11 @@ def test_ai_endpoints_are_shared_between_managers(api, scoped):
     assert api.get(
         f"/api/ai/projects/{foreign}/progress-prediction",
         headers=scoped["alpha"],
-    ).status_code == 200
+    ).status_code == 410
     assert api.get(
         f"/api/ai/projects/{foreign}/prediction-history",
         headers=scoped["alpha"],
-    ).status_code == 200
+    ).status_code == 410
     assert api.get(
         "/api/ai/decision-log/stats",
         params={"project_id": foreign},
@@ -573,3 +574,40 @@ def test_ai_endpoints_are_shared_between_managers(api, scoped):
         json={"project_id": scoped["project_a"], "task_name": "Install wiring"},
         headers=scoped["worker"],
     ).status_code == 403
+
+
+def test_retired_prediction_endpoints_preserve_historical_rows(api, scoped, db):
+    db.add(PredictionHistory(project_id=scoped["project_a"], predicted_progress=42.0))
+    db.commit()
+
+    for path in ("progress-prediction", "prediction-history"):
+        response = api.get(
+            f"/api/ai/projects/{scoped['project_a']}/{path}",
+            headers=scoped["alpha"],
+        )
+        assert response.status_code == 410
+        assert "retired" in response.json()["detail"].lower()
+
+    assert db.query(PredictionHistory).filter_by(
+        project_id=scoped["project_a"]
+    ).count() == 1
+
+
+def test_attendance_time_fields_are_not_exposed_or_applied(api, scoped):
+    payload = {
+        "company_name": "BuildSmart",
+        "check_in_start": "00:00",
+        "check_in_end": "00:01",
+        "break_start": "00:00",
+    }
+    updated = api.put("/api/settings", headers=scoped["alpha"], json=payload)
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["company_name"] == "BuildSmart"
+    assert not {"check_in_start", "check_in_end", "check_out_start", "check_out_end", "break_start", "break_end"} & set(body)
+
+    changed = api.put("/api/settings", headers=scoped["alpha"], json={"company_name": "Custom name"})
+    assert changed.status_code == 200
+    legacy = api.put("/api/settings", headers=scoped["alpha"], json={"check_in_start": "01:00"})
+    assert legacy.status_code == 200
+    assert legacy.json()["company_name"] == "Custom name"

@@ -309,15 +309,6 @@ class AppStrings {
     'att.searchWorker': ['Search worker name...', 'Cari nama pekerja...'],
     'att.noWorkers': ['No workers found', 'Tiada pekerja dijumpai'],
     'att.active': ['Active', 'Aktif'],
-    'att.timeWindows': ['Attendance Time Windows', 'Tetingkap Masa Kehadiran'],
-    'att.timeWindowsHint': [
-      'Set when workers may check in / out and the break period. 24-hour HH:MM format.',
-      'Tetapkan bila pekerja boleh daftar masuk / keluar dan tempoh rehat. Format 24 jam HH:MM.'
-    ],
-    'att.checkinWindow': ['Check-in Window', 'Tetingkap Daftar Masuk'],
-    'att.checkoutWindow': ['Check-out Window', 'Tetingkap Daftar Keluar'],
-    'att.breakWindow': ['Break (no check-in)', 'Rehat (tiada daftar masuk)'],
-    'att.saveTimeWindows': ['Save Time Windows', 'Simpan Tetingkap Masa'],
     // Anti-fraud gate mirrored from the backend (mock GPS).
     'att.mockLocationBlocked': [
       'Mock location detected — turn off any fake-GPS app and try again.',

@@ -28,7 +28,13 @@ def _apply_settings_payload(s: Settings, payload: dict):
         "notif_daily": "notif_daily_summary",
         "notif_weekly": "notif_weekly_report",
     }
+    retired_attendance_fields = {
+        "check_in_start", "check_in_end", "check_out_start", "check_out_end",
+        "break_start", "break_end",
+    }
     for key, value in payload.items():
+        if key in retired_attendance_fields:
+            continue
         attr = mapping.get(key, key)
         if hasattr(s, attr):
             setattr(s, attr, value)
@@ -49,7 +55,7 @@ def update_settings(
     db: Session = Depends(get_db),
 ):
     s = _get_or_create(db)
-    _apply_settings_payload(s, d.model_dump())
+    _apply_settings_payload(s, d.model_dump(exclude_unset=True))
     db.commit()
     db.refresh(s)
     return s

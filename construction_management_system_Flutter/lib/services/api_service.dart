@@ -721,11 +721,6 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
-  Future<Map> getSettings() async =>
-      Map.from((await dio.get('/settings')).data);
-  Future<Map> updateSettings(Map d) async =>
-      Map.from((await dio.put('/settings', data: d)).data);
-
   Future<List> getUsers() async => (await dio.get('/users')).data as List;
   Future<Map> inviteUser(Map d) async =>
       Map.from((await dio.post('/users', data: d)).data);

@@ -25,7 +25,7 @@
 | ID | 操作 | 正确结果 | 失败代表 |
 |---|---|---|---|
 | R01 | 工人提交有完成照片的任务，经理审核 **Approve**，工人刷新 Tasks | 任务在工人的 **Completed** 内；不再算 Today / Pending / Overdue | 通过审核却仍显示待办或过期（P1） |
-| R02 | 审核通过后，在经理 Dashboard、项目详情和 AI prediction 刷新 | 已批准任务计入已完成/项目进度；预测不把它算未完成 | Approved 被算成 0% 或未完成（P1） |
+| R02 | After manager approval, refresh Dashboard and Project Details | Approved tasks count as completed and update actual project progress; no prediction request is made | Approved counted as 0% or incomplete (P1) |
 | R03 | 提交完成照片后，经理和该工人分别打开照片 | 两个角色都能看到同一张完成证据 | 有资料但显示 `Photo not loaded`（P1） |
 | R04 | 经理审核 **Reject**，不填写理由即提交 | 前端阻止并明确提示必须填写返工理由 | 可无理由退回，或状态被错误改变（P1） |
 | R05 | 登出后刷新网页，或无痕窗口直接进入考勤相关页面 | 只能看到登录页；任何 API 资料请求应被拒绝 | 未登录仍能看到其他人的考勤/姓名/照片（P0） |
@@ -112,8 +112,6 @@
 - [ ] **AI08 — 纠正错误**：故意把 Plumbing 任务手动错派给非 Plumbing 工人，再做 Auto-Assign；系统应修正或明确提示，不能静默保留错误分配。
 - [ ] **AI09 — 已审核任务保护**：Approved 任务执行 Auto-Assign 后，人员、状态、审核资料绝不可被改动。
 - [ ] **AI10 — AI 状态透明**：Gemini/service 不可用时，画面应写明 Rule-only / degraded / unavailable（或等价说明），不能假称模型在线或给出虚构信心分数。
-- [ ] **AI11 — 进度预测**：选择 A 后点 Update，显示属于 A 的 current progress、风险、建议、日期/信心；换到 B 后旧 A 数据不能残留。
-- [ ] **AI12 — 预测已审核任务**：批准完成后再预测，模型/规则必须把 Approved 视为完成。
 - [ ] **AI13 — worker task board**：工人只看自己的任务、说明、优先级和截止日；Approved 不应继续计入未完成/过期提醒。
 - [ ] **AI14 — AI 权限**：工人不能批量 auto-assign、查看经理 AI decision log、改变他人任务。
 

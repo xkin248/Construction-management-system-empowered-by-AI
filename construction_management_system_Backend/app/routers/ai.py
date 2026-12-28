@@ -5,17 +5,15 @@ from typing import List, Dict, Any, Optional
 from datetime import date, datetime
 
 from app.database import get_db
-from app.models import (
-    Manager, Task, Worker, Project, PredictionHistory
-)
+from app.models import Manager, Task, Worker, Project
 from app.schemas import (
     AITaskAnalysisRequest, AITaskAnalysisResponse,
     AIAutoAssignRequest, AIAutoAssignResponse,
-    SiteProgressPrediction, CurrentUser
+    CurrentUser
 )
 from app.routers.auth import project_for_user, require_site_manager
 from app.ai_service import (
-    analyze_task, auto_assign_tasks, predict_site_progress, llm_status
+    analyze_task, auto_assign_tasks, llm_status
 )
 from app.ai_stats import build_decision_stats, empty_stats
 
@@ -102,60 +100,32 @@ def ai_auto_assign_tasks(
     )
 
 
-@router.get("/ai/projects/{pid}/progress-prediction", response_model=SiteProgressPrediction)
-def get_progress_prediction(
+_RETIRED_PROGRESS_PREDICTION_DETAIL = (
+    "AI Progress Prediction has been retired. Project progress is monitored "
+    "from task records and the management dashboard."
+)
+
+
+@router.get("/ai/projects/{pid}/progress-prediction", deprecated=True)
+def retired_progress_prediction(
     pid: int,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_site_manager),
 ):
-    """
-    AI-powered site progress prediction for a specific project.
-    Analyses historical task completion velocity, attendance trends, overdue patterns
-    and uses Gemini AI to predict completion date, future progress milestones,
-    risk factors and recommendations.
-    """
+    """Compatibility endpoint for clients that still call the retired feature."""
     project_for_user(db, current_user, pid, manager_only=True)
-    result = predict_site_progress(db, pid)
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    return result
+    raise HTTPException(status_code=410, detail=_RETIRED_PROGRESS_PREDICTION_DETAIL)
 
 
-@router.get("/ai/projects/{pid}/prediction-history")
-def prediction_history(
+@router.get("/ai/projects/{pid}/prediction-history", deprecated=True)
+def retired_prediction_history(
     pid: int,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_site_manager),
 ):
-    """
-    Recent AI prediction snapshots for a project, oldest -> newest, for
-    "predicted vs actual" accuracy comparison on the dashboard.
-    """
-    project = project_for_user(db, current_user, pid, manager_only=True)
-
-    rows = (
-        db.query(PredictionHistory)
-        .filter(PredictionHistory.project_id == pid)
-        .order_by(PredictionHistory.prediction_id.desc())
-        .limit(12)
-        .all()
-    )
-    latest_progress = float(project.progress or 0.0)
-    out = []
-    for r in reversed(rows):
-        out.append({
-            "prediction_id": r.prediction_id,
-            "project_id": r.project_id,
-            "predicted_progress": round(float(r.predicted_progress or 0.0), 1),
-            "scheduled_progress": round(float(r.scheduled_progress), 1) if r.scheduled_progress is not None else None,
-            "actual_progress": round(float(r.actual_progress or 0.0), 1),
-            "latest_progress": latest_progress,
-            "predicted_completion_date": r.predicted_completion_date.isoformat() if r.predicted_completion_date else None,
-            "trend": r.trend,
-            "confidence": round(float(r.confidence), 1) if r.confidence is not None else None,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
-        })
-    return out
+    """Compatibility endpoint; stored legacy records are deliberately untouched."""
+    project_for_user(db, current_user, pid, manager_only=True)
+    raise HTTPException(status_code=410, detail=_RETIRED_PROGRESS_PREDICTION_DETAIL)
 
 
 @router.get("/ai/status")
