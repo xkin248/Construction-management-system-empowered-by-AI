@@ -33,6 +33,12 @@ class Project(Base):
     center_lat = Column(Float, nullable=False, server_default="3.1390")
     center_lng = Column(Float, nullable=False, server_default="101.6869")
     fence_radius = Column(Float, nullable=False, server_default="5000.0")  # unit: meters
+    check_in_start = Column(String(5), nullable=False, server_default="07:00")
+    check_in_end = Column(String(5), nullable=False, server_default="07:30")
+    break_start = Column(String(5), nullable=False, server_default="12:00")
+    break_end = Column(String(5), nullable=False, server_default="13:00")
+    check_out_start = Column(String(5), nullable=False, server_default="17:00")
+    check_out_end = Column(String(5), nullable=False, server_default="18:00")
     manager = relationship("Manager", back_populates="projects")
     workers = relationship("Worker", back_populates="project")
     tasks = relationship("Task", back_populates="project")

@@ -611,3 +611,37 @@ def test_attendance_time_fields_are_not_exposed_or_applied(api, scoped):
     legacy = api.put("/api/settings", headers=scoped["alpha"], json={"check_in_start": "01:00"})
     assert legacy.status_code == 200
     assert legacy.json()["company_name"] == "Custom name"
+
+
+def test_project_attendance_defaults_are_independent_and_manager_only(api, scoped, db):
+    from app.routers.attendance import _today_start
+
+    a = scoped["project_a"]
+    b = scoped["project_b"]
+    path = f"/api/attendance/projects/{a}/defaults"
+    other = f"/api/attendance/projects/{b}/defaults"
+    headers = scoped["alpha"]
+    defaults = {'check_in_start': '07:00', 'check_in_end': '07:30', 'break_start': '12:00', 'break_end': '13:00', 'check_out_start': '17:00', 'check_out_end': '18:00'}
+    assert api.get(path, headers=headers).json() == defaults
+    valid = dict(defaults, check_in_end="09:00", check_out_end="19:00")
+    assert api.put(path, json=valid, headers=scoped["worker"]).status_code == 403
+    for invalid in (dict(valid, check_in_start="25:00"), dict(valid, break_end="11:00"),
+                    dict(valid, check_in_end="12:01"), dict(valid, check_out_end="17:00")):
+        assert api.put(path, json=invalid, headers=headers).status_code == 422
+    response = api.put(path, json=valid, headers=headers)
+    assert response.status_code == 200, response.text
+    assert api.get(path, headers=headers).json() == valid
+    assert api.get(other, headers=headers).json() == defaults
+
+    start = _today_start()
+    db.add(AttendanceLog(
+        worker_id=scoped["worker_id"], project_id=a, status="checked_out",
+        check_in_time=start + timedelta(hours=8),
+        check_out_time=start + timedelta(hours=16),
+    ))
+    db.commit()
+    summary = api.get(f"/api/attendance/today?project_id={a}", headers=headers)
+    assert summary.status_code == 200, summary.text
+    worker = next(r for r in summary.json()["rows"] if r["worker_id"] == scoped["worker_id"])
+    assert worker["today_status"] == "present"
+    assert worker["early_checkout"] is True

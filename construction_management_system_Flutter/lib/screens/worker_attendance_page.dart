@@ -64,6 +64,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
   int? _projectId;
   String _projectName = '';
   String _siteAddress = '';
+  String? _defaultCheckIn;
+  String? _defaultCheckOut;
   double? _centerLat;
   double? _centerLng;
   double _radius = 100;
@@ -233,6 +235,8 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
                 : null;
             _projectName = (p['project_name'] ?? '').toString();
             _siteAddress = (p['location_address'] ?? '').toString();
+            _defaultCheckIn = p['check_in_end']?.toString();
+            _defaultCheckOut = p['check_out_start']?.toString();
             final lat = p['center_lat'];
             final lng = p['center_lng'];
             final rad = p['fence_radius'];
@@ -770,6 +774,14 @@ class _WorkerAttendancePageState extends State<WorkerAttendancePage> {
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.inter(
                     fontSize: 12.5, height: 1.3, color: AppColors.textMuted),
+              ),
+            ],
+            if (_defaultCheckIn != null && _defaultCheckOut != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                '${wT(en: 'Work hours', ms: 'Waktu kerja', zh: '工作时间')} · $_defaultCheckIn – $_defaultCheckOut',
+                style: GoogleFonts.inter(
+                    fontSize: 12, color: AppColors.textSecondary),
               ),
             ],
             const SizedBox(height: 4),

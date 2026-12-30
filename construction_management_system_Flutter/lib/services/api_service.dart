@@ -703,6 +703,14 @@ class ApiService {
               data: {'direction': direction}))
           .data);
 
+  Future<Map> getProjectAttendanceDefaults(int pid) async =>
+      Map.from((await dio.get('/attendance/projects/$pid/defaults')).data);
+
+  Future<Map> updateProjectAttendanceDefaults(
+          int pid, Map<String, String> values) async =>
+      Map.from((await dio.put('/attendance/projects/$pid/defaults', data: values))
+          .data);
+
   Future<Map> attendanceToday({int? pid}) async =>
       Map.from((await dio.get('/attendance/today',
               queryParameters: pid != null ? {'project_id': pid} : null))

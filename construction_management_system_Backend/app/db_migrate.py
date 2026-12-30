@@ -99,6 +99,24 @@ def ensure_settings_columns(engine) -> list:
     return added
 
 
+def ensure_project_attendance_defaults(engine) -> list:
+    """Add project-specific schedule defaults without changing attendance logs."""
+    inspector = inspect(engine)
+    if "projects" not in inspector.get_table_names():
+        return []
+    existing = {c["name"] for c in inspector.get_columns("projects")}
+    additions = {'check_in_start': '07:00', 'check_in_end': '07:30', 'break_start': '12:00', 'break_end': '13:00', 'check_out_start': '17:00', 'check_out_end': '18:00'}
+    added = []
+    with engine.begin() as conn:
+        for column, default in additions.items():
+            if column not in existing:
+                conn.execute(text(
+                    f"ALTER TABLE projects ADD COLUMN {column} VARCHAR(5) NOT NULL DEFAULT '{default}'"
+                ))
+                added.append(column)
+    return added
+
+
 def ensure_fcm_columns(engine) -> list:
     """Add missing fcm_token columns to workers/managers on old databases.
 

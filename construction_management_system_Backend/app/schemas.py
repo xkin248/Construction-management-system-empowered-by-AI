@@ -50,7 +50,25 @@ class ProjectBase(BaseModel):
 class ProjectCreate(ProjectBase): pass
 class ProjectOut(ProjectBase):
     project_id: int; manager: Optional[ManagerOut] = None
+    check_in_start: str = "07:00"
+    check_in_end: str = "07:30"
+    break_start: str = "12:00"
+    break_end: str = "13:00"
+    check_out_start: str = "17:00"
+    check_out_end: str = "18:00"
     model_config = ConfigDict(from_attributes=True)
+
+ScheduleTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class ProjectAttendanceDefaults(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+    check_in_start: ScheduleTime
+    check_in_end: ScheduleTime
+    break_start: ScheduleTime
+    break_end: ScheduleTime
+    check_out_start: ScheduleTime
+    check_out_end: ScheduleTime
 
 # 3. Worker
 class WorkerBase(BaseModel):
@@ -318,6 +336,7 @@ class WorkerWithStatus(WorkerOut):
     check_in_time: Optional[datetime] = None
     check_out_time: Optional[datetime] = None
     hours_today: Optional[float] = None
+    early_checkout: bool = False
 
 # 10. Attendance summary (for the manager-facing Attendance table, distinct from the
 # worker's own GPS check-in flow in /attendance/check-in etc.)

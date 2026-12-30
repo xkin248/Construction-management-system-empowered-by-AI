@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../widgets/app_page_intro.dart';
+import '../widgets/attendance_time_card.dart';
 import 'package:dio/dio.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -941,11 +942,12 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                             Text(t('50m (tight)', '50m (ketat)'),
                                 style: GoogleFonts.inter(
                                     fontSize: 14, color: AppColors.textMuted)),
-                            Text(
+                            Expanded(child: Text(
                                 t('Workers must be within this distance to check in',
                                     'Pekerja mesti berada dalam jarak ini untuk daftar masuk'),
+                                textAlign: TextAlign.center,
                                 style: GoogleFonts.inter(
-                                    fontSize: 14, color: AppColors.textMuted)),
+                                    fontSize: 14, color: AppColors.textMuted))),
                             Text('5000m',
                                 style: GoogleFonts.inter(
                                     fontSize: 14, color: AppColors.textMuted)),
@@ -1048,7 +1050,10 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   Object? _loadError;
 
   // ── Detail tabs (spec PART B4) ──
-  int _tab = 0;
+  int _tab = 0; // Overview
+  Map? _attendanceDefaults;
+  Object? _defaultsError;
+  bool _defaultsLoading = true;
   List _workers = [];
   List _attendance = [];
   List _common = [];
@@ -1067,6 +1072,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     AppColors.darkMode.addListener(_rebuild);
     AppSettings.lang.addListener(_rebuild);
     _load();
+    _loadAttendanceDefaults();
     _loadInspection();
   }
 
@@ -1224,6 +1230,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             children: [
               _overviewTab(p, lat, lng, radius, completed),
               _tasksTab(),
+              _attendanceTab(),
               _commonTab(),
               _filesTab(),
             ],
@@ -1249,10 +1256,13 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             _tabChip(1, Icons.checklist_rounded, AppStrings.t('proj.tabTasks'),
                 tasks.length),
             const SizedBox(width: 8),
-            _tabChip(2, Icons.cleaning_services_rounded,
+            _tabChip(2, Icons.fingerprint_rounded,
+                AppStrings.t('proj.tabAttendance'), null),
+            const SizedBox(width: 8),
+            _tabChip(3, Icons.cleaning_services_rounded,
                 AppStrings.t('proj.tabCommonTasks'), _common.length),
             const SizedBox(width: 8),
-            _tabChip(3, Icons.folder_copy_outlined,
+            _tabChip(4, Icons.folder_copy_outlined,
                 AppStrings.t('proj.tabFiles'), _files.length),
           ]),
         ),
@@ -1263,6 +1273,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     final fg = on ? AppColors.onAccent : AppColors.textMuted;
     return semanticTapTarget(
       label: label,
+      selected: on,
       child: GestureDetector(
         onTap: () => setState(() => _tab = index),
         child: AnimatedContainer(
@@ -1447,7 +1458,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           value: '$present/${_workers.length}',
           detail: late > 0 ? '$late late today' : 'Today',
           color: AppColors.green,
-          onTap: null,
+          onTap: () => setState(() => _tab = 2),
         );
         final work = _pulseMetric(
           icon: Icons.assignment_turned_in_rounded,
@@ -1855,6 +1866,78 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             );
           }),
       ]);
+
+  Future<void> _loadAttendanceDefaults() async {
+    if (!mounted) return;
+    setState(() {
+      _defaultsLoading = true;
+      _defaultsError = null;
+    });
+    try {
+      final values =
+          await ApiService().getProjectAttendanceDefaults(widget.projectId);
+      if (!mounted) return;
+      setState(() => _attendanceDefaults = values);
+    } catch (e) {
+      if (mounted) setState(() => _defaultsError = e);
+    } finally {
+      if (mounted) setState(() => _defaultsLoading = false);
+    }
+  }
+
+  Future<Map> _saveAttendanceDefaults(Map<String, String> values) async {
+    final updated = await ApiService()
+        .updateProjectAttendanceDefaults(widget.projectId, values);
+    ProjectCache.invalidate();
+    if (mounted) {
+      setState(() => _attendanceDefaults = updated);
+      toast(AppSettings.t('Attendance times saved', '考勤时间已保存',
+          'Masa kehadiran disimpan'));
+      _refreshAttendanceSummary();
+    }
+    return updated;
+  }
+
+  Future<void> _refreshAttendanceSummary() async {
+    try {
+      final summary = await ApiService().attendanceToday(pid: widget.projectId);
+      if (mounted) {
+        setState(() => _attendance =
+            (summary['rows'] ?? summary['workers'] ?? const []) as List);
+      }
+    } catch (_) {
+      if (mounted) {
+        toast(AppSettings.t('Reopen the project to refresh attendance.',
+            '请重新打开项目刷新考勤。', 'Buka semula projek untuk memuatkan kehadiran.'));
+      }
+    }
+  }
+
+  Widget _attendanceTab() => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_defaultsLoading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+            )
+          else if (_defaultsError != null)
+            sectionCard(
+              child: Column(children: [
+                Text(AppSettings.t('Could not load attendance times.',
+                    '无法加载考勤时间。', 'Tidak dapat memuatkan masa kehadiran.')),
+                TextButton(
+                  onPressed: _loadAttendanceDefaults,
+                  child: Text(AppSettings.t('Retry', '重试', 'Cuba lagi')),
+                ),
+              ]),
+            )
+          else
+            AttendanceTimeCard(settings: _attendanceDefaults!, onSave: _saveAttendanceDefaults),
+        ],
+      );
 
   // ── Common tasks tab ──
   static const Map<String, String> _commonKindLabels = {

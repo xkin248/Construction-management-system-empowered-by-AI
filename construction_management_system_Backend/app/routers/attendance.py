@@ -15,7 +15,7 @@ from app.schemas import (
     CheckInReq, CheckOutReq, HeartbeatReq, AttendanceOut,
     WorkerWithStatus, AttendanceSummary,
     WorkerCheckInReq, WorkerCheckOutReq,
-    CurrentUser,
+    CurrentUser, ProjectAttendanceDefaults,
 )
 from app.geofence import is_within_fence
 from app.attendance_photo import (
@@ -320,6 +320,33 @@ def worker_today(
     return _to_out(a)
 
 
+@router.get("/projects/{pid}/defaults", response_model=ProjectAttendanceDefaults)
+def get_project_attendance_defaults(
+    pid: int,
+    user: CurrentUser = Depends(require_site_manager),
+    db: Session = Depends(get_db),
+):
+    project = project_for_user(db, user, pid, manager_only=True)
+    return ProjectAttendanceDefaults.model_validate(project)
+
+
+@router.put("/projects/{pid}/defaults", response_model=ProjectAttendanceDefaults)
+def update_project_attendance_defaults(
+    pid: int,
+    d: ProjectAttendanceDefaults,
+    user: CurrentUser = Depends(require_site_manager),
+    db: Session = Depends(get_db),
+):
+    project = project_for_user(db, user, pid, manager_only=True)
+    if not (d.check_in_start < d.check_in_end <= d.break_start
+            < d.break_end <= d.check_out_start < d.check_out_end):
+        raise HTTPException(422, "Enter three non-overlapping periods in order")
+    for key, value in d.model_dump().items():
+        setattr(project, key, value)
+    db.commit()
+    return d
+
+
 @router.get("/today", response_model=AttendanceSummary)
 def today_summary(
     project_id: Optional[int] = None,
@@ -328,10 +355,12 @@ def today_summary(
 ):
     """Manager attendance summary; an unfiltered view lists all workers."""
     if project_id:
-        project_for_user(db, user, project_id, manager_only=True)
+        project = project_for_user(db, user, project_id, manager_only=True)
         workers = get_project_workers(db, project_id)
+        schedules = {project_id: project}
     else:
         workers = db.query(Worker).all()
+        schedules = {p.project_id: p for p in db.query(Project).all()}
 
     rows: list[WorkerWithStatus] = []
     present = late = absent = 0
@@ -346,13 +375,23 @@ def today_summary(
 
         status = "absent"
         hours = None
+        early_checkout = False
         if a and a.status in ("checked_in", "checked_out"):
             status = "present"
             check_in_local = _to_local(a.check_in_time)
-            if check_in_local and check_in_local.strftime("%H:%M") > "07:30":
+            schedule = schedules.get(a.project_id)
+            threshold = schedule.check_in_end if schedule else "07:30"
+            if check_in_local and check_in_local.strftime("%H:%M") > threshold:
                 status = "late"
             if a.check_in_time and a.check_out_time:
                 hours = round((a.check_out_time - a.check_in_time).total_seconds() / 3600, 1)
+                out_local = _to_local(a.check_out_time)
+                planned_out = schedule.check_out_start if schedule else "17:00"
+                early_checkout = bool(
+                    out_local and check_in_local
+                    and out_local.date() == check_in_local.date()
+                    and out_local.strftime("%H:%M") < planned_out
+                )
 
         if status == "present":
             present += 1
@@ -366,6 +405,7 @@ def today_summary(
         row.check_in_time = _to_local(a.check_in_time) if a else None
         row.check_out_time = _to_local(a.check_out_time) if a else None
         row.hours_today = hours
+        row.early_checkout = early_checkout
         rows.append(row)
 
     return AttendanceSummary(total=len(workers), present=present, late=late, absent=absent, rows=rows)

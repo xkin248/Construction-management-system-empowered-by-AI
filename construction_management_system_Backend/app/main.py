@@ -24,7 +24,7 @@ from app.db_migrate import (
     ensure_performance_indexes, ensure_token_version_columns,
     ensure_notification_dedupe_key, ensure_manager_rename,
     ensure_required_workers_column,
-    ensure_project_worker_membership,
+    ensure_project_worker_membership, ensure_project_attendance_defaults,
 )
 
 logger = logging.getLogger("buildsmart.startup")
@@ -81,6 +81,7 @@ def _bootstrap_database() -> None:
         ensure_settings_columns(engine)
         ensure_fcm_columns(engine)
         ensure_attendance_columns(engine)
+        ensure_project_attendance_defaults(engine)
         ensure_task_timestamp_columns(engine)
         ensure_task_progress_columns(engine)
         ensure_required_workers_column(engine)
